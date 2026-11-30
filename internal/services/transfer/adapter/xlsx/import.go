@@ -67,7 +67,10 @@ func (xlsxAdapter) Import(_ context.Context, in io.Reader, size int64, opt adapt
 	if err != nil {
 		return nil, err
 	}
-	model, source := csv.BuildModel(baseTitleFromFilename(opt.Filename), sheets, zipFiles)
+	model, source, err := csv.BuildModelWithConfig(baseTitleFromFilename(opt.Filename), sheets, zipFiles, opt.Config)
+	if err != nil {
+		return nil, err
+	}
 	result := &adapter.ImportResult{File: model, Source: source}
 	if zr != nil && len(model.Data.Attachments) > 0 {
 		result.Attachments = ziputil.NewZipSource(zr)

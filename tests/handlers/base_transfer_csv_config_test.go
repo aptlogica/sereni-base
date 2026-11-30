@@ -10,6 +10,7 @@ import (
 
 	"github.com/aptlogica/sereni-base/internal/handlers"
 	"github.com/gin-gonic/gin"
+	"github.com/xuri/excelize/v2"
 )
 
 // uploadManyWithConfig posts files as a csv import with the config of the review
@@ -73,7 +74,7 @@ func TestImportCSVRefusesAConfigItCannotUse(t *testing.T) {
 		name, format, config, want string
 	}{
 		{"not json", "csv", "{nope", "settings are not valid"},
-		{"another format", "json", reviewConfig, "only supported for a csv import"},
+		{"another format", "json", reviewConfig, "only supported for a csv or an xlsx import"},
 		{"a file that is not uploaded", "csv", `{"tables":{"other.csv":{"columns":[{"column_name":"id","uidt":"text"}]}}}`, "other.csv"},
 		{"a column that is not in the file", "csv", `{"tables":{"sources.csv":{"columns":[{"column_name":"zzz","uidt":"text"}]}}}`, "has no column"},
 		{"no column", "csv", `{"tables":{"sources.csv":{"columns":[]}}}`, "choose at least one column"},
@@ -95,4 +96,34 @@ func TestImportCSVRefusesAConfigItCannotUse(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestImportXLSXConfigReachesTheJob(t *testing.T) {
+	jobs, svc := &fakeJobs{}, &capturingTransfer{}
+	cfg := `{"tables":{"Students":{"columns":[{"column_name":"name","uidt":"text"}],"settings":{"remove_duplicate_records":true,"trim_extra_spaces":false,"remove_empty_rows":false}}}}`
+	w := uploadManyWithConfig(t, jobs, svc, "xlsx", cfg, []upFile{{"book.xlsx", workbookBytes(t)}})
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("status %d, body %s", w.Code, w.Body.String())
+	}
+	got := jobs.imported.opts.Config
+	if got == nil || got.Tables["Students"].Settings == nil || !got.Tables["Students"].Settings.RemoveDuplicateRecords {
+		t.Fatalf("config of the job: %+v", got)
+	}
+}
+
+// workbookBytes is a small real workbook: the handler checks that an upload is one before it starts the job
+func workbookBytes(t *testing.T) []byte {
+	t.Helper()
+	f := excelize.NewFile()
+	if err := f.SetSheetName("Sheet1", "Students"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetSheetRow("Students", "A1", &[]interface{}{"name"}); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := f.Write(&buf); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }

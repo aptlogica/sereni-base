@@ -297,6 +297,21 @@ func (r *importRun) warn(format string, args ...interface{}) {
 	r.result.Warnings = append(r.result.Warnings, fmt.Sprintf(format, args...))
 }
 
+// BaseTitleTaken says whether the workspace already has a base with the title (case does not matter). The handler asks it
+// before an import starts, so a name that is already used is refused at once and no job is made for it.
+func (s *baseTransferService) BaseTitleTaken(ctx context.Context, schemaName, workspaceID, title string) (bool, error) {
+	bases, err := s.baseService.GetBasesByWorkspace(ctx, schemaName, workspaceID)
+	if err != nil {
+		return false, err
+	}
+	for _, b := range bases {
+		if strings.EqualFold(strings.TrimSpace(b.Title), strings.TrimSpace(title)) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // uniqueBaseTitle returns title, or "title (2)", "title (3)"... when the workspace already has a base with it.
 func (r *importRun) uniqueBaseTitle(title string) (string, error) {
 	bases, err := r.s.baseService.GetBasesByWorkspace(r.ctx, r.schema, r.workspaceID)

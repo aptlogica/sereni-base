@@ -441,6 +441,10 @@ func importFlags(c *gin.Context) (data, attachments, automations, systemColumns 
 // wrong name, an empty file, a binary file renamed .csv and a repeated name are refused with 400 and the file's name), and a
 // .csv with a .zip, or more than one .zip, is refused. The files are collected in one import file and follow the flow of a
 // zip; the base is named after the file for one CSV and "Imported CSV" for several. Other formats take one file.
+// The name of the new base must have 3 to 50 characters, or the import is refused at once (400). A name typed in title must
+// also not be the name of a base of the workspace (case does not matter). With no title, a csv, a workbook or a json file is
+// named after the file (only its length is checked), and a name that is already used is numbered ("name (2)"); a Sereni Base
+// file keeps the name stored in it and is not checked.
 // A broken file is refused at once (400). Otherwise the import runs as a background job: the response is 202 with the
 // job (poll GET /import-job/:id until it is completed or failed).
 // A user can have two imports active at once; a third is refused with 429.
@@ -506,8 +510,14 @@ func (h *BaseTransferHandler) ImportBase(c *gin.Context) {
 	userID, _ := c.Get("user_id")
 	user, _ := userID.(string)
 
+	// the name of the new base is checked before the file is kept and before any job starts
+	typedTitle := strings.TrimSpace(c.PostForm("title"))
+	if !h.checkImportBaseName(c, schema, workspaceID, importFormat, typedTitle, read.File.Base.Title) {
+		return
+	}
+
 	opts := dto.ImportBaseOptions{
-		Title:                strings.TrimSpace(c.PostForm("title")),
+		Title:                typedTitle,
 		IncludeData:          includeData,
 		IncludeAttachments:   includeAttachments,
 		IncludeAutomations:   includeAutomations,
@@ -542,16 +552,16 @@ func importFormatOf(c *gin.Context) (string, bool) {
 	}
 }
 
-// importConfigOf reads the optional config of a csv import: what the review chose for each file (the columns to import, and
-// their titles and types). Only a csv import takes it. A config that is not valid JSON is refused (the response is sent
+// importConfigOf reads the optional config of a csv or xlsx import: what the review chose for each file or sheet (the columns
+// to import, their titles and types, and how to clean the rows). Only those two imports take it. A config that is not valid JSON is refused (the response is sent
 // then); which files and columns it names is checked by the adapter, which reads the files.
 func importConfigOf(c *gin.Context, importFormat string) (*dto.CSVImportConfig, bool) {
 	raw := strings.TrimSpace(c.PostForm("config"))
 	if raw == "" {
 		return nil, true
 	}
-	if importFormat != csvformat.Name {
-		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, "settings are only supported for a csv import")
+	if importFormat != csvformat.Name && importFormat != xlsx.Name {
+		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, "settings are only supported for a csv or an xlsx import")
 		return nil, false
 	}
 	var config dto.CSVImportConfig

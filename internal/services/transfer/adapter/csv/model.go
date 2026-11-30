@@ -29,6 +29,16 @@ type Sheet struct {
 // the error log. A column whose cells are all paths of files in attachments/ of zipFiles (by name; may be nil) becomes an
 // attachment field, and the files it names are listed in the model's Data.Attachments.
 func BuildModel(title string, sheets []Sheet, zipFiles map[string]*zip.File) (*dto.BaseExportFile, *dto.ImportSource) {
+	model, source, _ := BuildModelWithConfig(title, sheets, zipFiles, nil)
+	return model, source
+}
+
+// BuildModelWithConfig is BuildModel for sheets that a review has set up: cfg says, by the name of a sheet, which of its
+// columns to import, their titles and types, and how to clean its rows (the same settings a csv import takes by file
+// name). A sheet that is not named is imported whole. A name in cfg that is not one of the sheets is ignored, because a
+// source can leave a sheet out (a workbook's hidden sheets) that the review still listed. A sheet that is named but
+// cannot be set up (a column it does not have, a type that is not supported) is an error that names the sheet.
+func BuildModelWithConfig(title string, sheets []Sheet, zipFiles map[string]*zip.File, cfg *dto.CSVImportConfig) (*dto.BaseExportFile, *dto.ImportSource, error) {
 	model := &dto.BaseExportFile{
 		Base:   dto.BaseExportBase{Title: title},
 		Schema: dto.BaseExportSchema{Tables: []dto.BaseExportTable{}},
@@ -40,13 +50,22 @@ func BuildModel(title string, sheets []Sheet, zipFiles map[string]*zip.File) (*d
 	for i, sh := range sheets {
 		tableTitle := uniqueSheetTitle(i, sh.Name, usedKeys)
 		in := tableInput{index: i, fileName: sh.Name, title: tableTitle, records: sh.Records, lines: sh.Lines}
+		if cfg != nil {
+			if sheetCfg, chosen := cfg.Tables[sh.Name]; chosen {
+				records, shape, err := shapeTable(sh.Name, sh.Records, sheetCfg)
+				if err != nil {
+					return nil, nil, err
+				}
+				in.records, in.shape = records, shape
+			}
+		}
 		table, rows := buildTitledTable(in, usedKeys, refs, source)
 		model.Schema.Tables = append(model.Schema.Tables, table)
 		model.Data.Tables[table.Key] = dto.BaseExportTableRow{Rows: rows}
 		model.Data.RowCounts[table.Key] = len(rows)
 	}
 	model.Data.Attachments = refs.files
-	return model, source
+	return model, source, nil
 }
 
 // uniqueSheetTitle is the title of the table of a sheet: the name of the sheet, made unique when two sheets only
