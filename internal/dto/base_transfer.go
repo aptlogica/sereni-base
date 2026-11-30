@@ -261,6 +261,8 @@ type ImportBaseOptions struct {
 	Source *ImportSource
 	// FileName is the name of the uploaded file; it is only written in the header of the error log
 	FileName string
+	// Config is what the review of a csv import chose (the columns of each file); nil imports every column
+	Config *CSVImportConfig
 }
 
 // ImportSource says where the rows of an import came from, so a row that is refused can be named by its file and
@@ -271,6 +273,15 @@ type ImportSource struct {
 	// EmptyRows and DuplicateRows count the rows of the files that were blank, or the same as an earlier row. They only
 	// go in the report: blank rows were never imported, and duplicate rows are imported as they are.
 	EmptyRows, DuplicateRows int
+	// Rejected are the rows the reader left out of the model because a cell did not fit the type chosen for its column
+	// (a decimal in a number column): they were never imported, and go in the report with their reason
+	Rejected []ImportRejectedRow
+}
+
+// ImportRejectedRow is a row the reader left out of the import, and why: one problem per cell that did not fit its type
+type ImportRejectedRow struct {
+	ImportRowSource
+	Reason string
 }
 
 // ImportRowSource is one row as it was in its file

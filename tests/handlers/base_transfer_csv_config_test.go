@@ -1,0 +1,98 @@
+package handlers_test
+
+import (
+	"bytes"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/aptlogica/sereni-base/internal/handlers"
+	"github.com/gin-gonic/gin"
+)
+
+// uploadManyWithConfig posts files as a csv import with the config of the review
+func uploadManyWithConfig(t *testing.T, jobs *fakeJobs, svc *capturingTransfer, format, config string, files []upFile) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	var payload bytes.Buffer
+	mw := multipart.NewWriter(&payload)
+	_ = mw.WriteField("format", format)
+	if config != "" {
+		_ = mw.WriteField("config", config)
+	}
+	for _, f := range files {
+		part, _ := mw.CreateFormFile("file", f.name)
+		_, _ = part.Write(f.content)
+	}
+	_ = mw.Close()
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/", &payload)
+	c.Request.Header.Set("Content-Type", mw.FormDataContentType())
+	c.Params = gin.Params{{Key: "id", Value: "ws-1"}}
+	c.Set("schema", "s")
+	c.Set("user_id", "user-1")
+	handlers.NewBaseTransferHandlerWithJobs(svc, jobs).ImportBase(c)
+	return w
+}
+
+const reviewConfig = `{"tables":{"sources.csv":{"columns":[
+  {"column_name":"id","title":"id (1)","uidt":"text"},
+  {"column_name":"instructions","title":"instructions","uidt":"number","meta":{"defaultValue":"0"}}
+]}}}`
+
+func TestImportCSVConfigReachesTheJob(t *testing.T) {
+	jobs, svc := &fakeJobs{}, &capturingTransfer{}
+	w := uploadManyWithConfig(t, jobs, svc, "csv", reviewConfig, []upFile{{"sources.csv", []byte("id,instructions,method\ns1,232,wide\n")}})
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("status %d, body %s", w.Code, w.Body.String())
+	}
+	cfg := jobs.imported.opts.Config
+	if cfg == nil || len(cfg.Tables["sources.csv"].Columns) != 2 {
+		t.Fatalf("config of the job: %+v", cfg)
+	}
+	col := cfg.Tables["sources.csv"].Columns[1]
+	if col.ColumnName != "instructions" || col.UIDT != "number" || col.Meta["defaultValue"] != "0" {
+		t.Fatalf("column: %+v", col)
+	}
+}
+
+func TestImportCSVWithoutConfigHasNone(t *testing.T) {
+	jobs, svc := &fakeJobs{}, &capturingTransfer{}
+	uploadManyWithConfig(t, jobs, svc, "csv", "", []upFile{{"sources.csv", []byte("id\ns1\n")}})
+	if jobs.imported.opts.Config != nil {
+		t.Fatalf("config: %+v", jobs.imported.opts.Config)
+	}
+}
+
+func TestImportCSVRefusesAConfigItCannotUse(t *testing.T) {
+	file := upFile{"sources.csv", []byte("id,instructions\ns1,232\n")}
+	cases := []struct {
+		name, format, config, want string
+	}{
+		{"not json", "csv", "{nope", "settings are not valid"},
+		{"another format", "json", reviewConfig, "only supported for a csv import"},
+		{"a file that is not uploaded", "csv", `{"tables":{"other.csv":{"columns":[{"column_name":"id","uidt":"text"}]}}}`, "other.csv"},
+		{"a column that is not in the file", "csv", `{"tables":{"sources.csv":{"columns":[{"column_name":"zzz","uidt":"text"}]}}}`, "has no column"},
+		{"no column", "csv", `{"tables":{"sources.csv":{"columns":[]}}}`, "choose at least one column"},
+		{"a type that is not supported", "csv", `{"tables":{"sources.csv":{"columns":[{"column_name":"id","uidt":"nope"}]}}}`, "not supported"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			jobs, svc := &fakeJobs{}, &capturingTransfer{}
+			f := file
+			if tc.format == "json" {
+				f = upFile{"a.json", []byte(`[{"id":1}]`)}
+			}
+			w := uploadManyWithConfig(t, jobs, svc, tc.format, tc.config, []upFile{f})
+			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.want) {
+				t.Fatalf("status %d, body %s", w.Code, w.Body.String())
+			}
+			if jobs.imported.filename != "" {
+				t.Fatal("no job may start")
+			}
+		})
+	}
+}

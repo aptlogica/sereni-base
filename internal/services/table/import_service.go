@@ -1477,6 +1477,20 @@ func (s *importService) ProcessDataCell(header string, cfg dto.ColumnConfig, col
 		return "", nil, nil, false // Skip empty cells with no default
 	}
 
+	// A number column is an integer column and a decimal column a floating point one: a value that does not fit makes
+	// the row an error row (it is not imported, and the import log names the column and the value), instead of the
+	// value being dropped or rounded by the database
+	var fieldErrs []string
+	switch cfg.UIDT {
+	case "number":
+		fieldErrs = s.ValidateNumberField(valueToConvert, header, cfg.Meta)
+	case "decimal":
+		fieldErrs = s.ValidateDecimalField(valueToConvert, header, cfg.Meta)
+	}
+	if len(fieldErrs) > 0 {
+		return "", nil, fieldErrs, false
+	}
+
 	// Validate type conversion before applying
 	conversionErr := s.ValidateConversion(valueToConvert, cfg.UIDT)
 	if conversionErr != "" {

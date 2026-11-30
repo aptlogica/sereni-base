@@ -27,6 +27,22 @@ type ColumnConfig struct {
 	Meta map[string]interface{} `json:"meta,omitempty" mapstructure:"meta"`
 }
 
+// CSVImportConfig is what the review of a csv import chose, by the name of each uploaded file. A file that is named has
+// only the columns it lists imported (the ones left out were unchecked); a file that is not named is imported whole, with
+// the detected types.
+type CSVImportConfig struct {
+	Tables map[string]CSVTableConfig `json:"tables"`
+}
+
+// CSVTableConfig is the columns chosen for one file of a csv import: the same fields the Single import sends
+// (column_name, title, uidt, meta)
+type CSVTableConfig struct {
+	Columns []ColumnConfig `json:"columns"`
+	// Settings are the cleaning switches of this file (the same three the Single import has). Without them the file is
+	// read as before: blank rows are left out and repeated rows are kept
+	Settings *ImportSettings `json:"settings,omitempty"`
+}
+
 type ImportConfig struct {
 	Settings ImportSettings `json:"settings"`
 	Columns  []ColumnConfig `json:"columns"`

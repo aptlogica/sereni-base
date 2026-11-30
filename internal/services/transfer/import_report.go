@@ -25,6 +25,29 @@ type skippedRow struct {
 	rid    string
 	reason string
 	cells  map[string]interface{}
+	// src is where the row was in its file, for a row the reader left out (it has no rid in the model); otherwise the
+	// source is found by rid
+	src *dto.ImportRowSource
+}
+
+// rejectedRows are the rows the reader of the file left out because a cell did not fit the type chosen for its column;
+// they are described like the rows the database refused
+func (r *importRun) rejectedRows() []skippedRow {
+	if r.source == nil {
+		return nil
+	}
+	out := make([]skippedRow, 0, len(r.source.Rejected))
+	for i := range r.source.Rejected {
+		rej := r.source.Rejected[i]
+		src := rej.ImportRowSource
+		out = append(out, skippedRow{table: dto.BaseExportTable{Title: rej.Table}, reason: rej.Reason, src: &src})
+	}
+	return out
+}
+
+// everySkipped is the rows left out of the import for any reason: the reader's first, then the database's
+func (r *importRun) everySkipped() []skippedRow {
+	return append(r.rejectedRows(), r.skipped...)
 }
 
 // skipRow records a row the import leaves out and deletes the files that were uploaded for it, so a skipped row
@@ -65,11 +88,16 @@ func reasonOf(err error) string {
 // failed rows; the log is written for any import that left rows out or has warnings, and is empty otherwise.
 func (r *importRun) finishReport() {
 	if r.skipFailed {
-		r.result.SkippedRows = len(r.skipped)
+		rejected := len(r.rejectedRows())
+		r.result.SkippedRows = rejected + len(r.skipped)
+		// the rows the reader left out were never in the model, so only the database's are taken off the count
 		r.result.Rows -= len(r.skipped)
 		if r.source != nil {
 			r.result.EmptyRows = r.source.EmptyRows
 			r.result.DuplicateRows = r.source.DuplicateRows
+		}
+		if rejected > 0 {
+			r.warn("%d row(s) were not imported because a value did not fit the type chosen for its column; the error log says which and why", rejected)
 		}
 		if len(r.skipped) > 0 {
 			r.warn("%d row(s) were not imported because the database refused them; the error log says which and why", len(r.skipped))
@@ -83,7 +111,8 @@ func (r *importRun) finishReport() {
 // import of a table from a CSV. It is empty when no row was left out and there is no warning: blank and repeated
 // rows alone are only counted, they are not an error.
 func (r *importRun) errorLog() string {
-	if len(r.skipped) == 0 && len(r.result.Warnings) == 0 {
+	skipped := r.everySkipped()
+	if len(skipped) == 0 && len(r.result.Warnings) == 0 {
 		return ""
 	}
 	var b strings.Builder
@@ -93,7 +122,7 @@ func (r *importRun) errorLog() string {
 	b.WriteString("Result: completed with issues\n")
 	b.WriteString(strings.Repeat("=", 100) + "\n\n")
 	b.WriteString("SUMMARY:\n")
-	b.WriteString(fmt.Sprintf("Total Error Rows: %d\n", len(r.skipped)))
+	b.WriteString(fmt.Sprintf("Total Error Rows: %d\n", len(skipped)))
 	b.WriteString(fmt.Sprintf("Total Empty Rows: %d\n", r.result.EmptyRows))
 	b.WriteString(fmt.Sprintf("Total Duplicate Rows: %d\n", r.result.DuplicateRows))
 	b.WriteString(fmt.Sprintf("Tables: %d   Fields: %d   Rows imported: %d\n", r.result.Tables, r.result.Fields, r.result.Rows))
@@ -108,16 +137,16 @@ func (r *importRun) errorLog() string {
 		b.WriteString("\n")
 	}
 
-	if len(r.skipped) > 0 {
-		r.writeSkippedRows(&b)
+	if len(skipped) > 0 {
+		r.writeSkippedRows(&b, skipped)
 	}
 	return capLog(b.String())
 }
 
 // writeSkippedRows writes the rows that were left out, and then the same rows as they were in the files
-func (r *importRun) writeSkippedRows(b *strings.Builder) {
-	b.WriteString("ROWS NOT IMPORTED (the database refused them):\n\n")
-	logged := r.skipped
+func (r *importRun) writeSkippedRows(b *strings.Builder, skipped []skippedRow) {
+	b.WriteString("ROWS NOT IMPORTED (a value did not fit its column type, or the database refused the row):\n\n")
+	logged := skipped
 	if len(logged) > maxLoggedRows {
 		logged = logged[:maxLoggedRows]
 	}
@@ -125,6 +154,9 @@ func (r *importRun) writeSkippedRows(b *strings.Builder) {
 	var lastHeader string
 	for i, s := range logged {
 		src, known := rowSourceOf(r.source, s.rid)
+		if s.src != nil {
+			src, known = *s.src, true
+		}
 		where := fmt.Sprintf("table %q", s.table.Title)
 		cells := cellsOf(s)
 		if known {
@@ -142,8 +174,8 @@ func (r *importRun) writeSkippedRows(b *strings.Builder) {
 			raw.WriteString(strings.Join(escapeCells(src.Cells), ",") + "\n")
 		}
 	}
-	if len(r.skipped) > len(logged) {
-		b.WriteString(fmt.Sprintf("... and %d more rows that are not listed.\n\n", len(r.skipped)-len(logged)))
+	if len(skipped) > len(logged) {
+		b.WriteString(fmt.Sprintf("... and %d more rows that are not listed.\n\n", len(skipped)-len(logged)))
 	}
 	if raw.Len() > 0 {
 		b.WriteString(strings.Repeat("-", 100) + "\n")

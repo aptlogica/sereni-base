@@ -191,7 +191,8 @@ func firstNonEmpty(values ...string) string {
 }
 
 func (r *importRun) execute() error {
-	// weight is the share of the whole import a step is expected to take, for the progress percentage
+	// weight is the share of the whole import a step is expected to take, for the progress percentage. The structure steps
+	// are quick and the rows are the long part, so the rows weigh most: the bar then climbs through them instead of jumping
 	type step struct {
 		run    func() error
 		weight int
@@ -199,26 +200,26 @@ func (r *importRun) execute() error {
 		what string
 	}
 	steps := []step{
-		{r.createBase, 2, "creating the base"},
-		{r.importCover, 2, "importing the cover image"},
-		{r.createTables, 8, "creating the tables"},
-		{r.createPlainFields, 10, "creating the fields"},
+		{r.createBase, 1, "creating the base"},
+		{r.importCover, 1, "importing the cover image"},
+		{r.createTables, 3, "creating the tables"},
+		{r.createPlainFields, 4, "creating the fields"},
 		// The key is set before any link exists: the app does not allow a key change once links store its values
-		{r.setPrimaryKeys, 2, "setting the primary keys"},
-		{r.createLinkFields, 6, "creating the link fields"},
-		{r.createLookupFields, 4, "creating the lookup fields"},
-		{r.createViews, 4, "creating the views"},
+		{r.setPrimaryKeys, 1, "setting the primary keys"},
+		{r.createLinkFields, 3, "creating the link fields"},
+		{r.createLookupFields, 2, "creating the lookup fields"},
+		{r.createViews, 2, "creating the views"},
 	}
 	if r.includeData {
 		// The auto uuid fields were created as manual fields so the rows could keep their values; now they become auto
-		steps = append(steps, step{r.createRows, 50, "importing the rows"}, step{r.makeUUIDsAuto, 1, "restoring the auto uuid fields"}, step{r.linkRows, 6, "linking the rows"})
+		steps = append(steps, step{r.createRows, 70, "importing the rows"}, step{r.makeUUIDsAuto, 1, "restoring the auto uuid fields"}, step{r.linkRows, 8, "linking the rows"})
 		if r.systemColumns {
 			// last, because linking rows changes their modified time and user
 			steps = append(steps, step{r.restoreSystemColumns, 4, "restoring the system columns"})
 		}
 	}
 	// Constraints come last, so the rows being inserted are never held up by a rule
-	steps = append(steps, step{r.createConstraints, 3, "creating the constraints"}, step{r.createAutomations, 3, "creating the triggers and functions"})
+	steps = append(steps, step{r.createConstraints, 2, "creating the constraints"}, step{r.createAutomations, 2, "creating the triggers and functions"})
 	total := 0
 	for _, st := range steps {
 		total += st.weight

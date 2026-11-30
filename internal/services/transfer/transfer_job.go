@@ -563,7 +563,7 @@ func (s *transferJobService) runImport(ctx context.Context, schemaName string, j
 	}
 	reportProgress(ctx, 0) // the file is read; the reporter starts counting from here
 
-	read, err := s.adapterFor(opts.Format).Import(ctx, tmp, size, adapter.ImportOptions{Filename: job.FileName, MaxBytes: adapter.DefaultMaxImportBytes})
+	read, err := s.adapterFor(opts.Format).Import(ctx, tmp, size, adapter.ImportOptions{Filename: job.FileName, MaxBytes: adapter.DefaultMaxImportBytes, Config: opts.Config})
 	if err != nil {
 		return dto.ImportBaseResult{}, &importFileError{msg: err.Error()}
 	}

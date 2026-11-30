@@ -72,6 +72,13 @@ func (csvAdapter) Import(_ context.Context, in io.Reader, size int64, opt adapte
 	refs := newAttachmentIndex(model.Data, zipFiles)
 	usedKeys := map[string]bool{}
 	source := &dto.ImportSource{Rows: map[string]dto.ImportRowSource{}}
+	names := make([]string, len(tableFiles))
+	for i, f := range tableFiles {
+		names[i] = f.Name
+	}
+	if err := checkConfigFiles(opt.Config, names); err != nil {
+		return nil, err
+	}
 	for i, f := range tableFiles {
 		if int64(f.UncompressedSize64) > limit {
 			return nil, fmt.Errorf("%s in the zip is too large", f.Name)
@@ -80,7 +87,16 @@ func (csvAdapter) Import(_ context.Context, in io.Reader, size int64, opt adapte
 		if err != nil {
 			return nil, fmt.Errorf("%s could not be read: %v", f.Name, err)
 		}
-		table, rows := buildTable(i, f.Name, records, lines, usedKeys, refs, source)
+		// what the review chose for this file: only some columns, and their titles and types
+		var shape *tableShape
+		if opt.Config != nil {
+			if fileCfg, chosen := opt.Config.Tables[f.Name]; chosen {
+				if records, shape, err = shapeTable(f.Name, records, fileCfg); err != nil {
+					return nil, err
+				}
+			}
+		}
+		table, rows := buildTable(i, f.Name, records, lines, usedKeys, refs, source, shape)
 		model.Schema.Tables = append(model.Schema.Tables, table)
 		model.Data.Tables[table.Key] = dto.BaseExportTableRow{Rows: rows}
 		model.Data.RowCounts[table.Key] = len(rows)
@@ -235,8 +251,8 @@ func fieldTitles(header []string) []string {
 }
 
 // buildTable turns the records of one file into a table and its rows
-func buildTable(index int, fileName string, records [][]string, lines []int, usedKeys map[string]bool, refs *attachmentIndex, source *dto.ImportSource) (dto.BaseExportTable, []dto.BaseExportRow) {
-	in := tableInput{index: index, fileName: fileName, title: uniqueTableTitle(index, fileName, usedKeys), records: records, lines: lines}
+func buildTable(index int, fileName string, records [][]string, lines []int, usedKeys map[string]bool, refs *attachmentIndex, source *dto.ImportSource, shape *tableShape) (dto.BaseExportTable, []dto.BaseExportRow) {
+	in := tableInput{index: index, fileName: fileName, title: uniqueTableTitle(index, fileName, usedKeys), records: records, lines: lines, shape: shape}
 	return buildTitledTable(in, usedKeys, refs, source)
 }
 
@@ -248,6 +264,8 @@ type tableInput struct {
 	title    string
 	records  [][]string
 	lines    []int
+	// shape is what a review chose for the columns; nil for the detected types
+	shape *tableShape
 }
 
 // buildTitledTable is buildTable for a caller that has already chosen the title of the table
@@ -266,8 +284,9 @@ func buildTitledTable(in tableInput, usedKeys map[string]bool, refs *attachmentI
 	header := records[0]
 	titles := fieldTitles(header)
 
-	kept, keptLines := keepRows(records[1:], lines, len(titles), source)
-	cols := buildFields(&table, titles, kept, refs, usedKeys)
+	body, bodyLines, cleaned := cleanRows(records[1:], lines[1:], in.shape.cleaning(), source)
+	kept, keptLines := keepRows(body, withHeaderLine(lines, bodyLines), len(titles), cleaned, source)
+	cols := buildFields(&table, titles, kept, refs, usedKeys, in.shape)
 	origin := rowOrigin{index: index, fileName: fileName, tableTitle: table.Title, header: header}
 	rows := buildRows(origin, kept, keptLines, cols, refs, source)
 	return table, rows
@@ -309,12 +328,13 @@ func rowSignature(row []string) string {
 
 // keepRows returns the rows without the empty ones, padded to the header's width; keptLines are their lines in the
 // file. Rows that repeat an earlier row are counted for the report and still imported.
-func keepRows(body [][]string, lines []int, width int, source *dto.ImportSource) ([][]string, []int) {
+func keepRows(body [][]string, lines []int, width int, cleaned bool, source *dto.ImportSource) ([][]string, []int) {
 	var kept [][]string
 	var keptLines []int
 	seenRows := map[string]bool{}
 	for i, rec := range body {
-		if isEmptyRecord(rec) {
+		// a file that was cleaned in a review has already had its blank rows dealt with as the review chose
+		if !cleaned && isEmptyRecord(rec) {
 			source.EmptyRows++
 			continue
 		}
@@ -333,8 +353,9 @@ func keepRows(body [][]string, lines []int, width int, source *dto.ImportSource)
 
 // columnSet holds the field key and the inferred type of every column
 type columnSet struct {
-	keys  []string
-	types []columnType
+	keys   []string
+	types  []columnType
+	titles []string
 }
 
 // rowOrigin describes the file and table the rows of buildRows come from
@@ -346,7 +367,7 @@ type rowOrigin struct {
 }
 
 // buildFields infers the type of every column, adds the fields to the table and returns their keys and types
-func buildFields(table *dto.BaseExportTable, titles []string, kept [][]string, refs *attachmentIndex, usedKeys map[string]bool) columnSet {
+func buildFields(table *dto.BaseExportTable, titles []string, kept [][]string, refs *attachmentIndex, usedKeys map[string]bool, shape *tableShape) columnSet {
 	fieldKeys := make([]string, len(titles))
 	types := make([]columnType, len(titles))
 	for c := range titles {
@@ -354,13 +375,20 @@ func buildFields(table *dto.BaseExportTable, titles []string, kept [][]string, r
 		for r := range kept {
 			column[r] = strings.TrimSpace(kept[r][c])
 		}
-		types[c] = inferType(column, refs)
+		var meta map[string]interface{}
+		if shape != nil && shape.types[c] != nil {
+			// the type chosen in the review, and the settings of its field (as the Single import sends them)
+			types[c] = *shape.types[c]
+			meta = shape.metas[c]
+		} else {
+			types[c] = inferType(column, refs)
+		}
 		fieldKeys[c] = uniqueKey("f_", table.Key+"_"+titles[c], usedKeys)
 		table.Fields = append(table.Fields, dto.BaseExportField{
-			Key: fieldKeys[c], Title: titles[c], UIDT: types[c].uidt, OrderIndex: float64(c + 1),
+			Key: fieldKeys[c], Title: titles[c], UIDT: types[c].uidt, OrderIndex: float64(c + 1), Meta: meta,
 		})
 	}
-	return columnSet{keys: fieldKeys, types: types}
+	return columnSet{keys: fieldKeys, types: types, titles: titles}
 }
 
 // rowValues converts the cells of one row; an empty cell has no value, whatever the type: it is left out of the row
@@ -383,6 +411,14 @@ func rowValues(rec []string, cols columnSet, refs *attachmentIndex) map[string]i
 func buildRows(origin rowOrigin, kept [][]string, keptLines []int, cols columnSet, refs *attachmentIndex, source *dto.ImportSource) []dto.BaseExportRow {
 	rows := make([]dto.BaseExportRow, 0, len(kept))
 	for r, rec := range kept {
+		// a cell that does not fit the type chosen for its column: the row is not imported, and the report says why
+		if reasons := rowProblems(rec, cols, origin.header); len(reasons) > 0 {
+			source.Rejected = append(source.Rejected, dto.ImportRejectedRow{
+				ImportRowSource: dto.ImportRowSource{File: origin.fileName, Table: origin.tableTitle, Line: keptLines[r], Headers: origin.header, Cells: rec},
+				Reason:          strings.Join(reasons, "\n"),
+			})
+			continue
+		}
 		values := rowValues(rec, cols, refs)
 		rid := fmt.Sprintf("r_%d_%d", origin.index+1, r+1)
 		source.Rows[rid] = dto.ImportRowSource{File: origin.fileName, Table: origin.tableTitle, Line: keptLines[r], Headers: origin.header, Cells: rec}
@@ -398,6 +434,9 @@ func buildRows(origin rowOrigin, kept [][]string, keptLines []int, cols columnSe
 type columnType struct {
 	uidt    string
 	convert func(cell string, refs *attachmentIndex) (interface{}, bool)
+	// problem says why a cell does not fit the type, in the words of the Single CSV import ("Invalid number format
+	// '12.5' - ..."), or "" when it does. Only a type chosen in a review has it: a detected type holds every cell.
+	problem func(cell string) string
 }
 
 var (
@@ -446,7 +485,7 @@ func allCells(cells []string, ok func(string) bool) bool {
 }
 
 func attachmentColumnType() columnType {
-	return columnType{"attachment", func(cell string, r *attachmentIndex) (interface{}, bool) {
+	return columnType{uidt: "attachment", convert: func(cell string, r *attachmentIndex) (interface{}, bool) {
 		// the cell is an array of refs, as in a file read from JSON
 		var list []interface{}
 		for _, ref := range r.refsOf(cell) {
@@ -483,17 +522,17 @@ func scalarColumnType(cells []string) (columnType, bool) {
 		// the number field is a 32 bit integer: a whole number that does not fit is a decimal (a 64 bit value in
 		// PostgreSQL, exact up to 15 digits) instead of a value the database refuses
 		// a number, as in a file read from JSON (up to 15 digits is exact)
-		return columnType{"number", parseFloatCell}, true
+		return columnType{uidt: "number", convert: parseFloatCell}, true
 	case allCells(cells, isIntegerOrDecimal):
-		return columnType{"decimal", parseFloatCell}, true
+		return columnType{uidt: "decimal", convert: parseFloatCell}, true
 	case allCells(cells, isBoolean):
-		return columnType{"boolean", func(cell string, _ *attachmentIndex) (interface{}, bool) {
+		return columnType{uidt: "boolean", convert: func(cell string, _ *attachmentIndex) (interface{}, bool) {
 			return strings.EqualFold(cell, "true"), true
 		}}, true
 	case allCells(cells, isDate):
-		return columnType{"date", verbatimCell}, true
+		return columnType{uidt: "date", convert: verbatimCell}, true
 	case allCells(cells, isDateTime):
-		return columnType{"datetime", verbatimCell}, true
+		return columnType{uidt: "datetime", convert: verbatimCell}, true
 	}
 	return columnType{}, false
 }
@@ -507,7 +546,7 @@ func textColumnType(cells []string) columnType {
 			break
 		}
 	}
-	return columnType{uidt, func(cell string, _ *attachmentIndex) (interface{}, bool) { return cell, cell != "" }}
+	return columnType{uidt: uidt, convert: func(cell string, _ *attachmentIndex) (interface{}, bool) { return cell, cell != "" }}
 }
 
 // isInt32 reports whether a cell is a whole number that fits the integer type of a number field

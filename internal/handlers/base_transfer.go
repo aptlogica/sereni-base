@@ -435,6 +435,8 @@ func importFlags(c *gin.Context) (data, attachments, automations, systemColumns 
 // the field titles; the types are inferred from the values, a column of paths of files in attachments/ becomes an
 // attachment field, and a formula is read as the value it last calculated. Any other file is refused with 400
 // "only .xlsx or .zip files are supported". Triggers and system columns are not imported from a workbook.
+// With format=csv the optional config says what the review chose for each file: {"tables": {"<file name>": {"columns": [{"column_name", "title", "uidt", "meta"}]}}}.
+// A file that is named imports only the columns listed, with those titles and types; a file that is not named imports whole.
 // With format=csv, file may be sent several times: one or more .csv files instead of a zip. Each is checked to be a CSV (a
 // wrong name, an empty file, a binary file renamed .csv and a repeated name are refused with 400 and the file's name), and a
 // .csv with a .zip, or more than one .zip, is refused. The files are collected in one import file and follow the flow of a
@@ -459,6 +461,10 @@ func (h *BaseTransferHandler) ImportBase(c *gin.Context) {
 		return
 	}
 	looseCSV, ok := checkImportUploads(c, importFormat, uploads)
+	if !ok {
+		return
+	}
+	config, ok := importConfigOf(c, importFormat)
 	if !ok {
 		return
 	}
@@ -488,6 +494,7 @@ func (h *BaseTransferHandler) ImportBase(c *gin.Context) {
 	read, err := h.adapterFor(importFormat).Import(c.Request.Context(), file.file, file.size, adapter.ImportOptions{
 		Filename: file.name,
 		MaxBytes: maxBaseImportBytes,
+		Config:   config,
 	})
 	if err != nil {
 		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, err.Error())
@@ -507,6 +514,7 @@ func (h *BaseTransferHandler) ImportBase(c *gin.Context) {
 		IncludeSystemColumns: includeSystemColumns,
 		Format:               importFormat,
 		SkipFailedRows:       importFormat != sbase.Name,
+		Config:               config,
 	}
 	// An import can take longer than the server's write timeout, so it runs as a background job: the file is kept and
 	// the response is 202 with the job to follow (GET /import-job/:id). The file was read above only to refuse a broken
@@ -532,6 +540,26 @@ func importFormatOf(c *gin.Context) (string, bool) {
 		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, "format must be sbase, csv, xlsx or json")
 		return "", false
 	}
+}
+
+// importConfigOf reads the optional config of a csv import: what the review chose for each file (the columns to import, and
+// their titles and types). Only a csv import takes it. A config that is not valid JSON is refused (the response is sent
+// then); which files and columns it names is checked by the adapter, which reads the files.
+func importConfigOf(c *gin.Context, importFormat string) (*dto.CSVImportConfig, bool) {
+	raw := strings.TrimSpace(c.PostForm("config"))
+	if raw == "" {
+		return nil, true
+	}
+	if importFormat != csvformat.Name {
+		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, "settings are only supported for a csv import")
+		return nil, false
+	}
+	var config dto.CSVImportConfig
+	if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, "the import settings are not valid")
+		return nil, false
+	}
+	return &config, true
 }
 
 // checkImportUploads refuses uploads the format does not take (the response is sent then) and says whether they are

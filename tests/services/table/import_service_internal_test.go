@@ -527,7 +527,7 @@ func TestImportServiceBuildRecordsWithConfigBranches(t *testing.T) {
 	assert.Equal(t, int64(42), records[0]["\"age\""])
 	assert.Equal(t, titleDefault, records[1]["\"title\""])
 	assert.Equal(t, int64(18), records[1]["\"age\""])
-	assert.Contains(t, errorMessages[0], "Column type 'number'")
+	assert.Contains(t, errorMessages[0], "Column 'Age' [number]: Invalid number format 'bad' - cannot parse as integer")
 
 	key, val, errs, ok := svc.ProcessDataCell("Age", dto.ColumnConfig{UIDT: "number"}, dto.ColumnResponse{ColumnName: "age"}, "")
 	assert.False(t, ok)
@@ -680,4 +680,37 @@ func TestImportServiceAvoidSystemColumnTitle(t *testing.T) {
 	// the table's own system columns count too, and the new name is free
 	existing := []dto.ColumnResponse{{Title: "Id (1)", System: &yes}}
 	assert.Equal(t, "Id (2)", svc.AvoidSystemColumnTitle("Id", existing))
+}
+
+
+// A decimal in a Number column is an error row, with the column and the value in the import log, instead of the value
+// being dropped or rounded by the database
+func TestImportServiceProcessDataCellRefusesADecimalInANumberColumn(t *testing.T) {
+	svc := newImportServiceForTest(t, nil, nil, nil)
+	cfg := dto.ColumnConfig{UIDT: "number"}
+	col := dto.ColumnResponse{ColumnName: "qty"}
+
+	_, _, errs, ok := svc.ProcessDataCell("Quantity", cfg, col, "12.5")
+	assert.False(t, ok)
+	assert.Equal(t, []string{"Column 'Quantity' [number]: Invalid number format '12.5' - integer field cannot contain decimal point"}, errs)
+
+	_, _, errs, ok = svc.ProcessDataCell("Quantity", cfg, col, "3000000000")
+	assert.False(t, ok)
+	assert.Contains(t, errs[0], "out of range for integer type")
+
+	key, val, errs, ok := svc.ProcessDataCell("Quantity", cfg, col, "12")
+	assert.True(t, ok)
+	assert.Empty(t, errs)
+	assert.NotEmpty(t, key)
+	assert.Equal(t, int64(12), val)
+
+	// a decimal column keeps taking decimals, and refuses text
+	dec := dto.ColumnConfig{UIDT: "decimal"}
+	_, val, errs, ok = svc.ProcessDataCell("Price", dec, col, "12.5")
+	assert.True(t, ok)
+	assert.Empty(t, errs)
+	assert.Equal(t, 12.5, val)
+	_, _, errs, ok = svc.ProcessDataCell("Price", dec, col, "abc")
+	assert.False(t, ok)
+	assert.Equal(t, []string{"Column 'Price' [decimal]: Invalid decimal format 'abc' - must be a valid floating point number"}, errs)
 }

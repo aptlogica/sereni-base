@@ -258,3 +258,74 @@ func TestImportRefusesAFileNameThatIsTooLongInPlainWords(t *testing.T) {
 		t.Fatalf("problem = %q\nwant      %q", invalid.Problems[0], want)
 	}
 }
+
+// readCSVWithConfig reads a zip of CSV files the way an import with a review does
+func readCSVWithConfig(t *testing.T, files map[string]string, name string, cfg *dto.CSVImportConfig) *adapter.ImportResult {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for fname, content := range files {
+		w, _ := zw.Create(fname)
+		_, _ = io.WriteString(w, content)
+	}
+	must(t, zw.Close())
+	read, err := csvformat.New().Import(context.Background(), bytes.NewReader(buf.Bytes()), int64(buf.Len()), adapter.ImportOptions{Filename: name, Config: cfg})
+	must(t, err)
+	return read
+}
+
+// A row with a value that does not fit the type chosen in the review is left out and written in the error log, in the
+// words and the form of the Single CSV import, with the file, the line and the cells
+func TestCSVImportWithAReviewLogsARowWhoseValueDoesNotFitItsType(t *testing.T) {
+	cfg := &dto.CSVImportConfig{Tables: map[string]dto.CSVTableConfig{"Orders.csv": {Columns: []dto.ColumnConfig{
+		{ColumnName: "No", Title: "No", UIDT: "text"},
+		{ColumnName: "Qty", Title: "Quantity", UIDT: "number"},
+	}}}}
+	read := readCSVWithConfig(t, map[string]string{"Orders.csv": "No,Qty\nA,5\nB,12.5\nC,7\nD,x\n"}, "Shop.csv.zip", cfg)
+	res, err := newService(newFakeDB()).svc.ImportBase(context.Background(), "s", workspace, "user-1", read.File, dto.ImportBaseOptions{
+		IncludeData: true, Format: "csv", SkipFailedRows: true, Source: read.Source, FileName: "Shop.csv.zip",
+	})
+	must(t, err)
+
+	// two rows were imported; two were left out and are counted as skipped
+	if res.Rows != 2 || res.SkippedRows != 2 {
+		t.Fatalf("rows %d, skipped %d: %+v", res.Rows, res.SkippedRows, res)
+	}
+	for _, want := range []string{
+		"Import Issues Report", "Total Error Rows: 2", "ROWS NOT IMPORTED",
+		"[Error 1] Orders.csv, line 3", "Reason: Column 'Quantity' [number]: Invalid number format '12.5' - integer field cannot contain decimal point", "Row Data: B | 12.5",
+		"[Error 2] Orders.csv, line 5", "Invalid number format 'x' - cannot parse as integer",
+		"RAW CSV DATA", "# Orders.csv", "B,12.5", "D,x",
+		"2 row(s) were not imported because a value did not fit the type chosen for its column",
+	} {
+		if !strings.Contains(res.ErrorLog, want) {
+			t.Fatalf("the error log lacks %q:\n%s", want, res.ErrorLog)
+		}
+	}
+	if strings.Contains(res.ErrorLog, "A,5") || strings.Contains(res.ErrorLog, "C,7") {
+		t.Fatalf("a row that was imported is in the log:\n%s", res.ErrorLog)
+	}
+}
+
+// The rows the reader left out and the rows the database refused are both in the log, and both count as skipped
+func TestCSVImportWithAReviewLogsBothKindsOfSkippedRows(t *testing.T) {
+	cfg := &dto.CSVImportConfig{Tables: map[string]dto.CSVTableConfig{"T.csv": {Columns: []dto.ColumnConfig{
+		{ColumnName: "n", Title: "n", UIDT: "number"},
+		{ColumnName: "note", Title: "note", UIDT: "text"},
+	}}}}
+	read := readCSVWithConfig(t, map[string]string{"T.csv": "n,note\n1,ok\n1.5,ok\n2,bad\n3,ok\n"}, "T.csv.zip", cfg)
+	db := newFakeDB()
+	db.refuseRow = refuseBad
+	res, err := newService(db).svc.ImportBase(context.Background(), "s", workspace, "user-1", read.File, dto.ImportBaseOptions{
+		IncludeData: true, Format: "csv", SkipFailedRows: true, Source: read.Source, FileName: "T.csv.zip",
+	})
+	must(t, err)
+	if res.SkippedRows != 2 || res.Rows != 2 {
+		t.Fatalf("rows %d, skipped %d", res.Rows, res.SkippedRows)
+	}
+	for _, want := range []string{"Total Error Rows: 2", "integer field cannot contain decimal point", "1 row(s) were not imported because the database refused them"} {
+		if !strings.Contains(res.ErrorLog, want) {
+			t.Fatalf("the error log lacks %q:\n%s", want, res.ErrorLog)
+		}
+	}
+}

@@ -59,6 +59,8 @@ type ImportOptions struct {
 	Filename string
 	// MaxBytes caps what is read from the file (0: DefaultMaxImportBytes)
 	MaxBytes int64
+	// Config is what the review of a csv import chose for each file; only the csv format reads it
+	Config *dto.CSVImportConfig
 }
 
 // ImportResult is a file read into the model
