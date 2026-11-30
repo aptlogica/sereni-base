@@ -40,13 +40,14 @@ Link fields only reach tables of the same base: a link to a table in another bas
 
 ```bash
 curl "$BASE/tables/Orders/records?limit=20"
-curl "$BASE/tables/Orders/records/rec_1042"
+curl "$BASE/tables/Orders/records/rec_0190f1a2b3c47d4e8f50123456789a42"
 curl -g "$BASE/tables/Products/records/by-key?key[SKU]=A1&key[Region]=EU"   # primary key SKU + Region
 ```
 
-With the default primary key, a record is found by its record ID (`rec_1042`). When the table's primary key was changed to other fields, the record ID is refused with a `400` that names the key fields, and each record in responses carries a `key` object (`"key": {"SKU": "A1", "Region": "EU"}`). Then:
+A record is always found through the table's primary key columns, never through a column named `id`: the `id` column is only the default key, and a table whose key was changed may not have it at all. With the default primary key, a record is found by its record ID (`rec_0190f1a2b3c47d4e8f50123456789a42`). When the table's primary key was changed to other fields, the record's `id` in responses is its row key (the key value for a one-field key, `k1.…` for several fields) and each record carries a `key` object (`"key": {"SKU": "A1", "Region": "EU"}`). Then:
 
-- One record: `records/A1` for a one-field key, or name each key field: `records/by-key?key[SKU]=A1&key[Region]=EU` (by name or `fld_` ID, in any order; values only need URL encoding, so `_`, `/` and spaces are fine). When the record ID is part of the key, name it `id`: `by-key?key[Uuid]=01a1…&key[id]=1` (`1` or `rec_1`).
+- One record: `records/A1` for a one-field key, `records/<row key>` (the `id` of a record in a response) for any key, or name each key field: `records/by-key?key[SKU]=A1&key[Region]=EU` (by name or `fld_` ID, in any order; values only need URL encoding, so `_`, `/` and spaces are fine). If `id` is a column of the key, it is a key field like any other: `by-key?key[Uuid]=01a1…&key[id]=01a1…`.
+- Link fields and link filters take the linked record's `id` the same way: `rec_…` for a linked table with the default key, otherwise its row key or key value.
 - Bulk update: `{"records": [{"key": {"SKU": "A1", "Region": "EU"}, "fields": {...}}]}`.
 - Bulk delete: `{"keys": [{"SKU": "A1", "Region": "EU"}]}`.
 
@@ -56,10 +57,10 @@ A missing or extra key field, or a field that isn't part of the key, is a `400` 
 {
   "data": [
     {
-      "id": "rec_1042",
+      "id": "rec_0190f1a2b3c47d4e8f50123456789a42",
       "fields": {
         "Name": "Asha", "Status": "Active", "Price": 499,
-        "Customer": [{ "id": "rec_12", "Email": "asha@example.com" }]
+        "Customer": [{ "id": "rec_0190f1a2b3c47d4e8f50123456789a12", "Email": "asha@example.com" }]
       },
       "created_at": "2026-11-03T10:15:00Z",
       "updated_at": "2026-11-03T10:15:00Z"
@@ -98,10 +99,10 @@ curl -g "$BASE/tables/Orders/records?filter[Status]=Active&filter[Price][gte]=10
 curl -g "$BASE/tables/Orders/records?filter[Name][contains]=ash"
 curl -g "$BASE/tables/Orders/records?filter[Status][in]=Active,Paused"
 curl -g "$BASE/tables/Orders/records?filter[Notes][is_null]=true"
-curl -g "$BASE/tables/Orders/records?filter[Customer][contains]=rec_12"
+curl -g "$BASE/tables/Orders/records?filter[Customer][contains]=rec_0190f1a2b3c47d4e8f50123456789a12"
 ```
 
-Operators: `eq` (default), `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `is_null`. Filters are combined with AND. `sort` takes a comma-separated list; `-` means descending, and `id` is always the last tie-breaker. A field can be listed once, and fields after `id` are ignored (they can't change the order). In `select`, `sort` and `filter`, the names `id`, `created_at` and `updated_at` mean the record's own values (`filter[id]=rec_12`); a field with one of those names, or with `,`, `[` or `]` in its name, must be given by its `fld_` ID.
+Operators: `eq` (default), `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `contains`, `is_null`. Filters are combined with AND. `sort` takes a comma-separated list; `-` means descending, and the primary key columns are always the last tie-breakers. A field can be listed once, and fields after the whole key is in the sort are ignored (they can't change the order). In `select`, `sort` and `filter`, the names `created_at` and `updated_at` mean the record's own values, and `id` means the `id` column when the table has one (`filter[id]=rec_0190f1a2b3c47d4e8f50123456789a12` with the default key; the plain column value otherwise); a field with one of those names, or with `,`, `[` or `]` in its name, must be given by its `fld_` ID.
 
 A field of the linked records can be filtered on, as `Link.Field` or by a lookup's name: `filter[Customer.Country]=India` and `filter[Customer country]=India` (a lookup of Country) both find orders with at least one customer in India. With `none` or `neq`, records with no linked record match too. At most 1000 linked records may match one such condition (else `400`, narrow it); filters follow one link. Lookups can't be sorted by.
 
@@ -163,12 +164,12 @@ By default a link field holds only each linked record's `id` (and its lookups). 
 ```bash
 curl "$BASE/tables/Orders/records?expand=Customer"
 curl "$BASE/tables/Orders/records?expand=Customer,Customer.Company"   # two levels
-curl "$BASE/tables/Orders/records/rec_1042?expand=Customer"
+curl "$BASE/tables/Orders/records/rec_0190f1a2b3c47d4e8f50123456789a42?expand=Customer"
 ```
 
 ```json
-"Customer": [{ "id": "rec_12", "Email": "asha@example.com",
-               "fields": { "Name": "Asha", "Company": [{ "id": "rec_3", "fields": { "Name": "Acme Group" } }] } }]
+"Customer": [{ "id": "rec_0190f1a2b3c47d4e8f50123456789a12", "Email": "asha@example.com",
+               "fields": { "Name": "Asha", "Company": [{ "id": "rec_0190f1a2b3c47d4e8f50123456789a03", "fields": { "Name": "Acme Group" } }] } }]
 ```
 
 - Up to 2 levels (`Customer.Company`; a third level is a 400) and 5 link fields per request. The first 100 linked records of each link are expanded, and at most 5,000 in the whole request; the rest keep only their `id`.
@@ -215,7 +216,7 @@ curl -X POST "$BASE/tables/Orders/records/aggregate" -H "Content-Type: applicati
   { "group_by": ["Customer"], "metrics": [{ "op": "sum", "field": "Price", "as": "revenue" }], "sort": ["-revenue"], "limit": 10 }
   ```
 
-  A link group is the linked record, `{"id": "rec_12"}`, a multi-select group is the option, and a lookup group is the looked-up value, grouped like that field (a looked-up date can use `by`). Records with no links or no options are the `null` group, and so are links to deleted records.
+  A link group is the linked record, `{"id": "rec_0190f1a2b3c47d4e8f50123456789a12"}`, a multi-select group is the option, and a lookup group is the looked-up value, grouped like that field (a looked-up date can use `by`). Records with no links or no options are the `null` group, and so are links to deleted records.
 - A record counts once in **each** group it belongs to: an order linked to two customers counts for both, and a task tagged `urgent` and `bug` counts in both groups. So group totals can add up to more than the overall total. With a lookup, an order whose two customers are both in India counts once for India.
 - One link or multi-select field per request, since two would multiply the rows; lookups through that same link can be added (`["Customer", "Customer country"]`). Link, multi-select and lookup fields can't be used in `metrics`.
 - Long text, JSON, attachments, users, uuid and formula fields can't be grouped or aggregated yet.
@@ -243,24 +244,24 @@ A read (list, query, aggregate or get one record) that runs longer than 10 secon
 ```bash
 # Create one (201)
 curl -X POST "$BASE/tables/Orders/records" -H "Content-Type: application/json" \
-  -d '{"fields": {"Name": "Asha", "Status": "Active", "Price": 499, "Customer": ["rec_12"]}}'
+  -d '{"fields": {"Name": "Asha", "Status": "Active", "Price": 499, "Customer": ["rec_0190f1a2b3c47d4e8f50123456789a12"]}}'
 
 # Create many (201), up to 100
 curl -X POST "$BASE/tables/Orders/records" -H "Content-Type: application/json" \
   -d '{"records": [{"fields": {"Name": "Ravi"}}, {"fields": {"Name": "Meera"}}]}'
 
 # Update one: only the fields sent change
-curl -X PATCH "$BASE/tables/Orders/records/rec_1042" -H "Content-Type: application/json" \
+curl -X PATCH "$BASE/tables/Orders/records/rec_0190f1a2b3c47d4e8f50123456789a42" -H "Content-Type: application/json" \
   -d '{"fields": {"Status": "Paused"}}'
 
 # Update many, up to 100
 curl -X PATCH "$BASE/tables/Orders/records" -H "Content-Type: application/json" \
-  -d '{"records": [{"id": "rec_1042", "fields": {"Price": 450}}, {"id": "rec_1043", "fields": {"Price": 120}}]}'
+  -d '{"records": [{"id": "rec_0190f1a2b3c47d4e8f50123456789a42", "fields": {"Price": 450}}, {"id": "rec_0190f1a2b3c47d4e8f50123456789a43", "fields": {"Price": 120}}]}'
 
 # Delete one, or many (up to 100)
-curl -X DELETE "$BASE/tables/Orders/records/rec_1042"
+curl -X DELETE "$BASE/tables/Orders/records/rec_0190f1a2b3c47d4e8f50123456789a42"
 curl -X POST "$BASE/tables/Orders/records/delete" -H "Content-Type: application/json" \
-  -d '{"ids": ["rec_1043", "rec_1044"]}'
+  -d '{"ids": ["rec_0190f1a2b3c47d4e8f50123456789a43", "rec_0190f1a2b3c47d4e8f50123456789a44"]}'
 ```
 
 - **All or nothing.** In a bulk request every record is checked first; if any fails, nothing is written and the error lists each problem with the record's `index`. A bulk update or delete with an ID that doesn't exist returns `404` and changes nothing.
@@ -303,7 +304,7 @@ While the feature is off, the write routes answer `403 feature_disabled`, and th
 | `PUT /tables/{table}/constraints/{constraint}` | Change title, columns or condition (the type cannot change) |
 | `DELETE /tables/{table}/constraints/{constraint}` | Drop a constraint |
 | `GET /tables/{table}/primary-key` | Show the key columns and the possible key columns |
-| `PUT /tables/{table}/primary-key` | Set the key to one or more columns |
+| `PUT /tables/{table}/primary-key` | Set the key to one or more columns: text, email, phone number, url, uuid or number fields (no empty values, unique together), only while the table has no link fields. Once the default `id` is not in the key it is an ordinary field and can be deleted; key columns can't be |
 
 ```bash
 # Add a column that must be unique and contain an @

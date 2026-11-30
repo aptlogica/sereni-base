@@ -205,61 +205,79 @@ func TestDefaultAccessRoles(t *testing.T) {
 
 // TestSystemColumns tests system columns configuration
 func TestSystemColumns(t *testing.T) {
-	if len(constant.SystemColumns) == 0 {
-		t.Fatal("SystemColumns should not be empty")
+	// The four audit columns. Id is not a system column (see IDColumn); Title is an ordinary column added later.
+	if len(constant.SystemColumns) != 4 {
+		t.Fatalf("SystemColumns count = %d, want 4", len(constant.SystemColumns))
 	}
-
-	// Id and the four audit columns. Title is an ordinary column, added after them when a table is created.
-	expectedColumns := 5
-	if len(constant.SystemColumns) != expectedColumns {
-		t.Errorf("SystemColumns count = %d, want %d", len(constant.SystemColumns), expectedColumns)
-	}
-
-	// Test each column has required fields
-	for i, col := range constant.SystemColumns {
+	for _, col := range constant.SystemColumns {
 		t.Run(col.Title, func(t *testing.T) {
-			if col.Title == "" {
-				t.Errorf("Column at index %d has empty Title", i)
+			if col.Title == "" || col.UIDT == "" || col.DT == "" {
+				t.Errorf("Column %q has an empty Title, UIDT or DT", col.Title)
 			}
-
-			if col.UIDT == "" {
-				t.Errorf("Column %s has empty UIDT", col.Title)
+			if col.Title == "Id" {
+				t.Error("Id must not be a system column")
 			}
-
-			if col.DT == "" {
-				t.Errorf("Column %s has empty DT", col.Title)
+			if col.OrderIndex == nil || col.Virtual == nil {
+				t.Errorf("Column %s has a nil OrderIndex or Virtual", col.Title)
 			}
-
-			if col.OrderIndex == nil {
-				t.Errorf("Column %s has nil OrderIndex", col.Title)
-			}
-
-			if col.Virtual == nil {
-				t.Errorf("Column %s has nil Virtual", col.Title)
-			}
-
-			if col.System == nil {
-				t.Errorf("Column %s has nil System", col.Title)
+			if col.System == nil || !*col.System {
+				t.Errorf("Column %s must be a system field", col.Title)
 			}
 		})
 	}
+}
 
-	// Index 1 is left for the Title column that a new table gets
-	for _, col := range constant.SystemColumns {
-		if col.OrderIndex != nil && *col.OrderIndex == 1 {
-			t.Errorf("Column %s uses order index 1, which belongs to Title", col.Title)
+// TestIDColumn tests the id every new table gets: an auto-generated uuid that is not a system field
+func TestIDColumn(t *testing.T) {
+	id := constant.IDColumn
+	if id.Title != "Id" || id.UIDT != constant.UIDTUUID || id.DT != "UUID" {
+		t.Errorf("IDColumn = %q %q %q, want Id uuid UUID", id.Title, id.UIDT, id.DT)
+	}
+	if id.System == nil || *id.System {
+		t.Error("Id must not be a system field")
+	}
+	if id.Virtual == nil || *id.Virtual {
+		t.Error("Id must be a real column")
+	}
+	generation, ok := id.Meta[constant.MetaIDGenerationKey].(map[string]interface{})
+	if !ok || generation["mode"] != constant.IDModeAuto || generation["version"] != constant.UUIDVersionDefault {
+		t.Errorf("Id meta.idGeneration = %v, want auto %s", id.Meta[constant.MetaIDGenerationKey], constant.UUIDVersionDefault)
+	}
+}
+
+// TestDefaultTableColumns tests the columns of a new table: Id first, then the system columns
+func TestDefaultTableColumns(t *testing.T) {
+	cols := constant.DefaultTableColumns()
+	if len(cols) != 5 {
+		t.Fatalf("DefaultTableColumns count = %d, want 5", len(cols))
+	}
+	if cols[0].Title != constant.IDColumn.Title || cols[0].UIDT != constant.IDColumn.UIDT {
+		t.Errorf("first column = %q, want the Id column", cols[0].Title)
+	}
+	for i, col := range constant.SystemColumns {
+		if cols[i+1].Title != col.Title {
+			t.Errorf("column %d = %q, want %q", i+1, cols[i+1].Title, col.Title)
 		}
 	}
-
-	// Test order index uniqueness and sequential ordering
-	orderIndexMap := make(map[float64]string)
-	for _, col := range constant.SystemColumns {
-		if col.OrderIndex != nil {
-			if existingCol, exists := orderIndexMap[*col.OrderIndex]; exists {
-				t.Errorf("Duplicate OrderIndex %f found for columns %s and %s", *col.OrderIndex, col.Title, existingCol)
-			}
-			orderIndexMap[*col.OrderIndex] = col.Title
+	// Index 1 is left for the Title column that a new table gets; order indexes are unique
+	seen := map[float64]string{}
+	for _, col := range cols {
+		if col.OrderIndex == nil {
+			t.Errorf("Column %s has nil OrderIndex", col.Title)
+			continue
 		}
+		if *col.OrderIndex == 1 {
+			t.Errorf("Column %s uses order index 1, which belongs to Title", col.Title)
+		}
+		if other, dup := seen[*col.OrderIndex]; dup {
+			t.Errorf("Duplicate OrderIndex %v for %s and %s", *col.OrderIndex, col.Title, other)
+		}
+		seen[*col.OrderIndex] = col.Title
+	}
+	// The slice is a copy: changing it leaves the constants alone
+	cols[0].Title = "changed"
+	if constant.IDColumn.Title != "Id" {
+		t.Error("DefaultTableColumns must not alias IDColumn")
 	}
 }
 

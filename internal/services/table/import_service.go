@@ -895,7 +895,7 @@ func (s *importService) AddColumnsWithConfig(params dto.AddColumnsWithConfigPara
 // with the same title: "Id" becomes "Id (1)".
 func (s *importService) AvoidSystemColumnTitle(title string, existing []dto.ColumnResponse) string {
 	taken := map[string]bool{}
-	for _, col := range constant.SystemColumns {
+	for _, col := range constant.DefaultTableColumns() {
 		taken[strings.ToLower(strings.TrimSpace(col.Title))] = true
 	}
 	for _, col := range existing {

@@ -6,13 +6,12 @@
 package platform
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
 )
 
-// Public ID prefixes. Bases, tables and fields are UUIDs without dashes; records are the row's integer id.
+// Public ID prefixes. Bases, tables and fields are UUIDs without dashes; records are the row's id (a uuid; older tables an integer).
 const (
 	PrefixBase   = "bse_"
 	PrefixTable  = "tbl_"
@@ -42,28 +41,44 @@ func DecodeUUID(prefix, value string) (string, bool) {
 	return u.String(), true
 }
 
-// EncodeRecordID returns rec_<id>, e.g. rec_1042
-func EncodeRecordID(id int64) string {
-	return PrefixRecord + strconv.FormatInt(id, 10)
+// EncodeRecordID returns rec_<id> for a row id as the database holds it: rec_ + the uuid without dashes for
+// tables with a uuid id, rec_ + the number for older tables with an integer id.
+func EncodeRecordID(id string) string {
+	if u, err := uuid.Parse(id); err == nil {
+		return PrefixRecord + strings.ReplaceAll(u.String(), "-", "")
+	}
+	return PrefixRecord + id
 }
 
-// DecodeRecordID returns the row id in rec_<id>. Leading zeros, signs and zero are rejected, so every
-// record has exactly one ID.
-func DecodeRecordID(value string) (int64, bool) {
+// DecodeRecordID returns the row id in rec_<id> as the database holds it: the dashed lowercase uuid, or the
+// number for older tables. Dashes, uppercase, leading zeros, signs and zero are rejected, so every record has
+// exactly one ID.
+func DecodeRecordID(value string) (string, bool) {
 	rest, found := strings.CutPrefix(value, PrefixRecord)
-	if !found || rest == "" || rest[0] == '0' {
-		return 0, false
+	if !found || rest == "" {
+		return "", false
+	}
+	if len(rest) == 32 {
+		for _, r := range rest {
+			if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+				return "", false
+			}
+		}
+		u, err := uuid.Parse(rest)
+		if err != nil {
+			return "", false
+		}
+		return u.String(), true
+	}
+	if rest[0] == '0' || len(rest) > 18 {
+		return "", false
 	}
 	for _, r := range rest {
 		if r < '0' || r > '9' {
-			return 0, false
+			return "", false
 		}
 	}
-	id, err := strconv.ParseInt(rest, 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return id, true
+	return rest, true
 }
 
 // isUUIDID reports whether value starts with the prefix, i.e. must be resolved as an ID, not a name

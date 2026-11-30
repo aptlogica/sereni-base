@@ -18,7 +18,18 @@ import (
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/aptlogica/sereni-base/internal/utils/fieldrules"
+	"github.com/aptlogica/sereni-base/internal/utils/helpers"
 )
+
+// normalizeRowID checks that a row key is given and returns it without surrounding spaces. Whether it fits the
+// table's key columns is checked where it is used (rowkey.Key.Decode), because that depends on the table.
+func normalizeRowID(id string) (string, error) {
+	normalized, ok := helpers.NormalizeRowID(id)
+	if !ok {
+		return "", app_errors.RowIDInvalid
+	}
+	return normalized, nil
+}
 
 // UpdateRowValues saves several fields of one record (values by column ID) in one statement. Every value is
 // checked first, including the record's primary key as a whole, so the record is either fully updated or left
@@ -27,10 +38,14 @@ func (s tableManagementService) UpdateRowValues(
 	ctx context.Context,
 	schemaName string,
 	modelID string,
-	rowID int,
+	rowID string,
 	values map[string]interface{},
 	updatedBy string,
 ) (dto.RecordResponse, error) {
+	rowID, err := normalizeRowID(rowID)
+	if err != nil {
+		return dto.RecordResponse{}, err
+	}
 	if len(values) == 0 {
 		return dto.RecordResponse{}, nil
 	}
@@ -58,24 +73,24 @@ func (s tableManagementService) UpdateRowValues(
 	data["last_modified_time"] = time.Now().UTC()
 
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
-	record, err := s.repo.TableService.UpdateRecord(tableName, rowID, data)
+	record, err := s.updateRowByKey(ctx, tableName, rowID, data)
 	if err != nil {
 		return dto.RecordResponse{}, s.keyWriteError(ctx, schemaName, model.Alias, err, "failed to update record for column")
 	}
 	return dto.RecordResponse{Record: record}, nil
 }
 
-// UpsertRowValues creates a record with values (column ID -> value) when rowID is 0, otherwise updates that
+// UpsertRowValues creates a record with values (column ID -> value) when rowID is empty, otherwise updates that
 // record. Used by POST /row/data/insert.
 func (s tableManagementService) UpsertRowValues(
 	ctx context.Context,
 	schemaName string,
 	modelID string,
-	rowID int,
+	rowID string,
 	values map[string]interface{},
 	user string,
 ) (dto.RecordResponse, error) {
-	if rowID > 0 {
+	if strings.TrimSpace(rowID) != "" {
 		return s.UpdateRowValues(ctx, schemaName, modelID, rowID, values, user)
 	}
 	model, err := s.modelService.GetModelByID(ctx, schemaName, modelID)
@@ -151,7 +166,7 @@ func (s tableManagementService) insertRowValues(
 	if err := FillGeneratedUUIDs(autoCols, byName); err != nil {
 		return dto.RecordResponse{}, err
 	}
-	if err := s.checkKeyValues(ctx, schemaName, model, 0, byName); err != nil {
+	if err := s.checkKeyValues(ctx, schemaName, model, "", byName); err != nil {
 		return dto.RecordResponse{}, err
 	}
 
@@ -165,10 +180,16 @@ func (s tableManagementService) insertRowValues(
 	data["created_time"] = now
 	data["last_modified_time"] = now
 
-	record, err := s.repo.TableService.CreateRecord(fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias), data)
+	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
+	record, err := s.repo.TableService.CreateRecord(tableName, data)
 	if err != nil {
 		return dto.RecordResponse{}, s.keyWriteError(ctx, schemaName, model.Alias, err, "failed to create row with values")
 	}
+	key, err := s.tableKey(ctx, tableName)
+	if err != nil {
+		return dto.RecordResponse{}, err
+	}
+	withRowKey(key, record)
 	return dto.RecordResponse{Record: record}, nil
 }
 
@@ -184,10 +205,10 @@ func cellValue(column dto.ColumnResponse, value interface{}) interface{} {
 }
 
 // removeCreatedRows deletes rows created by a request that then failed, so no half-filled record is left behind
-func (s tableManagementService) removeCreatedRows(tableName string, rowIDs []int) {
+func (s tableManagementService) removeCreatedRows(ctx context.Context, tableName string, rowIDs []string) {
 	for _, id := range rowIDs {
-		if err := s.repo.TableService.DeleteRecord(tableName, id); err != nil {
-			logger.Get().Error().Err(err).Str("table", tableName).Int("row_id", id).Msg("failed to remove row after a failed create")
+		if err := s.deleteRowByKey(ctx, tableName, id); err != nil {
+			logger.Get().Error().Err(err).Str("table", tableName).Str("row_id", id).Msg("failed to remove row after a failed create")
 		}
 	}
 }

@@ -203,7 +203,7 @@ definitions:
         type: string
       row_ids:
         items:
-          type: integer
+          type: string
         minItems: 1
         type: array
     required:
@@ -436,8 +436,8 @@ definitions:
         example: 123e4567-e89b-12d3-a456-426614174000
         type: string
       row_id:
-        example: 1
-        type: integer
+        example: 0190f1a2-7b3c-7d4e-8f50-123456789abc
+        type: string
     required:
     - model_id
     - row_id
@@ -464,8 +464,8 @@ definitions:
         example: 123e4567-e89b-12d3-a456-426614174000
         type: string
       row_id:
-        example: 1
-        type: integer
+        example: 0190f1a2-7b3c-7d4e-8f50-123456789abc
+        type: string
       value: {}
     required:
     - column_id
@@ -636,8 +636,8 @@ definitions:
         example: 123e4567-e89b-12d3-a456-426614174000
         type: string
       row_id:
-        example: 1
-        type: integer
+        example: 0190f1a2-7b3c-7d4e-8f50-123456789abc
+        type: string
     required:
     - attachments
     - column_id
@@ -797,11 +797,11 @@ definitions:
         example: 123e4567-e89b-12d3-a456-426614174000
         type: string
       source_row_id:
-        example: 1
-        type: integer
+        example: 0190f1a2-7b3c-7d4e-8f50-123456789abc
+        type: string
       target_row_id:
-        example: 2
-        type: integer
+        example: 0190f1a2-7b3c-7d4e-8f50-123456789abc
+        type: string
     required:
     - action
     - column_id
@@ -817,8 +817,8 @@ definitions:
         example: 123e4567-e89b-12d3-a456-426614174000
         type: string
       row_id:
-        example: 1
-        type: integer
+        example: 0190f1a2-7b3c-7d4e-8f50-123456789abc
+        type: string
       values:
         additionalProperties: true
         type: object
@@ -3153,11 +3153,11 @@ paths:
         name: column_id
         required: true
         type: string
-      - description: Row index
+      - description: Row id (uuid)
         in: formData
         name: row_id
         required: true
-        type: integer
+        type: string
       - description: Attachment files
         in: formData
         name: files

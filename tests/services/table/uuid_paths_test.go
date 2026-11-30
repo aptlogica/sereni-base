@@ -266,7 +266,7 @@ func TestInserts_UUIDLookupFailures(t *testing.T) {
 		mockModel.On("GetModelByID", mock.Anything, "schema", modelID).Return(model, nil)
 		mockColumn.On("GetColumnByModelID", mock.Anything, "schema", modelID).Return([]tenant.Column(nil), errDBDown)
 
-		_, err := upsert(svc)(context.Background(), "schema", modelID, 0, map[string]interface{}{}, "u")
+		_, err := upsert(svc)(context.Background(), "schema", modelID, "", map[string]interface{}{}, "u")
 		assert.ErrorIs(t, err, errDBDown)
 	})
 

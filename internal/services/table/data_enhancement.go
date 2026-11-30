@@ -23,6 +23,7 @@ import (
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
+	"github.com/aptlogica/sereni-base/internal/rowkey"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
 	"github.com/aptlogica/sereni-base/internal/utils/helpers"
 	"github.com/google/uuid"
@@ -48,6 +49,66 @@ const (
 
 func quoteIdentifier(identifier string) string {
 	return fmt.Sprintf("\"%s\"", strings.ReplaceAll(identifier, "\"", "\"\""))
+}
+
+// DataToolRowKeyField is the reserved field under which a fetched row carries its row key (see rowkey.Key.EncodeRow);
+// DataToolKeyColumnsField carries the key's column names. Both are filled by attachRowKeys, so the data tools never
+// assume that a table is keyed by a column named id.
+const (
+	DataToolRowKeyField     = "__data_tool_row_key"
+	DataToolKeyColumnsField = "__data_tool_key_columns"
+)
+
+// rowKeyFor returns the primary key columns of a table as a rowkey.Key.
+func (s tableManagementService) rowKeyFor(ctx context.Context, schemaName, alias string) (rowkey.Key, error) {
+	cols, err := s.primaryKeyColumns(ctx, schemaName, alias)
+	if err != nil {
+		return nil, err
+	}
+	key := rowkey.Key(cols)
+	if !key.Valid() {
+		return nil, rowkey.ErrEmptyKey
+	}
+	return key, nil
+}
+
+// keySelectColumns lists the key columns followed by the other columns, without repeats.
+func keySelectColumns(key rowkey.Key, others []string) []string {
+	out := make([]string, 0, len(key)+len(others))
+	seen := make(map[string]struct{}, len(key)+len(others))
+	for _, col := range append(append([]string{}, key...), others...) {
+		if _, dup := seen[col]; dup {
+			continue
+		}
+		seen[col] = struct{}{}
+		out = append(out, col)
+	}
+	return out
+}
+
+// attachRowKeys stores each row's row key (and the key columns) in the row. A row whose key cannot be built is left
+// without a key, and the tools skip it.
+func attachRowKeys(key rowkey.Key, rows []map[string]interface{}) {
+	for _, row := range rows {
+		rk, err := key.EncodeRow(row)
+		if err != nil {
+			continue
+		}
+		row[DataToolRowKeyField] = rk
+		row[DataToolKeyColumnsField] = []string(key)
+	}
+}
+
+// isRowKeyColumn reports whether the column belongs to the key of the row's table.
+func isRowKeyColumn(row map[string]interface{}, columnName string) bool {
+	cols, _ := row[DataToolKeyColumnsField].([]string)
+	name := strings.TrimSpace(columnName)
+	for _, c := range cols {
+		if strings.EqualFold(c, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func buildAlterTableDropColumnQuery(schemaName, tableName, columnName string) string {
@@ -691,9 +752,11 @@ func (s tableManagementService) RemoveFormatting(ctx context.Context, schemaName
 	offset := 0
 	totalResult := dto.RemoveFormattingResponse{}
 
-	selectColumns := make([]string, 0, len(selectedColumns)+1)
-	selectColumns = append(selectColumns, "id")
-	selectColumns = append(selectColumns, selectedColumns...)
+	key, err := s.rowKeyFor(ctx, schemaName, model.Alias)
+	if err != nil {
+		return dto.RemoveFormattingResponse{}, err
+	}
+	selectColumns := keySelectColumns(key, selectedColumns)
 
 	for {
 		params := dbModels.QueryParams{
@@ -705,6 +768,7 @@ func (s tableManagementService) RemoveFormatting(ctx context.Context, schemaName
 		if err != nil {
 			return dto.RemoveFormattingResponse{}, app_errors.LogDatabaseError(err, "failed to fetch rows for remove formatting")
 		}
+		attachRowKeys(key, rows)
 
 		updates, result := s.BuildRemoveFormattingUpdates(rows, req.Formatting, req.CustomPattern, selectedColumns)
 
@@ -746,11 +810,12 @@ func (s tableManagementService) RemoveFormatting(ctx context.Context, schemaName
 	return totalResult, nil
 }
 
-func (s tableManagementService) FetchTableRowsForTrim(ctx context.Context, tableName string, selectColumns []string) ([]map[string]interface{}, error) {
+func (s tableManagementService) FetchTableRowsForTrim(ctx context.Context, tableName string, key rowkey.Key, selectColumns []string) ([]map[string]interface{}, error) {
 	rows, err := s.repo.TableService.GetTableData(tableName, dbModels.QueryParams{Select: selectColumns})
 	if err != nil {
 		return nil, app_errors.LogDatabaseError(err, "failed to fetch rows for trim whitespace")
 	}
+	attachRowKeys(key, rows)
 	return rows, nil
 }
 
@@ -846,12 +911,14 @@ func (s tableManagementService) TrimWhitespace(ctx context.Context, schemaName s
 		return dto.TrimWhitespaceResponse{}, err
 	}
 
-	selectColumns := make([]string, 0, len(selectedColumns)+1)
-	selectColumns = append(selectColumns, "id")
-	selectColumns = append(selectColumns, selectedColumns...)
+	key, err := s.rowKeyFor(ctx, schemaName, model.Alias)
+	if err != nil {
+		return dto.TrimWhitespaceResponse{}, err
+	}
+	selectColumns := keySelectColumns(key, selectedColumns)
 
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
-	rows, err := s.FetchTableRowsForTrim(ctx, tableName, selectColumns)
+	rows, err := s.FetchTableRowsForTrim(ctx, tableName, key, selectColumns)
 	if err != nil {
 		return dto.TrimWhitespaceResponse{}, err
 	}
@@ -889,7 +956,7 @@ func (s tableManagementService) BuildTrimUpdates(rows []map[string]interface{}, 
 
 	updates := make([]dto.UpdateColumnValueRequest, 0)
 	for _, row := range rows {
-		rowID, hasRowID := row["id"]
+		rowID, hasRowID := row[DataToolRowKeyField]
 		if !hasRowID {
 			result.TotalSkipped += len(selectedColumns)
 			result.TotalRowsSkipped++
@@ -968,14 +1035,14 @@ func DetermineMatchCasePublic(mode string) bool {
 	return s.DetermineMatchCase(mode)
 }
 
-func BuildDeleteDuplicatesQueryPublic(tableName, partitionBy, orderBy, condition string) string {
+func BuildDeleteDuplicatesQueryPublic(tableName string, key rowkey.Key, partitionBy, orderBy, condition string) string {
 	var s tableManagementService
-	return s.BuildDeleteDuplicatesQuery(tableName, partitionBy, orderBy, condition)
+	return s.BuildDeleteDuplicatesQuery(tableName, key, partitionBy, orderBy, condition)
 }
 
-func BuildUpdateDuplicatesQueryPublic(tableName, partitionBy, orderBy, condition, setClause string) string {
+func BuildUpdateDuplicatesQueryPublic(tableName string, key rowkey.Key, partitionBy, orderBy, condition, setClause string) string {
 	var s tableManagementService
-	return s.BuildUpdateDuplicatesQuery(tableName, partitionBy, orderBy, condition, setClause)
+	return s.BuildUpdateDuplicatesQuery(tableName, key, partitionBy, orderBy, condition, setClause)
 }
 
 func BuildDuplicateKeyExpressionsPublic(selectedColumns []string, matchCase bool) (string, string) {
@@ -983,9 +1050,9 @@ func BuildDuplicateKeyExpressionsPublic(selectedColumns []string, matchCase bool
 	return s.BuildDuplicateKeyExpressions(selectedColumns, matchCase)
 }
 
-func BuildDuplicateKeepOrderByPublic(keepRule string) string {
+func BuildDuplicateKeepOrderByPublic(key rowkey.Key, keepRule string) string {
 	var s tableManagementService
-	return s.BuildDuplicateKeepOrderBy(keepRule)
+	return s.BuildDuplicateKeepOrderBy(key, keepRule)
 }
 
 func ParseColumnSplitStrategyPublic(splitBy dto.SplitByRequest) (columnSplitStrategy, error) {
@@ -1076,7 +1143,7 @@ func (s tableManagementService) BuildCaseNormalizationUpdates(rows []map[string]
 
 	updates := make([]dto.UpdateColumnValueRequest, 0)
 	for _, row := range rows {
-		rowID, hasRowID := row["id"]
+		rowID, hasRowID := row[DataToolRowKeyField]
 		if !hasRowID {
 			result.TotalSkipped += len(selectedColumns)
 			result.TotalRowsSkipped++
@@ -1136,7 +1203,7 @@ func (s tableManagementService) BuildFindReplaceUpdates(rows []map[string]interf
 
 	updates := make([]dto.UpdateColumnValueRequest, 0)
 	for _, row := range rows {
-		rowID, hasRowID := row["id"]
+		rowID, hasRowID := row[DataToolRowKeyField]
 		if !hasRowID {
 			result.TotalSkipped += len(selectedColumns)
 			result.TotalRowsSkipped++
@@ -1214,12 +1281,14 @@ func (s tableManagementService) CaseNormalization(ctx context.Context, schemaNam
 		return dto.CaseNormalizationResponse{}, err
 	}
 
-	selectColumns := make([]string, 0, len(selectedColumns)+1)
-	selectColumns = append(selectColumns, "id")
-	selectColumns = append(selectColumns, selectedColumns...)
+	key, err := s.rowKeyFor(ctx, schemaName, model.Alias)
+	if err != nil {
+		return dto.CaseNormalizationResponse{}, err
+	}
+	selectColumns := keySelectColumns(key, selectedColumns)
 
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
-	rows, err := s.FetchTableRowsForTrim(ctx, tableName, selectColumns)
+	rows, err := s.FetchTableRowsForTrim(ctx, tableName, key, selectColumns)
 	if err != nil {
 		return dto.CaseNormalizationResponse{}, err
 	}
@@ -1265,9 +1334,11 @@ func (s tableManagementService) FindReplace(ctx context.Context, schemaName stri
 		return dto.FindReplaceResponse{}, err
 	}
 
-	selectColumns := make([]string, 0, len(selectedColumns)+1)
-	selectColumns = append(selectColumns, "id")
-	selectColumns = append(selectColumns, selectedColumns...)
+	key, err := s.rowKeyFor(ctx, schemaName, model.Alias)
+	if err != nil {
+		return dto.FindReplaceResponse{}, err
+	}
+	selectColumns := keySelectColumns(key, selectedColumns)
 
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
 
@@ -1288,6 +1359,7 @@ func (s tableManagementService) FindReplace(ctx context.Context, schemaName stri
 		if err != nil {
 			return dto.FindReplaceResponse{}, app_errors.LogDatabaseError(err, "failed to fetch rows for find and replace")
 		}
+		attachRowKeys(key, rows)
 
 		updates, result := s.BuildFindReplaceUpdates(rows, selectedColumns, req.FindValue, req.ReplaceValue, req.MatchType, ignoreRe)
 
@@ -1359,7 +1431,7 @@ func (s tableManagementService) BuildRemoveFormattingUpdates(rows []map[string]i
 type removeFormattingRowStatus int
 
 func (s tableManagementService) BuildRemoveFormattingUpdatesForRow(row map[string]interface{}, formatting string, customPatterns []string, selectedColumns []string) ([]dto.UpdateColumnValueRequest, removeFormattingRowStatus) {
-	rowID, hasRowID := row["id"]
+	rowID, hasRowID := row[DataToolRowKeyField]
 	if !hasRowID {
 		return nil, removeFormattingRowSkipped
 	}
@@ -1375,7 +1447,7 @@ func (s tableManagementService) BuildRemoveFormattingUpdatesForRow(row map[strin
 	rowUpdated := false
 
 	for _, columnName := range selectedColumns {
-		if strings.EqualFold(strings.TrimSpace(columnName), "id") {
+		if isRowKeyColumn(row, columnName) {
 			continue
 		}
 		value, exists := LookupRowValue(row, columnName)
@@ -1442,9 +1514,11 @@ func (s tableManagementService) RemoveSpecialCharacters(ctx context.Context, sch
 		return dto.RemoveSpecialCharactersResponse{}, err
 	}
 
-	selectColumns := make([]string, 0, len(selectedColumns)+1)
-	selectColumns = append(selectColumns, "id")
-	selectColumns = append(selectColumns, selectedColumns...)
+	key, err := s.rowKeyFor(ctx, schemaName, model.Alias)
+	if err != nil {
+		return dto.RemoveSpecialCharactersResponse{}, err
+	}
+	selectColumns := keySelectColumns(key, selectedColumns)
 
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
 
@@ -1462,6 +1536,7 @@ func (s tableManagementService) RemoveSpecialCharacters(ctx context.Context, sch
 		if err != nil {
 			return dto.RemoveSpecialCharactersResponse{}, app_errors.LogDatabaseError(err, "failed to fetch rows for remove special characters")
 		}
+		attachRowKeys(key, rows)
 
 		updates, result := s.BuildRemoveSpecialCharactersUpdates(rows, selectedColumns, req.SpecialCharactersType, req.CustomCharacter)
 
@@ -1515,7 +1590,7 @@ func (s tableManagementService) BuildRemoveSpecialCharactersUpdates(rows []map[s
 	}
 	updates := make([]dto.UpdateColumnValueRequest, 0)
 	for _, row := range rows {
-		rowID, hasRowID := row["id"]
+		rowID, hasRowID := row[DataToolRowKeyField]
 		if !hasRowID {
 			result.TotalSkipped += len(selectedColumns)
 			result.TotalRowsSkipped++
@@ -1602,8 +1677,12 @@ func (s tableManagementService) RemoveDuplicates(ctx context.Context, schemaName
 		}
 	}
 
+	key, err := s.rowKeyFor(ctx, schemaName, model.Alias)
+	if err != nil {
+		return dto.RemoveDuplicatesResponse{}, err
+	}
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
-	affectedRows, totalDuplicateRows, err := s.ExecuteRemoveDuplicates(ctx, tableName, req.Duplicate, req.KeepRule, selectedColumns)
+	affectedRows, totalDuplicateRows, err := s.ExecuteRemoveDuplicates(ctx, tableName, key, req.Duplicate, req.KeepRule, selectedColumns)
 	if err != nil {
 		return dto.RemoveDuplicatesResponse{}, err
 	}
@@ -1893,17 +1972,17 @@ func (s tableManagementService) FinalizeColumnSplit(ctx context.Context, args sp
 	return nil
 }
 
-func (s tableManagementService) ExecuteRemoveDuplicates(txCtx context.Context, tableName string, Duplicate string, keepRule string, selectedColumns []string) (int64, int64, error) {
+func (s tableManagementService) ExecuteRemoveDuplicates(txCtx context.Context, tableName string, key rowkey.Key, Duplicate string, keepRule string, selectedColumns []string) (int64, int64, error) {
 	matchCase := s.DetermineMatchCase(Duplicate)
 	partitionBy, notAllSelectedColsEmpty := s.BuildDuplicateKeyExpressions(selectedColumns, matchCase)
-	orderBy := s.BuildDuplicateKeepOrderBy(keepRule)
+	orderBy := s.BuildDuplicateKeepOrderBy(key, keepRule)
 	totalDuplicateRows, err := s.CountDuplicateRows(txCtx, tableName, partitionBy, notAllSelectedColsEmpty)
 	if err != nil {
 		return 0, 0, err
 	}
 	switch Duplicate {
 	case "remove_row":
-		q := s.BuildDeleteDuplicatesQuery(tableName, partitionBy, orderBy, notAllSelectedColsEmpty)
+		q := s.BuildDeleteDuplicatesQuery(tableName, key, partitionBy, orderBy, notAllSelectedColsEmpty)
 		affected, err := s.ExecQueryAndRowsAffected(txCtx, q, "failed to remove duplicate rows")
 		if err != nil {
 			return 0, 0, err
@@ -1914,7 +1993,7 @@ func (s tableManagementService) ExecuteRemoveDuplicates(txCtx context.Context, t
 		for _, columnName := range selectedColumns {
 			setClauses = append(setClauses, fmt.Sprintf("%s = NULL", fmt.Sprintf(QuotedColumnFormat, columnName)))
 		}
-		q := s.BuildUpdateDuplicatesQuery(tableName, partitionBy, orderBy, notAllSelectedColsEmpty, strings.Join(setClauses, ", "))
+		q := s.BuildUpdateDuplicatesQuery(tableName, key, partitionBy, orderBy, notAllSelectedColsEmpty, strings.Join(setClauses, ", "))
 		affected, err := s.ExecQueryAndRowsAffected(txCtx, q, "failed to clear duplicate values")
 		if err != nil {
 			return 0, 0, err
@@ -1964,22 +2043,27 @@ func (s tableManagementService) ExecQueryAndRowsAffected(ctx context.Context, qu
 	return affected, nil
 }
 
-func (s tableManagementService) BuildDeleteDuplicatesQuery(tableName, partitionBy, orderBy, condition string) string {
+func (s tableManagementService) BuildDeleteDuplicatesQuery(tableName string, key rowkey.Key, partitionBy, orderBy, condition string) string {
+	keyCols := key.Select("")
 	return fmt.Sprintf(`WITH duplicates AS (
-			SELECT id,
+			SELECT %s,
 				   ROW_NUMBER() OVER (PARTITION BY %s ORDER BY %s) AS row_number
 			FROM %s
 			WHERE %s
 		)
 		DELETE FROM %s
-		WHERE id IN (
-			SELECT id FROM duplicates WHERE row_number > 1
-		);`, partitionBy, orderBy, tableName, condition, tableName)
+		WHERE (%s) IN (
+			SELECT %s FROM duplicates WHERE row_number > 1
+		);`, keyCols, partitionBy, orderBy, tableName, condition, tableName, keyCols, keyCols)
 }
 
-func (s tableManagementService) BuildUpdateDuplicatesQuery(tableName, partitionBy, orderBy, condition, setClause string) string {
+func (s tableManagementService) BuildUpdateDuplicatesQuery(tableName string, key rowkey.Key, partitionBy, orderBy, condition, setClause string) string {
+	joinConds := make([]string, len(key))
+	for i, col := range key {
+		joinConds[i] = fmt.Sprintf("target.%s = d.%s", quoteIdentifier(col), quoteIdentifier(col))
+	}
 	return fmt.Sprintf(`WITH duplicates AS (
-			SELECT id,
+			SELECT %s,
 				   ROW_NUMBER() OVER (PARTITION BY %s ORDER BY %s) AS row_number
 			FROM %s
 			WHERE %s
@@ -1987,8 +2071,8 @@ func (s tableManagementService) BuildUpdateDuplicatesQuery(tableName, partitionB
 		UPDATE %s target
 		SET %s
 		FROM duplicates d
-		WHERE target.id = d.id
-		  AND d.row_number > 1;`, partitionBy, orderBy, tableName, condition, tableName, setClause)
+		WHERE %s
+		  AND d.row_number > 1;`, key.Select(""), partitionBy, orderBy, tableName, condition, tableName, setClause, strings.Join(joinConds, " AND "))
 }
 
 func (s tableManagementService) BuildDuplicateKeyExpressions(selectedColumns []string, matchCase bool) (string, string) {
@@ -2006,14 +2090,15 @@ func (s tableManagementService) BuildDuplicateKeyExpressions(selectedColumns []s
 	return strings.Join(expressions, ", "), fmt.Sprintf("NOT (%s)", strings.Join(nullChecks, " AND "))
 }
 
-func (s tableManagementService) BuildDuplicateKeepOrderBy(keepRule string) string {
+func (s tableManagementService) BuildDuplicateKeepOrderBy(key rowkey.Key, keepRule string) string {
 	switch keepRule {
 	case "keep_last":
-		return fmt.Sprintf("%s DESC", fmt.Sprintf(QuotedColumnFormat, "id"))
+		return fmt.Sprintf("%s DESC, %s", fmt.Sprintf(QuotedColumnFormat, "created_time"), key.OrderBy("", true))
 	case "keep_latest_updated":
-		return fmt.Sprintf("%s DESC, %s DESC", fmt.Sprintf(QuotedColumnFormat, "last_modified_time"), fmt.Sprintf(QuotedColumnFormat, "id"))
+		return fmt.Sprintf("%s DESC, %s", fmt.Sprintf(QuotedColumnFormat, "last_modified_time"), key.OrderBy("", true))
 	default:
-		return fmt.Sprintf("%s ASC", fmt.Sprintf(QuotedColumnFormat, "id"))
+		// Keys such as uuids don't follow creation order, so the creation time decides; the key only breaks ties
+		return fmt.Sprintf("%s ASC, %s", fmt.Sprintf(QuotedColumnFormat, "created_time"), key.OrderBy("", false))
 	}
 }
 
@@ -2307,11 +2392,16 @@ func (s tableManagementService) GetSplitSQLArrayExpr(columnName string, strategy
 
 func (s tableManagementService) PerformBulkSplitUpdate(ctx context.Context, schemaName string, tableName string, columnName string, newColumnNames []string, strategy columnSplitStrategy, columnCount int) error {
 	fullTableName := fmt.Sprintf(SchemaTableFormat, schemaName, tableName)
-	params := dbModels.QueryParams{Select: []string{"id", columnName}}
+	key, err := s.rowKeyFor(ctx, schemaName, tableName)
+	if err != nil {
+		return err
+	}
+	params := dbModels.QueryParams{Select: keySelectColumns(key, []string{columnName})}
 	rows, err := s.repo.TableService.GetTableData(fullTableName, params)
 	if err != nil {
 		return app_errors.LogDatabaseError(err, "failed to fetch rows for column split")
 	}
+	attachRowKeys(key, rows)
 	batchSize := 2000
 	updates := make([]dto.UpdateColumnValueRequest, 0, batchSize*columnCount)
 	for idx, row := range rows {
@@ -2396,7 +2486,7 @@ func FilterEmpty(parts []string) []string {
 }
 
 func BuildSplitUpdatesForRow(row map[string]interface{}, columnName string, newColumnNames []string, strategy columnSplitStrategy, columnCount int) []dto.UpdateColumnValueRequest {
-	rowID, hasRowID := row["id"]
+	rowID, hasRowID := row[DataToolRowKeyField]
 	if !hasRowID {
 		return nil
 	}
@@ -2435,6 +2525,10 @@ func (s tableManagementService) MergeColumns(ctx context.Context, schemaName str
 	if err != nil {
 		return dto.MergeColumnsResponse{}, err
 	}
+	key, err := s.rowKeyFor(ctx, schemaName, model.Alias)
+	if err != nil {
+		return dto.MergeColumnsResponse{}, err
+	}
 	sep := DetermineMergeSeparator(req.MergeFormat, req.CustomSeparator)
 	baseTitle := strings.TrimSpace(req.NewColumnTitle)
 	if baseTitle == "" {
@@ -2451,11 +2545,9 @@ func (s tableManagementService) MergeColumns(ctx context.Context, schemaName str
 	if err != nil {
 		return dto.MergeColumnsResponse{}, err
 	}
-	selectColumns := make([]string, 0, len(selectedColumns)+1)
-	selectColumns = append(selectColumns, "id")
-	selectColumns = append(selectColumns, selectedColumns...)
+	selectColumns := keySelectColumns(key, selectedColumns)
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
-	rows, err := s.FetchTableRowsForTrim(ctx, tableName, selectColumns)
+	rows, err := s.FetchTableRowsForTrim(ctx, tableName, key, selectColumns)
 	if err != nil {
 		return dto.MergeColumnsResponse{}, err
 	}
@@ -2492,15 +2584,19 @@ func (s tableManagementService) ExtractSubstring(ctx context.Context, schemaName
 		return dto.ExtractSubstringResponse{}, err
 	}
 	sourceColumnName := selectedCol.ColumnName
+	key, err := s.rowKeyFor(ctx, schemaName, model.Alias)
+	if err != nil {
+		return dto.ExtractSubstringResponse{}, err
+	}
 	// resolve or create the generated column (preferring type-specific extracted_<type>)
 	desiredBaseName := fmt.Sprintf("Extracted_%s", effectiveType)
 	generatedColumnName, err := s.ResolveOrCreateExtractedColumn(ctx, schemaName, model, columnsData, desiredBaseName, req)
 	if err != nil {
 		return dto.ExtractSubstringResponse{}, err
 	}
-	selectColumns := []string{"id", sourceColumnName}
+	selectColumns := keySelectColumns(key, []string{sourceColumnName})
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
-	rows, err := s.FetchTableRowsForTrim(ctx, tableName, selectColumns)
+	rows, err := s.FetchTableRowsForTrim(ctx, tableName, key, selectColumns)
 	if err != nil {
 		return dto.ExtractSubstringResponse{}, err
 	}
@@ -2624,7 +2720,7 @@ func BuildExtractSubstringUpdates(rows []map[string]interface{}, sourceColumnNam
 	updated := 0
 	skipped := 0
 	for _, row := range rows {
-		rowID, hasRowID := row["id"]
+		rowID, hasRowID := row[DataToolRowKeyField]
 		if !hasRowID {
 			skipped++
 			continue
@@ -2820,7 +2916,7 @@ func (s tableManagementService) BuildMergeUpdates(rows []map[string]interface{},
 	}
 	updates := make([]dto.UpdateColumnValueRequest, 0)
 	for _, row := range rows {
-		rowID, hasRowID := row["id"]
+		rowID, hasRowID := row[DataToolRowKeyField]
 		if !hasRowID {
 			result.TotalRowsSkipped++
 			result.TotalSkipped += len(selectedColumns)
@@ -2927,12 +3023,18 @@ func (s tableManagementService) FuzzyDuplicates(ctx context.Context, schemaName 
 
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
 
+	key, err := s.rowKeyFor(ctx, schemaName, model.Alias)
+	if err != nil {
+		return dto.FuzzyDuplicatesResponse{}, err
+	}
+
 	// Get all data without pagination
-	params := dbModels.QueryParams{Select: buildFuzzySelectColumns(hasTimestamp, selectedColumns)}
+	params := dbModels.QueryParams{Select: buildFuzzySelectColumns(key, hasTimestamp, selectedColumns)}
 	allRows, err := s.repo.TableService.GetTableData(tableName, params)
 	if err != nil {
 		return dto.FuzzyDuplicatesResponse{}, app_errors.LogDatabaseError(err, "failed to fetch rows for fuzzy duplication")
 	}
+	attachRowKeys(key, allRows)
 
 	if len(allRows) == 0 {
 		return dto.FuzzyDuplicatesResponse{}, nil
@@ -2944,7 +3046,7 @@ func (s tableManagementService) FuzzyDuplicates(ctx context.Context, schemaName 
 	var affectedRows int64
 
 	if len(duplicateRowIDs) > 0 || len(clearColumnRowIDs) > 0 {
-		affectedRows, err = s.applyFuzzyDuplicateChanges(ctx, tableName, selectedColumns, duplicateRowIDs, clearColumnRowIDs)
+		affectedRows, err = s.applyFuzzyDuplicateChanges(ctx, tableName, key, selectedColumns, duplicateRowIDs, clearColumnRowIDs)
 		if err != nil {
 			return dto.FuzzyDuplicatesResponse{}, err
 		}
@@ -2979,13 +3081,13 @@ func (s tableManagementService) resolveFuzzyHasTimestamp(ctx context.Context, sc
 	return true, nil
 }
 
-// buildFuzzySelectColumns fetches all records for the columns and id/timestamp.
-func buildFuzzySelectColumns(hasTimestamp bool, selectedColumns []string) []string {
-	selectColumns := []string{"id"}
+// buildFuzzySelectColumns fetches all records for the columns and key/timestamp.
+func buildFuzzySelectColumns(key rowkey.Key, hasTimestamp bool, selectedColumns []string) []string {
+	others := make([]string, 0, len(selectedColumns)+1)
 	if hasTimestamp {
-		selectColumns = append(selectColumns, "last_modified_time")
+		others = append(others, "last_modified_time")
 	}
-	return append(selectColumns, selectedColumns...)
+	return keySelectColumns(key, append(others, selectedColumns...))
 }
 
 // fuzzyThresholdValue maps string threshold to float64 value: low -> 0.9, medium -> 0.8, high -> 0.7
@@ -3033,6 +3135,7 @@ func resolveFuzzyTargetRowIDs(
 func (s tableManagementService) applyFuzzyDuplicateChanges(
 	ctx context.Context,
 	tableName string,
+	key rowkey.Key,
 	selectedColumns []string,
 	duplicateRowIDs []interface{},
 	clearColumnRowIDs []interface{},
@@ -3052,8 +3155,8 @@ func (s tableManagementService) applyFuzzyDuplicateChanges(
 	var affectedRows int64
 
 	if len(duplicateRowIDs) > 0 {
-		affected, err := execFuzzyChunkedByID(ctx, tx, duplicateRowIDs, func(inClause string) string {
-			return fmt.Sprintf(`DELETE FROM %s WHERE id IN (%s)`, tableName, inClause)
+		affected, err := execFuzzyChunkedByID(ctx, tx, key, duplicateRowIDs, func(where string) string {
+			return fmt.Sprintf(`DELETE FROM %s WHERE %s`, tableName, where)
 		}, "failed to delete fuzzy duplicate rows")
 		if err != nil {
 			return 0, err
@@ -3063,8 +3166,8 @@ func (s tableManagementService) applyFuzzyDuplicateChanges(
 
 	if len(clearColumnRowIDs) > 0 {
 		setClauseStr := buildFuzzyClearSetClause(selectedColumns)
-		affected, err := execFuzzyChunkedByID(ctx, tx, clearColumnRowIDs, func(inClause string) string {
-			return fmt.Sprintf(`UPDATE %s SET %s WHERE id IN (%s)`, tableName, setClauseStr, inClause)
+		affected, err := execFuzzyChunkedByID(ctx, tx, key, clearColumnRowIDs, func(where string) string {
+			return fmt.Sprintf(`UPDATE %s SET %s WHERE %s`, tableName, setClauseStr, where)
 		}, "failed to clear fuzzy duplicate column values")
 		if err != nil {
 			return 0, err
@@ -3087,13 +3190,14 @@ func buildFuzzyClearSetClause(selectedColumns []string) string {
 	return strings.Join(setClauses, ", ")
 }
 
-// execFuzzyChunkedByID runs buildQuery for row IDs in chunks of 500, rolling back the
+// execFuzzyChunkedByID runs buildQuery for row keys in chunks of 500, rolling back the
 // transaction on the first failure, and returns the summed affected row count.
 func execFuzzyChunkedByID(
 	ctx context.Context,
 	tx *sql.Tx,
+	key rowkey.Key,
 	rowIDs []interface{},
-	buildQuery func(inClause string) string,
+	buildQuery func(where string) string,
 	errMsg string,
 ) (int64, error) {
 	var affectedRows int64
@@ -3103,8 +3207,16 @@ func execFuzzyChunkedByID(
 		if end > len(rowIDs) {
 			end = len(rowIDs)
 		}
-		inClause, args := buildFuzzyInClause(rowIDs[i:end])
-		res, err := tx.ExecContext(ctx, buildQuery(inClause), args...)
+		rowKeys := make([]string, 0, end-i)
+		for _, rk := range rowIDs[i:end] {
+			rowKeys = append(rowKeys, fmt.Sprint(rk))
+		}
+		where, args, err := key.InPredicate("", rowKeys, 1)
+		if err != nil {
+			_ = tx.Rollback()
+			return 0, fmt.Errorf("%w: %v", app_errors.InvalidPayload, err)
+		}
+		res, err := tx.ExecContext(ctx, buildQuery(where), args...)
 		if err != nil {
 			_ = tx.Rollback()
 			return 0, app_errors.LogDatabaseError(err, errMsg)
@@ -3113,15 +3225,4 @@ func execFuzzyChunkedByID(
 		affectedRows += affected
 	}
 	return affectedRows, nil
-}
-
-// buildFuzzyInClause returns "$1, $2, ..." placeholders and matching args for chunk.
-func buildFuzzyInClause(chunk []interface{}) (string, []interface{}) {
-	inPlaceholders := make([]string, len(chunk))
-	args := make([]interface{}, len(chunk))
-	for idx, val := range chunk {
-		inPlaceholders[idx] = fmt.Sprintf("$%d", idx+1)
-		args[idx] = val
-	}
-	return strings.Join(inPlaceholders, ", "), args
 }

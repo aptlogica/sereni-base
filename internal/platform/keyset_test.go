@@ -44,21 +44,21 @@ func TestKeysetClause(t *testing.T) {
 		name, sort, keys, where string
 		args                    []interface{}
 	}{
-		{"id only: the primary key", "", `[1043]`, `t.id > $1`, []interface{}{"1043"}},
+		{"id only: the primary key", "", `[1043]`, `t."id" > $1`, []interface{}{"1043"}},
 		{"id descending", "-id", `[1043]`, `t."id" < $1`, []interface{}{"1043"}},
 		{"descending", "-Amount", `[120.00, 1043]`,
-			`((t."amount" < $1) OR (t."amount" = $1 AND t.id > $2))`, []interface{}{"120.00", "1043"}},
+			`((t."amount" < $1) OR (t."amount" = $1 AND t."id" > $2))`, []interface{}{"120.00", "1043"}},
 		{"ascending: empty values come after every value", "Amount", `[120.00, 1043]`,
-			`(((t."amount" > $1 OR t."amount" IS NULL)) OR (t."amount" = $1 AND t.id > $2))`, []interface{}{"120.00", "1043"}},
+			`(((t."amount" > $1 OR t."amount" IS NULL)) OR (t."amount" = $1 AND t."id" > $2))`, []interface{}{"120.00", "1043"}},
 		{"ascending, bookmark empty: only empty values with a higher id", "Amount", `[null, 1043]`,
-			`t."amount" IS NULL AND t.id > $1`, []interface{}{"1043"}},
+			`t."amount" IS NULL AND t."id" > $1`, []interface{}{"1043"}},
 		{"descending, bookmark empty: every value comes after", "-Amount", `[null, 1043]`,
-			`((t."amount" IS NOT NULL) OR (t."amount" IS NULL AND t.id > $1))`, []interface{}{"1043"}},
+			`((t."amount" IS NOT NULL) OR (t."amount" IS NULL AND t."id" > $1))`, []interface{}{"1043"}},
 		{"mixed directions", "-Amount,Name", `[5, "Asha", 7]`,
-			`((t."amount" < $1) OR (t."amount" = $1 AND (t."title" > $2 OR t."title" IS NULL)) OR (t."amount" = $1 AND t."title" = $2 AND t.id > $3))`,
+			`((t."amount" < $1) OR (t."amount" = $1 AND (t."title" > $2 OR t."title" IS NULL)) OR (t."amount" = $1 AND t."title" = $2 AND t."id" > $3))`,
 			[]interface{}{"5", "Asha", "7"}},
 		{"checkbox and text values keep their type", "Paid,Name", `[false, "a\"b", 7]`,
-			`(((t."paid" > $1 OR t."paid" IS NULL)) OR (t."paid" = $1 AND (t."title" > $2 OR t."title" IS NULL)) OR (t."paid" = $1 AND t."title" = $2 AND t.id > $3))`,
+			`(((t."paid" > $1 OR t."paid" IS NULL)) OR (t."paid" = $1 AND (t."title" > $2 OR t."title" IS NULL)) OR (t."paid" = $1 AND t."title" = $2 AND t."id" > $3))`,
 			[]interface{}{false, `a"b`, "7"}},
 		{"keys after id are left out of the query and the cursor", "id,Name", `[7]`, `t."id" > $1`, []interface{}{"7"}},
 	}
@@ -85,7 +85,7 @@ func TestKeysetDurationComparesNumbers(t *testing.T) {
 
 func TestKeysetWithFilters(t *testing.T) {
 	sql, args := keysetSQL(t, url.Values{"filter[Status]": {"Open"}, "sort": {"-Amount"}}, `[120, 9]`)
-	assert.Contains(t, sql, ` WHERE (("status" = $1)) AND ((t."amount" < $2) OR (t."amount" = $2 AND t.id > $3)) ORDER BY`,
+	assert.Contains(t, sql, ` WHERE (("status" = $1)) AND ((t."amount" < $2) OR (t."amount" = $2 AND t."id" > $3)) ORDER BY`,
 		"the bookmark comes after the filters, with the next argument numbers")
 	assert.Equal(t, []interface{}{"Open", "120", "9", 51}, args)
 }
@@ -96,8 +96,8 @@ func TestListSQLKeepsTodaysOrder(t *testing.T) {
 	sql, args, err := listSQL(`"s"."orders"`, opts)
 	require.NoError(t, err)
 	// Postgres's defaults, written out: empty values last when ascending, first when descending
-	assert.Equal(t, `SELECT row_to_json(t)::text, json_build_array(t."amount", t."title", t.id)::text FROM "s"."orders" AS t`+
-		` ORDER BY t."amount" DESC NULLS FIRST, t."title" ASC NULLS LAST, t.id ASC NULLS LAST LIMIT $1`, sql)
+	assert.Equal(t, `SELECT row_to_json(t)::text, json_build_array(t."amount", t."title", t."id")::text FROM "s"."orders" AS t`+
+		` ORDER BY t."amount" DESC NULLS FIRST, t."title" ASC NULLS LAST, t."id" ASC NULLS LAST LIMIT $1`, sql)
 	assert.Equal(t, []interface{}{51}, args)
 }
 

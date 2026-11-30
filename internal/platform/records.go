@@ -24,10 +24,11 @@ import (
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
+	"github.com/aptlogica/sereni-base/internal/rowkey"
+	"github.com/aptlogica/sereni-base/internal/utils/helpers"
 	responseConst "github.com/aptlogica/sereni-base/internal/utils/response/constants"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 const (
@@ -76,6 +77,8 @@ type recordOut struct {
 	Fields    orderedFields `json:"fields"`
 	CreatedAt interface{}   `json:"created_at"`
 	UpdatedAt interface{}   `json:"updated_at"`
+
+	rowKey string // the record's row key, its identity inside the platform
 }
 
 type deletedOut struct {
@@ -102,14 +105,6 @@ func fieldKeys(fields []*field, byID bool) map[*field]string {
 	return keys
 }
 
-func rowID(row map[string]interface{}) int64 {
-	if n, ok := row["id"].(json.Number); ok {
-		id, _ := n.Int64()
-		return id
-	}
-	return 0
-}
-
 // buildRecords turns stored rows into API records with the given fields. A link field becomes a list of
 // objects, one per linked record: its id and the values of the lookups that go through the link. Lookups are
 // not keys of their own: a selected lookup brings its link field, holding only the selected lookups.
@@ -117,6 +112,9 @@ func rowID(row map[string]interface{}) int64 {
 // lookups (records inside an expand), link objects hold only their id.
 func (a *API) buildRecords(ctx context.Context, tc *tableContext, rows []map[string]interface{}, fields []*field, keysByID bool,
 	expand expandSet, withLookups bool) ([]recordOut, error) {
+	if len(rows) == 0 {
+		return []recordOut{}, nil
+	}
 	keys := fieldKeys(tc.fields, keysByID)
 	pk, err := a.recordKeyOf(ctx, tc)
 	if err != nil {
@@ -155,9 +153,10 @@ func (a *API) buildRecords(ctx context.Context, tc *tableContext, rows []map[str
 		}
 	}
 
-	linkIDs := map[*field][][]int64{}
+	linkIDs := map[*field][][]string{}
+	linkKeys := map[*field]*recordKey{} // the linked table's key, for the IDs in link objects; nil when it is gone
 	lookups := map[*field][]linkLookup{}
-	expanded := map[*field]map[int64]orderedFields{}
+	expanded := map[*field]map[string]orderedFields{}
 	for _, f := range returned {
 		if f.Type != typeLinks {
 			continue
@@ -166,12 +165,15 @@ func (a *API) buildRecords(ctx context.Context, tc *tableContext, rows []map[str
 		for i, row := range rows {
 			cells[i] = row[f.ColumnName]
 		}
-		ids, err := a.resolveLinks(ctx, tc.base, f, cells)
+		ids, err := a.resolveLinks(ctx, tc, f, cells)
 		if err != nil {
 			return nil, err
 		}
 		linkIDs[f] = ids
-		values, err := a.linkLookups(ctx, tc.base, f, carried[f], ids, keysByID)
+		if linkKeys[f], err = a.linkTargetKey(ctx, tc, f); err != nil {
+			return nil, err
+		}
+		values, err := a.linkLookups(ctx, tc, f, carried[f], ids, keysByID)
 		if err != nil {
 			return nil, err
 		}
@@ -191,7 +193,7 @@ func (a *API) buildRecords(ctx context.Context, tc *tableContext, rows []map[str
 			if f.Type == typeLinks {
 				list := make([]orderedFields, 0, len(linkIDs[f][i]))
 				for j, id := range linkIDs[f][i] {
-					obj := orderedFields{{key: refID, value: EncodeRecordID(id)}}
+					obj := orderedFields{{key: refID, value: linkKeys[f].publicID(id)}}
 					for _, lk := range lookups[f] {
 						key := lk.key
 						if expanded[f] != nil && key == expandKey {
@@ -210,8 +212,10 @@ func (a *API) buildRecords(ctx context.Context, tc *tableContext, rows []map[str
 			}
 			values = append(values, fieldValue{key: keys[f], value: v})
 		}
+		rk := pk.rowKey(row)
 		out[i] = recordOut{
-			ID:        EncodeRecordID(rowID(row)),
+			ID:        pk.publicID(rk),
+			rowKey:    rk,
 			Key:       pk.keyValues(row, keys),
 			Fields:    values,
 			CreatedAt: apiTime(row["created_time"]),
@@ -225,7 +229,7 @@ func (a *API) buildRecords(ctx context.Context, tc *tableContext, rows []map[str
 type linkLookup struct {
 	key    string
 	id     string // the looked-up field's ID, the key when its name is taken
-	values map[int64]interface{}
+	values map[string]interface{}
 }
 
 // lookupTargets returns the linked table and the looked-up fields of the lookups, in order and once each.
@@ -268,13 +272,17 @@ func lookupKeys(targets []*field, keysByID bool) map[*field]string {
 }
 
 // linkLookups returns the lookups a link field carries, with their values in the linked records
-func (a *API) linkLookups(ctx context.Context, base baseRef, link *field, lookups []*field, linkIDs [][]int64, keysByID bool) ([]linkLookup, error) {
-	target, targets, err := a.lookupTargets(ctx, base, link, lookups)
+func (a *API) linkLookups(ctx context.Context, tc *tableContext, link *field, lookups []*field, linkIDs [][]string, keysByID bool) ([]linkLookup, error) {
+	target, targets, err := a.lookupTargets(ctx, tc.base, link, lookups)
 	if err != nil || len(targets) == 0 {
 		return nil, err
 	}
-	var ids []int64
-	seen := map[int64]bool{}
+	targetKey, err := a.linkTargetKey(ctx, tc, link)
+	if err != nil || targetKey == nil {
+		return nil, err
+	}
+	var ids []string
+	seen := map[string]bool{}
 	for _, list := range linkIDs {
 		for _, id := range list {
 			if !seen[id] {
@@ -286,11 +294,11 @@ func (a *API) linkLookups(ctx context.Context, base baseRef, link *field, lookup
 	keys := lookupKeys(targets, keysByID)
 	out := make([]linkLookup, len(targets))
 	for i, tf := range targets {
-		out[i] = linkLookup{key: keys[tf], id: tf.PublicID(), values: map[int64]interface{}{}}
+		out[i] = linkLookup{key: keys[tf], id: tf.PublicID(), values: map[string]interface{}{}}
 		if len(ids) == 0 {
 			continue
 		}
-		values, err := a.lookupValues(ctx, target, tf, ids)
+		values, err := a.lookupValues(ctx, target, targetKey.cols, tf, ids)
 		if err != nil {
 			return nil, err
 		}
@@ -299,27 +307,52 @@ func (a *API) linkLookups(ctx context.Context, base baseRef, link *field, lookup
 	return out, nil
 }
 
-// resolveLinks returns, for each link cell, the IDs of the linked records. Cells hold the linked records'
-// primary key objects: {"id": 12} on most tables, the key columns on tables with a custom primary key.
-func (a *API) resolveLinks(ctx context.Context, base baseRef, f *field, cells []interface{}) ([][]int64, error) {
-	out := make([][]int64, len(cells))
-	var target *tableInfo
-	if f.LinkTargetModelID != "" {
-		t, err := a.tableByID(ctx, base, f.LinkTargetModelID)
+// linkTargetKey is the primary key of a link field's linked table; nil when the table no longer exists
+// It is read once per request for each link field of the table addressed by tc; the linked table's fields are
+// not needed for it, so they are not read.
+func (a *API) linkTargetKey(ctx context.Context, tc *tableContext, link *field) (*recordKey, error) {
+	if k, ok := tc.targetKeys[link]; ok {
+		return k, nil
+	}
+	var k *recordKey
+	if link.LinkTargetModelID != "" {
+		table, err := a.tableByID(ctx, tc.base, link.LinkTargetModelID)
 		if err != nil {
 			return nil, err
 		}
-		target = t
+		if table != nil {
+			if k, err = a.recordKeyOf(ctx, &tableContext{base: tc.base, table: table}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if tc.targetKeys == nil {
+		tc.targetKeys = map[*field]*recordKey{}
+	}
+	tc.targetKeys[link] = k
+	return k, nil
+}
+
+// resolveLinks returns, for each link cell, the row keys of the linked records. Cells hold the linked records'
+// primary key objects: {"id": "<uuid>"} for the default key, the key columns' values for any other key.
+func (a *API) resolveLinks(ctx context.Context, tc *tableContext, f *field, cells []interface{}) ([][]string, error) {
+	out := make([][]string, len(cells))
+	target, err := a.linkTargetKey(ctx, tc, f)
+	if err != nil {
+		return nil, err
 	}
 
-	// Key objects other than {"id": n} are looked up in the linked table, once per distinct key
+	// Cells whose object doesn't carry the key columns are looked up in the linked table, once per distinct object
 	var lookup []string
 	index := map[string]int{}
 	for _, cell := range cells {
 		list, _ := cell.([]interface{})
 		for _, item := range list {
 			obj, ok := item.(map[string]interface{})
-			if !ok || isIDKey(obj) {
+			if !ok {
+				continue
+			}
+			if _, direct := cellRowKey(target, obj); direct {
 				continue
 			}
 			key, _ := json.Marshal(obj)
@@ -329,21 +362,28 @@ func (a *API) resolveLinks(ctx context.Context, base baseRef, f *field, cells []
 			}
 		}
 	}
-	found := make([]int64, len(lookup))
+	found := make([]string, len(lookup))
 	if len(lookup) > 0 && target != nil {
 		rows, err := a.db.QueryContext(ctx, fmt.Sprintf(
-			`SELECT k.ord, x.id FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS k(obj, ord) JOIN %s AS x ON to_jsonb(x) @> k.obj`,
-			a.recordsTable(target)), "["+strings.Join(lookup, ",")+"]")
+			`SELECT k.ord, row_to_json(x)::text FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS k(obj, ord) JOIN %s AS x ON to_jsonb(x) @> k.obj`,
+			a.recordsTable(target.tc.table)), "["+strings.Join(lookup, ",")+"]")
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
-			var ord, id int64
-			if err := rows.Scan(&ord, &id); err != nil {
+			var ord int64
+			var raw string
+			if err := rows.Scan(&ord, &raw); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			found[ord-1] = id
+			v, err := decodeJSON([]byte(raw))
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			row, _ := v.(map[string]interface{})
+			found[ord-1] = target.rowKey(row)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -352,23 +392,21 @@ func (a *API) resolveLinks(ctx context.Context, base baseRef, f *field, cells []
 	}
 
 	for i, cell := range cells {
-		ids := []int64{}
+		ids := []string{}
 		list, _ := cell.([]interface{})
 		for _, item := range list {
 			obj, ok := item.(map[string]interface{})
 			if !ok {
 				continue
 			}
-			if isIDKey(obj) {
-				if n, ok := obj["id"].(json.Number); ok {
-					if id, err := n.Int64(); err == nil {
-						ids = append(ids, id)
-					}
+			if id, direct := cellRowKey(target, obj); direct {
+				if id != "" {
+					ids = append(ids, id)
 				}
 				continue
 			}
 			key, _ := json.Marshal(obj)
-			if id := found[index[string(key)]]; id > 0 {
+			if id := found[index[string(key)]]; id != "" {
 				ids = append(ids, id)
 			}
 		}
@@ -377,31 +415,83 @@ func (a *API) resolveLinks(ctx context.Context, base baseRef, f *field, cells []
 	return out, nil
 }
 
-func isIDKey(obj map[string]interface{}) bool {
-	_, ok := obj["id"]
-	return ok && len(obj) == 1
+// cellRowKey reads the row key out of a link cell's key object without a query. direct is false when the object
+// doesn't hold the linked table's key columns, so the record has to be looked up; a direct row key is empty when
+// the object holds an unusable value. With no linked table (it was deleted) only {"id": …} can be read.
+func cellRowKey(target *recordKey, obj map[string]interface{}) (rowKey string, direct bool) {
+	if target == nil || target.idKey {
+		raw, has := obj[idColumn]
+		if !has {
+			return "", target == nil // without the table there is nothing to look up
+		}
+		id, _ := linkCellID(raw)
+		return id, true
+	}
+	for _, col := range target.cols {
+		if v, has := obj[col]; !has || v == nil {
+			return "", false
+		}
+	}
+	rk, err := target.cols.EncodeRow(obj)
+	if err != nil {
+		return "", true
+	}
+	return rk, true
 }
 
-// lookupValues returns the looked-up field's value in each of the linked records
-func (a *API) lookupValues(ctx context.Context, target *tableInfo, tf *field, ids []int64) (map[int64]interface{}, error) {
-	rows, err := a.db.QueryContext(ctx, fmt.Sprintf(`SELECT x.id, (to_jsonb(x) -> $1)::text FROM %s AS x WHERE x.id = ANY($2)`,
-		a.recordsTable(target)), tf.ColumnName, pq.Array(ids))
+// linkCellID reads the record id in a link cell's {"id": ...}: a uuid string, or a number on older tables.
+// It is returned as the database holds it; a value that isn't a valid id is not ok.
+func linkCellID(v interface{}) (string, bool) {
+	switch x := v.(type) {
+	case string:
+		return helpers.NormalizeRowID(x)
+	case json.Number:
+		return helpers.NormalizeRowID(x.String())
+	}
+	return "", false
+}
+
+// idJSON is a record id as JSON the way link cells hold it: a quoted uuid, or a bare number on older tables
+func idJSON(id string) string {
+	if _, err := uuid.Parse(id); err == nil {
+		return strconv.Quote(id)
+	}
+	return id
+}
+
+// lookupValues returns the looked-up field's value in each of the linked records, by row key
+func (a *API) lookupValues(ctx context.Context, target *tableInfo, key rowkey.Key, tf *field, rowKeys []string) (map[string]interface{}, error) {
+	where, whereArgs, err := key.InPredicate("x", rowKeys, 2)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.db.QueryContext(ctx, fmt.Sprintf(`SELECT %s::text, (to_jsonb(x) -> $1)::text FROM %s AS x WHERE %s`,
+		key.JSONExpr("x"), a.recordsTable(target), where), append([]interface{}{tf.ColumnName}, whereArgs...)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	values := map[int64]interface{}{}
+	values := map[string]interface{}{}
 	for rows.Next() {
-		var id int64
+		var keyObj string
 		var raw sql.NullString
-		if err := rows.Scan(&id, &raw); err != nil {
+		if err := rows.Scan(&keyObj, &raw); err != nil {
 			return nil, err
+		}
+		kv, err := decodeJSON([]byte(keyObj))
+		if err != nil {
+			return nil, err
+		}
+		row, _ := kv.(map[string]interface{})
+		rk, err := key.EncodeRow(row)
+		if err != nil {
+			continue
 		}
 		var v interface{}
 		if raw.Valid {
 			v, _ = decodeJSON([]byte(raw.String))
 		}
-		values[id] = apiValue(tf, v)
+		values[rk] = apiValue(tf, v)
 	}
 	return values, rows.Err()
 }
@@ -463,18 +553,27 @@ func (a *API) queryPage(ctx context.Context, query string, args ...interface{}) 
 	return out, keys, rows.Err()
 }
 
-// apiLinks is the linkResolver of a request: it reads linked tables, their keys and their records. Each
-// linked table, and whether it uses the default key, is read once per request.
+// apiLinks is the linkResolver of a request: it reads the table's own key, linked tables, their keys and their
+// records. Each linked table's key is read once per request.
 type apiLinks struct {
 	a       *API
 	ctx     context.Context
+	tc      *tableContext // the table the request addresses
 	base    baseRef
 	targets map[*field]*tableContext
-	idKey   map[string]bool // by table ID
 }
 
-func (a *API) linkResolver(ctx context.Context, base baseRef) linkResolver {
-	return &apiLinks{a: a, ctx: ctx, base: base, targets: map[*field]*tableContext{}, idKey: map[string]bool{}}
+func (a *API) linkResolver(ctx context.Context, tc *tableContext) linkResolver {
+	return &apiLinks{a: a, ctx: ctx, tc: tc, base: tc.base, targets: map[*field]*tableContext{}}
+}
+
+// rowKey is the primary key of the table the request addresses, read on first use (once per request)
+func (l *apiLinks) rowKey() (rowkey.Key, error) {
+	k, err := l.a.recordKeyOf(l.ctx, l.tc)
+	if err != nil {
+		return nil, err
+	}
+	return k.cols, nil
 }
 
 // table is a link field's linked table; nil when it no longer exists
@@ -490,55 +589,63 @@ func (l *apiLinks) table(link *field) (*tableContext, error) {
 	return t, nil
 }
 
-// usesIDKey tells whether the linked table has the default key, so its link cells hold {"id": n}
-func (l *apiLinks) usesIDKey(t *tableContext) (bool, error) {
-	if v, ok := l.idKey[t.table.ID]; ok {
-		return v, nil
-	}
-	key, err := l.a.recordKeyOf(l.ctx, t)
-	if err != nil {
-		return false, err
-	}
-	l.idKey[t.table.ID] = key.idKey
-	return key.idKey, nil
-}
-
-// keySQL is the key object of record x on a table with a custom key, as link cells hold it
-const keySQL = `(SELECT jsonb_object_agg(a.attname::text, to_jsonb(x) -> a.attname::text)
-	FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
-	WHERE i.indrelid = $1::regclass AND i.indisprimary)::text`
-
-// keys finds what a link cell holds for one linked record, for link filters: {"id": n} on most tables (no query),
-// the primary key columns' values on tables with a custom primary key
-func (l *apiLinks) keys(f *field, id int64) ([]string, bool, error) {
+// keys finds what a link cell holds for the linked record named by ref (the filter's value: a record ID for the
+// default key, the row key for any other), for link filters: the record's primary key object as a one-item array
+func (l *apiLinks) keys(f *field, ref string) ([]string, bool, error) {
 	if f.LinkTargetModelID == "" {
 		return nil, false, nil
 	}
-	target, err := l.table(f)
-	if err != nil || target == nil {
+	k, err := l.a.linkTargetKey(l.ctx, l.tc, f)
+	if err != nil || k == nil {
 		return nil, false, err
 	}
-	arrays := []string{fmt.Sprintf(`[{"id": %d}]`, id)}
-	if idKey, err := l.usesIDKey(target); err != nil || idKey {
-		return arrays, err == nil, err
+	var values []string
+	if k.idKey {
+		id, ok := DecodeRecordID(ref)
+		if !ok {
+			return nil, true, errBadRecordRef
+		}
+		return []string{`[{"id": ` + idJSON(id) + `}]`}, true, nil
 	}
-	// A custom key: cells hold the key columns' values (and {"id": n} can still occur)
-	table := l.a.recordsTable(target.table)
-	rows, err := l.a.db.QueryContext(l.ctx, fmt.Sprintf(`SELECT %s FROM %s AS x WHERE x.id = $2`, keySQL, table), table, id)
+	if values, err = k.cols.Decode(ref); err != nil {
+		return nil, true, errBadRecordRef
+	}
+	// The cell holds the key columns with their stored types, so the record's own key object is read
+	where, args, err := k.cols.Predicate("x", values, 1)
 	if err != nil {
-		return nil, false, err
+		return nil, true, errBadRecordRef
 	}
-	defer rows.Close()
-	if rows.Next() {
-		var key sql.NullString
-		if err := rows.Scan(&key); err != nil {
-			return nil, false, err
+	rows, err := l.a.db.QueryContext(l.ctx, fmt.Sprintf(`SELECT %s::text FROM %s AS x WHERE %s`,
+		k.cols.JSONExpr("x"), l.a.recordsTable(k.tc.table), where), args...)
+	if err == nil {
+		defer rows.Close()
+		if rows.Next() {
+			var obj string
+			if err := rows.Scan(&obj); err != nil {
+				return nil, false, err
+			}
+			return []string{"[" + obj + "]"}, true, nil
 		}
-		if key.Valid && key.String != `{"id": `+strconv.FormatInt(id, 10)+`}` {
-			arrays = append(arrays, "["+key.String+"]")
-		}
+		return []string{textKeyObject(k.cols, values)}, true, rows.Err()
 	}
-	return arrays, true, rows.Err()
+	if isDataException(err) {
+		return nil, true, errBadRecordRef
+	}
+	return nil, false, err
+}
+
+// errBadRecordRef means the value names no possible record of the linked table
+var errBadRecordRef = errors.New("platform: not a record of the linked table")
+
+// textKeyObject is a key object of the values as text, one array item: it matches no cell when the record doesn't
+// exist
+func textKeyObject(key rowkey.Key, values []string) string {
+	obj := make(map[string]string, len(key))
+	for i, col := range key {
+		obj[col] = values[i]
+	}
+	b, _ := json.Marshal(obj)
+	return "[" + string(b) + "]"
 }
 
 // target is the fields of a link field's linked table; ok is false when it no longer exists
@@ -553,26 +660,17 @@ func (l *apiLinks) target(link *field) ([]*field, bool, error) {
 // matching returns what link cells hold for the linked records where cond holds (built on the linked table's
 // fields, columns without a table prefix): at most limit+1 records, so the caller can tell there are more
 func (l *apiLinks) matching(link *field, cond filterTerm, limit int) ([]string, int, error) {
-	t, err := l.table(link)
-	if err != nil || t == nil {
+	k, err := l.a.linkTargetKey(l.ctx, l.tc, link)
+	if err != nil || k == nil {
 		return nil, 0, err
 	}
-	idKey, err := l.usesIDKey(t)
+	where, whereArgs, next, err := whereClause([]filterTerm{cond}, 1)
 	if err != nil {
 		return nil, 0, err
 	}
-	table := l.a.recordsTable(t.table)
-	key, next := "NULL::text", 1
-	var args []interface{}
-	if !idKey {
-		key, next, args = keySQL, 2, []interface{}{table}
-	}
-	where, whereArgs, next, err := whereClause([]filterTerm{cond}, next)
-	if err != nil {
-		return nil, 0, err
-	}
-	args = append(append(args, whereArgs...), limit+1)
-	rows, err := l.a.db.QueryContext(l.ctx, fmt.Sprintf(`SELECT x.id, %s FROM %s AS x%s ORDER BY x.id LIMIT $%d`, key, table, where, next), args...)
+	args := append(whereArgs, limit+1)
+	rows, err := l.a.db.QueryContext(l.ctx, fmt.Sprintf(`SELECT %s::text FROM %s AS x%s ORDER BY %s LIMIT $%d`,
+		k.cols.JSONExpr("x"), l.a.recordsTable(k.tc.table), where, k.cols.OrderBy("x", false), next), args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -580,16 +678,12 @@ func (l *apiLinks) matching(link *field, cond filterTerm, limit int) ([]string, 
 	var arrays []string
 	found := 0
 	for rows.Next() {
-		var id int64
-		var k sql.NullString
-		if err := rows.Scan(&id, &k); err != nil {
+		var obj string
+		if err := rows.Scan(&obj); err != nil {
 			return nil, 0, err
 		}
 		found++
-		arrays = append(arrays, fmt.Sprintf(`[{"id": %d}]`, id))
-		if k.Valid && k.String != `{"id": `+strconv.FormatInt(id, 10)+`}` {
-			arrays = append(arrays, "["+k.String+"]")
-		}
+		arrays = append(arrays, "["+obj+"]")
 	}
 	return arrays, found, rows.Err()
 }
@@ -698,7 +792,7 @@ func (a *API) runList(c *gin.Context, tc *tableContext, params url.Values) {
 	defer cancel()
 	fail := func(err error) { respondError(c, timeoutError(ctx, err)) }
 
-	opts, err := parseListOptions(params, tc.fields, a.linkResolver(ctx, tc.base))
+	opts, err := parseListOptions(params, tc.fields, a.linkResolver(ctx, tc))
 	if err != nil {
 		fail(err)
 		return
@@ -769,13 +863,26 @@ func keysByID(c *gin.Context) (bool, error) {
 	return false, badRequest("keys must be id or name.")
 }
 
-func (a *API) readRecord(ctx context.Context, tc *tableContext, id int64) (map[string]interface{}, error) {
-	rows, err := a.queryRows(ctx, fmt.Sprintf(`SELECT row_to_json(t)::text FROM %s AS t WHERE t.id = $1`, a.recordsTable(tc.table)), id)
+// readRecord reads the record with the row key, through its primary key columns
+func (a *API) readRecord(ctx context.Context, tc *tableContext, rowKey string) (map[string]interface{}, error) {
+	k, err := a.recordKeyOf(ctx, tc)
 	if err != nil {
 		return nil, err
 	}
+	notFoundErr := notFound(fmt.Sprintf("No record with ID %q.", k.publicID(rowKey)))
+	where, args, err := k.cols.PredicateFor("t", rowKey, 1)
+	if err != nil {
+		return nil, notFoundErr
+	}
+	rows, err := a.queryRows(ctx, fmt.Sprintf(`SELECT row_to_json(t)::text FROM %s AS t WHERE %s`, a.recordsTable(tc.table), where), args...)
+	if err != nil {
+		if isDataException(err) {
+			return nil, notFoundErr
+		}
+		return nil, err
+	}
 	if len(rows) == 0 {
-		return nil, notFound(fmt.Sprintf("No record with ID %q.", EncodeRecordID(id)))
+		return nil, notFoundErr
 	}
 	return rows[0], nil
 }
@@ -973,13 +1080,13 @@ func recordsArray(body map[string]interface{}) ([]map[string]interface{}, error)
 
 type writeInput struct {
 	values map[string]interface{} // by column name
-	links  map[*field][]int64
+	links  map[*field][]string
 }
 
 // convertFields validates a record's "fields" and converts them for storage. index is the record's position
 // in a bulk request, or -1. Link fields are only accepted when allowLinks is set (single-record writes).
 func convertFields(fields []*field, input map[string]interface{}, index int, allowLinks bool) (writeInput, []ErrorDetail) {
-	in := writeInput{values: map[string]interface{}{}, links: map[*field][]int64{}}
+	in := writeInput{values: map[string]interface{}{}, links: map[*field][]string{}}
 	var details []ErrorDetail
 	issue := func(key, msg string) {
 		d := ErrorDetail{Field: key, Issue: msg}
@@ -1038,31 +1145,37 @@ func convertFields(fields []*field, input map[string]interface{}, index int, all
 	return in, details
 }
 
-// linkInput reads a link field's value: an array of record IDs, or of objects with an id as the API returns
-// them (other keys are ignored); null clears the field
-func linkInput(f *field, v interface{}) ([]int64, string) {
-	const invalid = "must be an array of record IDs like rec_12, or of objects with an id"
+// linkInput reads a link field's value: an array of the linked records' IDs (rec_… for the default key, the key
+// value or row key for any other), or of objects with an id as the API returns them (other keys are ignored);
+// null clears the field. The IDs are read against the linked table's key later (see checkLinkTargets).
+func linkInput(f *field, v interface{}) ([]string, string) {
+	const invalid = "must be an array of the linked records' IDs, or of objects with an id"
 	if v == nil {
-		return []int64{}, ""
+		return []string{}, ""
 	}
 	list, ok := v.([]interface{})
 	if !ok {
 		return nil, invalid
 	}
-	ids := []int64{}
-	seen := map[int64]bool{}
+	ids := []string{}
+	seen := map[string]bool{}
 	for _, item := range list {
 		if obj, isObject := item.(map[string]interface{}); isObject {
 			item = obj[refID]
 		}
-		s, _ := item.(string)
-		id, ok := DecodeRecordID(s)
-		if !ok {
+		var s string
+		switch x := item.(type) {
+		case string:
+			s = strings.TrimSpace(x)
+		case json.Number:
+			s = x.String()
+		}
+		if s == "" {
 			return nil, invalid
 		}
-		if !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
+		if !seen[s] {
+			seen[s] = true
+			ids = append(ids, s)
 		}
 	}
 	if !f.LinkMulti && len(ids) > 1 {
@@ -1071,74 +1184,116 @@ func linkInput(f *field, v interface{}) ([]int64, string) {
 	return ids, ""
 }
 
-// checkLinkTargets reports link values that point to records that don't exist
-func (a *API) checkLinkTargets(ctx context.Context, tc *tableContext, links map[*field][]int64) ([]ErrorDetail, error) {
+// checkLinkTargets reads the link values as row keys of the linked tables (links is changed in place) and
+// reports the ones that point to records that don't exist
+func (a *API) checkLinkTargets(ctx context.Context, tc *tableContext, links map[*field][]string) ([]ErrorDetail, error) {
 	var details []ErrorDetail
 	for _, f := range tc.fields {
 		ids, ok := links[f]
 		if !ok || len(ids) == 0 {
 			continue
 		}
-		target, err := a.tableByID(ctx, tc.base, f.LinkTargetModelID)
+		targetTC, err := a.linkedTable(ctx, tc.base, f)
 		if err != nil {
 			return nil, err
 		}
-		if target == nil {
+		if targetTC == nil {
 			details = append(details, ErrorDetail{Field: f.Name, Issue: "the linked table no longer exists"})
 			continue
 		}
-		rows, err := a.db.QueryContext(ctx, fmt.Sprintf(`SELECT id FROM %s WHERE id = ANY($1)`, a.recordsTable(target)), pq.Array(ids))
+		tk, err := a.recordKeyOf(ctx, targetTC)
 		if err != nil {
 			return nil, err
 		}
-		exists := map[int64]bool{}
-		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			exists[id] = true
-		}
-		rows.Close()
+		// Each ID as the row key of the linked record
+		rowKeys := make([]string, 0, len(ids))
+		given := map[string]string{} // row key -> the ID as sent
 		for _, id := range ids {
-			if !exists[id] {
-				details = append(details, ErrorDetail{Field: f.Name, ID: EncodeRecordID(id), Issue: "no record with this ID in the linked table"})
+			rk, ok := tk.rowKeyFromID(id)
+			if !ok {
+				details = append(details, ErrorDetail{Field: f.Name, ID: id, Issue: "not a record ID of the linked table"})
+				continue
+			}
+			if _, dup := given[rk]; !dup {
+				given[rk] = id
+				rowKeys = append(rowKeys, rk)
 			}
 		}
+		if len(rowKeys) == 0 {
+			continue
+		}
+		where, args, err := tk.cols.InPredicate("x", rowKeys, 1)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := a.queryRows(ctx, fmt.Sprintf(`SELECT row_to_json(x)::text FROM %s AS x WHERE %s`, a.recordsTable(targetTC.table), where), args...)
+		if err != nil {
+			return nil, err
+		}
+		exists := map[string]bool{}
+		for _, row := range rows {
+			exists[tk.rowKey(row)] = true
+		}
+		for _, rk := range rowKeys {
+			if !exists[rk] {
+				details = append(details, ErrorDetail{Field: f.Name, ID: given[rk], Issue: "no record with this ID in the linked table"})
+			}
+		}
+		links[f] = rowKeys
 	}
 	return details, nil
 }
 
-// applyLinks makes each given link field hold exactly the given records, linking and unlinking one pair at
-// a time so both sides stay in sync. It runs after the record is saved, outside its transaction.
-func (a *API) applyLinks(ctx context.Context, tc *tableContext, row map[string]interface{}, links map[*field][]int64) error {
-	id := rowID(row)
+// rowKeyFromID reads the ID a request gives for a record of the table as the record's row key: a record ID for
+// the default key, otherwise the row key itself. ok is false when it can't name a record of this table.
+func (k *recordKey) rowKeyFromID(id string) (string, bool) {
+	if k.idKey {
+		return DecodeRecordID(id)
+	}
+	if _, err := k.cols.Decode(id); err != nil {
+		return "", false
+	}
+	return id, true
+}
+
+// applyLinks makes each given link field hold exactly the given records (row keys of the linked table), linking
+// and unlinking one pair at a time so both sides stay in sync. It runs after the record is saved, outside its
+// transaction.
+func (a *API) applyLinks(ctx context.Context, tc *tableContext, row map[string]interface{}, links map[*field][]string) error {
+	pk, err := a.recordKeyOf(ctx, tc)
+	if err != nil {
+		return err
+	}
+	id := pk.rowKey(row)
 	for _, f := range tc.fields {
 		want, ok := links[f]
 		if !ok {
 			continue
 		}
-		current, err := a.resolveLinks(ctx, tc.base, f, []interface{}{row[f.ColumnName]})
+		current, err := a.resolveLinks(ctx, tc, f, []interface{}{row[f.ColumnName]})
 		if err != nil {
 			return err
 		}
-		have := map[int64]bool{}
+		targetKey, err := a.linkTargetKey(ctx, tc, f)
+		if err != nil {
+			return err
+		}
+		have := map[string]bool{}
 		for _, t := range current[0] {
 			have[t] = true
 		}
-		keep := map[int64]bool{}
+		keep := map[string]bool{}
 		for _, t := range want {
 			keep[t] = true
 		}
-		change := func(target int64, action string) error {
+		change := func(target string, action string) error {
 			_, err := a.records.UpdateRawDataForLinks(ctx, a.schema, dto.UpdateRowDataLinksRequest{
-				ModelID: tc.table.ID, ColumnId: f.ID, SourceRowId: int(id), TargetRowId: int(target), Action: action,
+				ModelID: tc.table.ID, ColumnId: f.ID, SourceRowId: id, TargetRowId: target, Action: action,
 			})
 			if err != nil {
 				return NewError(CodeValidationFailed,
 					"The record was saved, but its link fields could not be updated.",
-					ErrorDetail{Field: f.Name, ID: EncodeRecordID(target), Issue: userMessage(err)})
+					ErrorDetail{Field: f.Name, ID: targetKey.publicID(target), Issue: userMessage(err)})
 			}
 			return nil
 		}
@@ -1320,7 +1475,12 @@ func (a *API) createRecords(c *gin.Context) {
 			respondError(c, err)
 			return
 		}
-		if rows[0], err = a.readRecord(c, tc, rowID(rows[0])); err != nil {
+		pk, err := a.recordKeyOf(c, tc)
+		if err != nil {
+			respondError(c, err)
+			return
+		}
+		if rows[0], err = a.readRecord(c, tc, pk.rowKey(rows[0])); err != nil {
 			respondError(c, err)
 			return
 		}
@@ -1464,7 +1624,7 @@ func (a *API) updateRecords(c *gin.Context) {
 }
 
 // deleteIDs deletes the records, or none of them when some don't exist; refs are the IDs or keys sent for them
-func (a *API) deleteIDs(c *gin.Context, tc *tableContext, ids []int64, refs []string) ([]deletedOut, error) {
+func (a *API) deleteIDs(c *gin.Context, tc *tableContext, ids []string, refs []string) ([]deletedOut, error) {
 	model, err := modelOf(tc.table)
 	if err != nil {
 		return nil, err
@@ -1473,14 +1633,18 @@ func (a *API) deleteIDs(c *gin.Context, tc *tableContext, ids []int64, refs []st
 	if err != nil {
 		return nil, err
 	}
-	keyOf := map[int64]orderedFields{}
+	keyOf := map[string]orderedFields{}
 	if !pk.idKey {
-		rows, err := a.queryRows(c, fmt.Sprintf(`SELECT row_to_json(t)::text FROM %s AS t WHERE t.id = ANY($1)`, a.recordsTable(tc.table)), pq.Array(ids))
+		where, args, err := pk.cols.InPredicate("t", ids, 1)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := a.queryRows(c, fmt.Sprintf(`SELECT row_to_json(t)::text FROM %s AS t WHERE %s`, a.recordsTable(tc.table), where), args...)
 		if err != nil {
 			return nil, err
 		}
 		for _, row := range rows {
-			keyOf[rowID(row)] = pk.keyValues(row, fieldKeys(tc.fields, false))
+			keyOf[pk.rowKey(row)] = pk.keyValues(row, fieldKeys(tc.fields, false))
 		}
 	}
 	missing, err := a.records.DeleteRecordsForAPI(c.Request.Context(), a.schema, model, ids)
@@ -1491,7 +1655,7 @@ func (a *API) deleteIDs(c *gin.Context, tc *tableContext, ids []int64, refs []st
 		return nil, err
 	}
 	if len(missing) > 0 {
-		ref := map[int64]string{}
+		ref := map[string]string{}
 		for i, id := range ids {
 			ref[id] = refs[i]
 		}
@@ -1503,7 +1667,7 @@ func (a *API) deleteIDs(c *gin.Context, tc *tableContext, ids []int64, refs []st
 	}
 	out := make([]deletedOut, len(ids))
 	for i, id := range ids {
-		out[i] = deletedOut{ID: EncodeRecordID(id), Key: keyOf[id], Deleted: true}
+		out[i] = deletedOut{ID: pk.publicID(id), Key: keyOf[id], Deleted: true}
 	}
 	return out, nil
 }
@@ -1520,7 +1684,7 @@ func (a *API) deleteRecord(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	out, err := a.deleteIDs(c, tc, []int64{id}, []string{pathRef(c).label()})
+	out, err := a.deleteIDs(c, tc, []string{id}, []string{pathRef(c).label()})
 	if err != nil {
 		var apiErr *Error
 		if errors.As(err, &apiErr) && apiErr.Code == CodeNotFound && len(apiErr.Details) > 0 {

@@ -19,7 +19,8 @@ import (
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
-	"github.com/lib/pq"
+	"github.com/aptlogica/sereni-base/internal/rowkey"
+	"github.com/google/uuid"
 )
 
 // Record writes for the workspace public API (internal/platform). They run the same guards as the app's own
@@ -37,12 +38,16 @@ func (s tableManagementService) CreateRecordsForAPI(ctx context.Context, schemaN
 		if err := FillGeneratedUUIDs(autoCols, values); err != nil {
 			return nil, &app_errors.RecordWriteError{Index: i, Err: err}
 		}
-		if err := s.checkKeyValues(ctx, schemaName, model, 0, values); err != nil {
+		if err := s.checkKeyValues(ctx, schemaName, model, "", values); err != nil {
 			return nil, &app_errors.RecordWriteError{Index: i, Err: err}
 		}
 	}
 
 	table := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
+	key, err := s.tableKey(ctx, table)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	return s.inAPITransaction(ctx, schemaName, model, func(tx *sql.Tx) ([]map[string]interface{}, int, error) {
 		out := make([]map[string]interface{}, 0, len(records))
@@ -66,7 +71,7 @@ func (s tableManagementService) CreateRecordsForAPI(ctx context.Context, schemaN
 			if err != nil {
 				return nil, i, err
 			}
-			out = append(out, row)
+			out = append(out, withRowKey(key, row))
 		}
 		return out, 0, nil
 	})
@@ -76,12 +81,22 @@ func (s tableManagementService) CreateRecordsForAPI(ctx context.Context, schemaN
 // stored. A record that doesn't exist fails the request with app_errors.ErrRecordNotFound.
 func (s tableManagementService) UpdateRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, updates []dto.APIRecordUpdate) ([]map[string]interface{}, error) {
 	for i, u := range updates {
-		if err := s.checkKeyValues(ctx, schemaName, model, int(u.RowID), u.Values); err != nil {
+		if err := s.checkKeyValues(ctx, schemaName, model, u.RowID, u.Values); err != nil {
 			return nil, &app_errors.RecordWriteError{Index: i, Err: err}
 		}
 	}
 
 	table := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
+	key, err := s.tableKey(ctx, table)
+	if err != nil {
+		return nil, err
+	}
+	// Every row key is checked against the table's key columns before anything is written
+	for i, u := range updates {
+		if _, err := key.Decode(u.RowID); err != nil {
+			return nil, &app_errors.RecordWriteError{Index: i, Err: rowKeyError(err)}
+		}
+	}
 	now := time.Now().UTC()
 	return s.inAPITransaction(ctx, schemaName, model, func(tx *sql.Tx) ([]map[string]interface{}, int, error) {
 		out := make([]map[string]interface{}, 0, len(updates))
@@ -90,8 +105,12 @@ func (s tableManagementService) UpdateRecordsForAPI(ctx context.Context, schemaN
 			var args []interface{}
 			if len(u.Values) == 0 {
 				// Nothing to change: return the record as it is
-				query = fmt.Sprintf(`SELECT row_to_json(t)::text FROM %s AS t WHERE t.id = $1`, table)
-				args = []interface{}{u.RowID}
+				cond, condArgs, err := key.PredicateFor("t", u.RowID, 1)
+				if err != nil {
+					return nil, i, rowKeyError(err)
+				}
+				query = fmt.Sprintf(`SELECT row_to_json(t)::text FROM %s AS t WHERE %s`, table, cond)
+				args = condArgs
 			} else {
 				columns := sortedColumns(u.Values)
 				sets := make([]string, 0, len(columns)+1)
@@ -101,9 +120,13 @@ func (s tableManagementService) UpdateRecordsForAPI(ctx context.Context, schemaN
 				}
 				args = append(args, now)
 				sets = append(sets, fmt.Sprintf(`"last_modified_time" = $%d`, len(args)))
-				args = append(args, u.RowID)
-				query = fmt.Sprintf(`UPDATE %s AS t SET %s WHERE t.id = $%d RETURNING row_to_json(t)::text`,
-					table, strings.Join(sets, ", "), len(args))
+				cond, condArgs, err := key.PredicateFor("t", u.RowID, len(args)+1)
+				if err != nil {
+					return nil, i, rowKeyError(err)
+				}
+				args = append(args, condArgs...)
+				query = fmt.Sprintf(`UPDATE %s AS t SET %s WHERE %s RETURNING row_to_json(t)::text`,
+					table, strings.Join(sets, ", "), cond)
 			}
 			row, err := scanAPIRow(tx.QueryRowContext(ctx, query, args...))
 			if errors.Is(err, sql.ErrNoRows) {
@@ -112,17 +135,26 @@ func (s tableManagementService) UpdateRecordsForAPI(ctx context.Context, schemaN
 			if err != nil {
 				return nil, i, err
 			}
-			out = append(out, row)
+			out = append(out, withRowKey(key, row))
 		}
 		return out, 0, nil
 	})
 }
 
-// DeleteRecordsForAPI deletes records in one statement. When some of the ids don't exist, nothing is deleted
-// and those ids are returned.
-func (s tableManagementService) DeleteRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, ids []int64) ([]int64, error) {
+// DeleteRecordsForAPI deletes records in one statement. ids are row keys. When some of the records don't exist,
+// nothing is deleted and those row keys are returned.
+func (s tableManagementService) DeleteRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, ids []string) ([]string, error) {
 	if s.repo.DB == nil {
 		return nil, app_errors.DatabaseError
+	}
+	table := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
+	key, err := s.tableKey(ctx, table)
+	if err != nil {
+		return nil, err
+	}
+	cond, args, err := key.InPredicate("", ids, 1)
+	if err != nil {
+		return nil, rowKeyError(err)
 	}
 	tx, err := s.repo.DB.Begin()
 	if err != nil {
@@ -130,22 +162,30 @@ func (s tableManagementService) DeleteRecordsForAPI(ctx context.Context, schemaN
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	table := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
-	rows, err := tx.QueryContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE id = ANY($1) RETURNING id`, table), pq.Array(ids))
+	rows, err := tx.QueryContext(ctx, fmt.Sprintf(`DELETE FROM %s AS t WHERE %s RETURNING row_to_json(t)::text`, table, cond), args...)
 	if err != nil {
 		if stopped, ok := writeStoppedError(err); ok {
 			return nil, stopped
 		}
 		return nil, app_errors.LogDatabaseError(err, "failed to delete records")
 	}
-	deleted := map[int64]bool{}
+	deleted := map[string]bool{}
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
 			rows.Close()
 			return nil, app_errors.LogDatabaseError(err, "failed to read deleted records")
 		}
-		deleted[id] = true
+		dec := json.NewDecoder(strings.NewReader(raw))
+		dec.UseNumber()
+		var rec map[string]interface{}
+		if err := dec.Decode(&rec); err != nil {
+			rows.Close()
+			return nil, app_errors.LogDatabaseError(err, "failed to read deleted records")
+		}
+		if rk, err := key.EncodeRow(rec); err == nil {
+			deleted[canonicalRowKey(key, rk)] = true
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -156,9 +196,10 @@ func (s tableManagementService) DeleteRecordsForAPI(ctx context.Context, schemaN
 		return nil, app_errors.LogDatabaseError(err, "failed to delete records")
 	}
 
-	var missing []int64
+	var missing []string
 	for _, id := range ids {
-		if !deleted[id] {
+		// A row key is matched by the key values it holds, not by its spelling
+		if !deleted[canonicalRowKey(key, id)] {
 			missing = append(missing, id)
 		}
 	}
@@ -174,6 +215,25 @@ func (s tableManagementService) DeleteRecordsForAPI(ctx context.Context, schemaN
 		return nil, app_errors.LogDatabaseError(err, "failed to commit deleted records")
 	}
 	return nil, nil
+}
+
+// canonicalRowKey spells a row key one way, so the key a client sent and the key read back from the database
+// compare equal: key values that are uuids are written in lower case, as Postgres returns them.
+func canonicalRowKey(key rowkey.Key, rowKey string) string {
+	values, err := key.Decode(rowKey)
+	if err != nil {
+		return rowKey
+	}
+	for i, v := range values {
+		if u, err := uuid.Parse(v); err == nil {
+			values[i] = u.String()
+		}
+	}
+	canonical, err := key.Encode(values)
+	if err != nil {
+		return rowKey
+	}
+	return canonical
 }
 
 // inAPITransaction runs write in a transaction and commits it when write succeeds. A failed write is rolled

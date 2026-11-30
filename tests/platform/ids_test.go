@@ -34,14 +34,36 @@ func TestUUIDIDsRejectMalformedValues(t *testing.T) {
 	}
 }
 
-func TestRecordIDs(t *testing.T) {
-	assert.Equal(t, "rec_1042", platform.EncodeRecordID(1042))
+func TestRecordIDsLegacyNumbers(t *testing.T) {
+	assert.Equal(t, "rec_1042", platform.EncodeRecordID("1042"))
 	id, ok := platform.DecodeRecordID("rec_1042")
 	assert.True(t, ok)
-	assert.Equal(t, int64(1042), id)
+	assert.Equal(t, "1042", id)
 
 	// Every record has exactly one ID
 	for _, value := range []string{"rec_", "rec_0", "rec_007", "rec_-1", "rec_+1", "rec_1.5", "rec_12a", "1042", "REC_1", "rec_99999999999999999999"} {
+		_, ok := platform.DecodeRecordID(value)
+		assert.False(t, ok, value)
+	}
+}
+
+func TestRecordIDsUUID(t *testing.T) {
+	const dashed = "0190f1a2-7b3c-7d4e-8f50-123456789abc"
+	const encoded = "rec_0190f1a27b3c7d4e8f50123456789abc"
+	assert.Equal(t, encoded, platform.EncodeRecordID(dashed))
+	// An id already in the 32-hex form (from a client) is encoded the same way
+	id, ok := platform.DecodeRecordID(encoded)
+	assert.True(t, ok)
+	assert.Equal(t, dashed, id)
+
+	for _, value := range []string{
+		"rec_0190f1a2-7b3c-7d4e-8f50-123456789abc", // dashes
+		"rec_0190F1A27B3C7D4E8F50123456789ABC",     // upper case
+		"rec_0190f1a27b3c7d4e8f50123456789ab",      // 31 characters
+		"rec_0190f1a27b3c7d4e8f50123456789abcd",    // 33 characters
+		"rec_0190f1a27b3c7d4e8f50123456789abz",     // not hex
+		"0190f1a27b3c7d4e8f50123456789abc",         // no prefix
+	} {
 		_, ok := platform.DecodeRecordID(value)
 		assert.False(t, ok, value)
 	}

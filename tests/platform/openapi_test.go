@@ -22,6 +22,7 @@ const (
 // expectLinkLookups expects the reads of Customer's linked table and its fields, for the link objects' lookups
 func (m *mockAPI) expectLinkLookups() {
 	m.expectLinkTarget()
+	m.expectDefaultKey()
 	m.mock.ExpectQuery(q(`FROM "public".columns WHERE model_id = $1`)).WithArgs(mockTargetID).WillReturnRows(
 		sqlmock.NewRows([]string{"id", "title", "column_name", "uidt", "dt", "meta", "system", "order_index"}).
 			AddRow("bbbbbbbb-0000-0000-0000-000000000003", "Email", "email_x", "email", "", "{}", false, 1))

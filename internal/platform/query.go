@@ -22,6 +22,7 @@ import (
 
 	pgsql "github.com/aptlogica/go-postgres-rest/pkg/database/postgres"
 	"github.com/aptlogica/go-postgres-rest/pkg/models"
+	"github.com/aptlogica/sereni-base/internal/rowkey"
 	"github.com/lib/pq"
 )
 
@@ -51,8 +52,13 @@ type filterTerm struct {
 
 type sortTerm struct {
 	key  string
+	col  string // the physical column the term sorts by, when it is a plain column
 	expr string
 	desc bool
+	// notNull: the column is part of the primary key, so it is never empty. last: with this term the sort is
+	// unique, so nothing after it can change the order (the key columns are all in the sort by now).
+	notNull bool
+	last    bool
 }
 
 // listOptions are the query parameters of GET /records (and the body of POST /records/query)
@@ -69,11 +75,15 @@ type listOptions struct {
 }
 
 // linkResolver answers what link filters need from linked tables. A link cell holds the linked records' key
-// objects as JSON arrays: [{"id": n}], and on a table with a custom primary key also the key columns' object.
+// objects as JSON arrays: [{"id": "<uuid>"}] with the default key, the key columns' object with any other key.
 type linkResolver interface {
-	// keys returns the arrays a link cell holds when it links to record id; ok is false when the linked
-	// table no longer exists
-	keys(f *field, id int64) (arrays []string, ok bool, err error)
+	// rowKey returns the primary key columns of the table the request addresses: filters, sorts and the
+	// tie-breaker of the sort go through them, never through a column named id
+	rowKey() (rowkey.Key, error)
+	// keys returns the arrays a link cell holds when it links to the record ref names (a record ID for the
+	// default key, else the key value or row key); ok is false when the linked table no longer exists, and the
+	// error is errBadRecordRef when ref can't name a record of the linked table
+	keys(f *field, ref string) (arrays []string, ok bool, err error)
 	// target returns the fields of the link field's linked table; ok is false when it no longer exists
 	target(link *field) (fields []*field, ok bool, err error)
 	// matching returns the arrays of the linked records where cond (built on the linked table's fields) holds,
@@ -152,17 +162,17 @@ func parseListOptions(query url.Values, fields []*field, links linkResolver) (*l
 	}
 	opts.filters = filters
 
+	var terms []sortTerm
 	if raw := query.Get("sort"); raw != "" {
 		refs := splitList(raw)
 		if len(refs) > maxSortTerms {
 			return nil, badRequest(fmt.Sprintf("sort: at most %d fields.", maxSortTerms))
 		}
 		seen := map[string]bool{}
-		afterID := false
 		for _, ref := range refs {
 			desc := strings.HasPrefix(ref, "-")
 			ref = strings.TrimPrefix(ref, "-")
-			term, err := buildSort(fields, ref, desc)
+			term, err := buildSort(fields, ref, desc, links)
 			if err != nil {
 				return nil, err
 			}
@@ -170,17 +180,41 @@ func parseListOptions(query url.Values, fields []*field, links linkResolver) (*l
 				return nil, badRequest(fmt.Sprintf("sort: %q is listed twice.", ref))
 			}
 			seen[term.key] = true
-			// id is unique, so fields after it can't change the order; they are checked but left out of the
-			// query and the cursor
-			if !afterID {
-				opts.sorts = append(opts.sorts, term)
-			}
-			afterID = afterID || term.key == refID
+			terms = append(terms, term)
 		}
 	}
-	// id is always the last tie-breaker, so pages never overlap or skip records
-	if !hasIDSort(opts.sorts) {
-		opts.sorts = append(opts.sorts, sortTerm{key: refID, expr: "t.id"})
+	// The primary key is read once the query is known to be valid
+	key, err := keyOf(links)
+	if err != nil {
+		return nil, err
+	}
+	covered := map[string]bool{} // key columns the sort holds so far
+	complete := false            // the sort holds every key column, so it is unique
+	for _, term := range terms {
+		// Once the sort holds every key column it is unique, so terms after it can't change the order; they are
+		// checked but left out of the query and the cursor
+		if complete {
+			break
+		}
+		if term.col != "" && slices.Contains(key, term.col) {
+			term.notNull = true
+			covered[term.col] = true
+			if complete = len(covered) == len(key); complete {
+				term.last = true
+			}
+		}
+		opts.sorts = append(opts.sorts, term)
+	}
+	// The key columns are always the last tie-breakers, so pages never overlap or skip records
+	if !complete {
+		for _, col := range key {
+			if !covered[col] {
+				opts.sorts = append(opts.sorts, sortTerm{key: tieKey(col), col: col, expr: "t." + pq.QuoteIdentifier(col), notNull: true})
+			}
+		}
+		if len(key) > 0 {
+			opts.sorts[len(opts.sorts)-1].last = true
+		}
 	}
 
 	opts.hash = optionsHash(opts)
@@ -250,13 +284,34 @@ func parseFilters(query url.Values, fields []*field, links linkResolver) ([]filt
 	return filters, nil
 }
 
-func hasIDSort(sorts []sortTerm) bool {
-	for _, s := range sorts {
-		if s.key == refID {
+// tieKey names the tie-breaker on a key column in the cursor hash: id for the default key
+func tieKey(col string) string {
+	if col == idColumn {
+		return refID
+	}
+	return "k:" + col
+}
+
+// hasIDColumn tells whether "id" in select, sort and filter names a column of the table: the table's key holds
+// the column id, or it has a field stored in it. A table without such a column has no id to sort or filter by.
+func hasIDColumn(key rowkey.Key, fields []*field) bool {
+	if slices.Contains(key, idColumn) {
+		return true
+	}
+	for _, f := range fields {
+		if f.ColumnName == idColumn {
 			return true
 		}
 	}
 	return false
+}
+
+// keyOf is the primary key behind a link resolver; none for a nil resolver
+func keyOf(links linkResolver) (rowkey.Key, error) {
+	if links == nil {
+		return nil, nil
+	}
+	return links.rowKey()
 }
 
 // asBadRequest turns a field lookup error in a query parameter into bad_request, keeping ambiguous_name
@@ -271,9 +326,17 @@ func asBadRequest(err error, param string) error {
 
 var unsortableTypes = map[string]bool{typeMultiSelect: true, typeLinks: true, typeLookup: true, typeFormula: true, typeAttachment: true, typeJSON: true}
 
-func buildSort(fields []*field, ref string, desc bool) (sortTerm, error) {
-	if col, ok := systemSortColumns[ref]; ok {
-		return sortTerm{key: ref, expr: "t." + pq.QuoteIdentifier(col), desc: desc}, nil
+func buildSort(fields []*field, ref string, desc bool, links linkResolver) (sortTerm, error) {
+	hasID := false
+	if ref == refID {
+		key, err := keyOf(links)
+		if err != nil {
+			return sortTerm{}, err
+		}
+		hasID = hasIDColumn(key, fields)
+	}
+	if col, ok := systemSortColumns[ref]; ok && (ref != refID || hasID) {
+		return sortTerm{key: ref, col: col, expr: "t." + pq.QuoteIdentifier(col), desc: desc}, nil
 	}
 	f, err := resolveField(fields, ref)
 	if err != nil {
@@ -288,7 +351,7 @@ func buildSort(fields []*field, ref string, desc bool) (sortTerm, error) {
 		}
 		return sortTerm{}, badRequest(fmt.Sprintf("sort: records can't be sorted by %q (%s field).", f.Name, f.APIType()))
 	}
-	return sortTerm{key: f.ID, expr: columnExpr(f), desc: desc}, nil
+	return sortTerm{key: f.ID, col: f.ColumnName, expr: columnExpr(f), desc: desc}, nil
 }
 
 // unsortable tells whether records can't be sorted by the field: lists (multi-select, links, multi-user),
@@ -390,24 +453,46 @@ func buildCondition(fields []*field, c filterCondition, links linkResolver) (fil
 		return splitList(value)
 	}
 
-	// System values
-	if col, ok := systemSortColumns[ref]; ok {
+	// System values; id only when the table has an id column
+	var tableKey rowkey.Key
+	hasID := false
+	if ref == refID {
+		var err error
+		if tableKey, err = keyOf(links); err != nil {
+			return filterTerm{}, err
+		}
+		hasID = hasIDColumn(tableKey, fields)
+	}
+	if col, ok := systemSortColumns[ref]; ok && (ref != refID || hasID) {
 		if !slices.Contains(scalarOperators, op) {
 			return bad(fmt.Sprintf("%s takes %s.", ref, strings.Join(scalarOperators, ", ")))
 		}
+		// id is a record ID (rec_…) only with the default key; with another key it is a plain column
+		recordIDs := ref == refID && slices.Equal(tableKey, rowkey.Key{idColumn})
+		cast := ""
 		parse := func(s string) (interface{}, bool) {
 			if ref == refID {
+				if !recordIDs {
+					return s, true
+				}
 				id, ok := DecodeRecordID(s)
 				return id, ok
 			}
 			t, err := time.Parse(time.RFC3339Nano, s)
 			return t.UTC(), err == nil
 		}
+		if ref == refID && !recordIDs {
+			cast = pgsql.CastText
+		}
 		maxIn := maxInValues
 		if ref == refID {
 			maxIn = maxInIDs // fetching records by a list of IDs, up to one full page
 		}
-		return scalarFilter(key, pq.QuoteIdentifier(col), "", op, value, values, maxIn, parse, systemHint(ref), bad)
+		hint := systemHint(ref)
+		if ref == refID && !recordIDs {
+			hint = ""
+		}
+		return scalarFilter(key, pq.QuoteIdentifier(col), cast, op, value, values, maxIn, parse, hint, bad)
 	}
 
 	f, err := resolveField(fields, ref)
@@ -453,12 +538,11 @@ func buildCondition(fields []*field, c filterCondition, links linkResolver) (fil
 		if op == "is_null" {
 			return nullTerm(key, value, anyOf(leaf(col, "is_null", nil, ""), leaf(col, "eq", "[]", ""))), nil
 		}
-		id, ok := DecodeRecordID(value)
-		if !ok {
-			return bad("the value must be a record ID like rec_12.")
-		}
 		// Link cells hold the linked records' primary key objects
-		arrays, ok, err := links.keys(f, id)
+		arrays, ok, err := links.keys(f, strings.TrimSpace(value))
+		if errors.Is(err, errBadRecordRef) {
+			return bad("the value must be the ID of a record in the linked table, like rec_12 (or its key value when the table's primary key is other fields).")
+		}
 		if err != nil {
 			return filterTerm{}, err
 		}
@@ -611,8 +695,15 @@ func linkedCondition(link *field, targetRef string, c filterCondition, links lin
 	}
 	key := link.ID + ">" + cond.key
 	if len(arrays) == 0 {
-		// No linked record matches, so no record does: id is never empty
-		return filterTerm{key: key, node: leaf(pq.QuoteIdentifier("id"), "is_null", nil, "")}, nil
+		// No linked record matches, so no record does: a key column is never empty
+		rk, err := keyOf(links)
+		if err != nil {
+			return filterTerm{}, err
+		}
+		if len(rk) == 0 {
+			return filterTerm{}, rowkey.ErrEmptyKey
+		}
+		return filterTerm{key: key, node: leaf(pq.QuoteIdentifier(rk[0]), "is_null", nil, "")}, nil
 	}
 	col := pq.QuoteIdentifier(link.ColumnName)
 	nodes := make([]models.ComplexFilter, len(arrays))
@@ -829,10 +920,10 @@ func countSQL(table string, filters []filterTerm) (string, []interface{}, error)
 // values (one per key), with its arguments numbered from next, and the next free argument number. A record
 // comes after the bookmark when it is equal on the first keys and after on the next one:
 //
-//	(k1 after v1) OR (k1 = v1 AND k2 after v2) OR … OR (k1 = v1 AND … AND id > vid)
+//	(k1 after v1) OR (k1 = v1 AND k2 after v2) OR … OR (k1 = v1 AND … AND key > vkey)
 //
-// Empty values are last when ascending and first when descending, as in listSQL's ORDER BY. id is never empty
-// and is unique, so the chain ends there; keys after id can't change the order and are left out.
+// Empty values are last when ascending and first when descending, as in listSQL's ORDER BY. The key columns are
+// never empty and together unique, so the chain ends with the last of them (the term marked last).
 func keysetClause(sorts []sortTerm, after []interface{}, next int) (string, []interface{}, int) {
 	var args []interface{}
 	var terms, equal []string
@@ -851,7 +942,7 @@ func keysetClause(sorts []sortTerm, after []interface{}, next int) (string, []in
 			switch {
 			case s.desc:
 				gt = s.expr + " < " + p
-			case s.key == refID:
+			case s.notNull:
 				gt = s.expr + " > " + p
 			default:
 				gt = "(" + s.expr + " > " + p + " OR " + s.expr + " IS NULL)"
@@ -860,7 +951,7 @@ func keysetClause(sorts []sortTerm, after []interface{}, next int) (string, []in
 		if gt != "" {
 			terms = append(terms, strings.Join(append(slices.Clone(equal), gt), " AND "))
 		}
-		if s.key == refID {
+		if s.last {
 			break
 		}
 		equal = append(equal, eq)
@@ -962,7 +1053,7 @@ func keysetValues(raw json.RawMessage, sorts []sortTerm) ([]interface{}, bool) {
 		switch value.(type) {
 		case string, json.Number, bool:
 		case nil:
-			if sorts[i].key == refID {
+			if sorts[i].notNull {
 				return nil, false
 			}
 		default:

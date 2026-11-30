@@ -11,11 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // timezone names work the same on every OS the server runs on
 
+	"github.com/aptlogica/sereni-base/internal/rowkey"
 	"github.com/gin-gonic/gin"
 	"github.com/lib/pq"
 )
@@ -76,9 +78,26 @@ type aggJoin struct {
 
 // aggTarget is a link field's linked table
 type aggTarget struct {
-	table   string   // quoted records table
-	fields  []*field // its fields, for lookups
-	keyCols []string // primary key columns of a custom key; nil for the default key (id)
+	table  string     // quoted records table
+	fields []*field   // its fields, for lookups
+	key    rowkey.Key // its primary key columns: a linked record is named by them
+}
+
+// idKey tells whether the linked table has the default key, so records are named by record IDs
+func (t *aggTarget) idKey() bool { return slices.Equal(t.key, rowkey.Key{idColumn}) }
+
+// present is the condition "x is a linked record" (a LEFT JOIN row without one has no key value)
+func (t *aggTarget) present() string {
+	return fmt.Sprintf("x.%s IS NOT NULL", pq.QuoteIdentifier(t.key[0]))
+}
+
+// value is the SQL value that names the linked record: its key value for a one-column key, the key object for
+// several columns; NULL without a linked record or when it was deleted
+func (t *aggTarget) value() string {
+	if len(t.key) == 1 {
+		return "x." + pq.QuoteIdentifier(t.key[0])
+	}
+	return fmt.Sprintf("CASE WHEN %s THEN %s END", t.present(), t.key.JSONExpr("x"))
 }
 
 // aggTargets finds a link field's linked table; nil when it no longer exists
@@ -107,6 +126,7 @@ type aggOptions struct {
 	timezone string
 	limit    int
 	keysByID bool
+	key      rowkey.Key // the primary key of the aggregated table: one row per record when groups come from a list
 }
 
 // aggregateRecords answers POST (and QUERY) /records/aggregate
@@ -142,7 +162,12 @@ func (a *API) aggregateRecords(c *gin.Context) {
 		fail(err)
 		return
 	}
-	filters, err := parseFilters(filterParams, tc.fields, a.linkResolver(ctx, tc.base))
+	links := a.linkResolver(ctx, tc)
+	if opts.key, err = links.rowKey(); err != nil {
+		fail(err)
+		return
+	}
+	filters, err := parseFilters(filterParams, tc.fields, links)
 	if err != nil {
 		fail(err)
 		return
@@ -179,10 +204,7 @@ func (a *API) aggTargets(ctx context.Context, base baseRef) aggTargets {
 		if err != nil {
 			return nil, err
 		}
-		t := &aggTarget{table: a.recordsTable(tc.table), fields: tc.fields}
-		if !key.idKey {
-			t.keyCols = key.cols
-		}
+		t := &aggTarget{table: a.recordsTable(tc.table), fields: tc.fields, key: key.cols}
 		found[link] = t
 		return t, nil
 	}
@@ -309,7 +331,7 @@ func aggregateColumn(fields []*field, ref, label string, targets aggTargets) (*a
 		if err != nil {
 			return nil, err
 		}
-		return &aggColumn{f: f, name: f.Name, col: "x.id", kind: kindLink, via: &aggJoin{list: f, target: target}}, nil
+		return &aggColumn{f: f, name: f.Name, col: target.value(), kind: kindLink, via: &aggJoin{list: f, target: target}}, nil
 	case typeLookup:
 		return lookupColumn(fields, f, label, targets)
 	}
@@ -633,7 +655,7 @@ func (g groupTerm) expr(tz string) string {
 	case kindCheckbox:
 		if c.lookup {
 			// Without a linked record there is no value, not false
-			return fmt.Sprintf("CASE WHEN x.id IS NOT NULL THEN COALESCE(%s, false) END", c.col)
+			return fmt.Sprintf("CASE WHEN %s THEN COALESCE(%s, false) END", c.via.target.present(), c.col)
 		}
 		return fmt.Sprintf("COALESCE(%s, false)", c.col)
 	case kindDate:
@@ -665,6 +687,9 @@ func (m metricTerm) expr() string {
 // aggregateSQL builds the query: one row per group (limit+1, to know there are more), or one row in all
 // when nothing is grouped. Columns are named g0…, m0…: field names and metric names never go into the SQL.
 func aggregateSQL(table string, opts *aggOptions, filters []filterTerm) (string, []interface{}, error) {
+	if !opts.key.Valid() {
+		return "", nil, rowkey.ErrEmptyKey
+	}
 	where, args, next, err := whereClause(filters, 1)
 	if err != nil {
 		return "", nil, err
@@ -704,8 +729,8 @@ func aggregateSQL(table string, opts *aggOptions, filters []filterTerm) (string,
 		for i, u := range unpacked {
 			picked[i] = fmt.Sprintf(`%s AS "__g%d"`, u, i)
 		}
-		from = fmt.Sprintf("(SELECT DISTINCT ON (t.id, %s) t.*, %s FROM %s %s) AS t",
-			strings.Join(unpacked, ", "), strings.Join(picked, ", "), inner, via.joinSQL())
+		from = fmt.Sprintf("(SELECT DISTINCT ON (%s, %s) t.*, %s FROM %s %s) AS t",
+			opts.key.Select("t"), strings.Join(unpacked, ", "), strings.Join(picked, ", "), inner, via.joinSQL())
 	}
 
 	cols := make([]string, 0, len(opts.groups)+len(opts.metrics))
@@ -758,16 +783,13 @@ func (j *aggJoin) joinSQL() string {
 	if j.target == nil {
 		return fmt.Sprintf("LEFT JOIN LATERAL unnest(COALESCE(%s, '{}'::text[])) AS m0(v) ON true", col)
 	}
-	// Link cells hold the linked records' key objects: {"id": 12}, or the key columns on a table with a custom
-	// primary key (where {"id": 12} can still occur)
-	match := `x.id = (CASE WHEN l0.v - 'id' = '{}'::jsonb THEN l0.v->>'id' END)::bigint`
-	if len(j.target.keyCols) > 0 {
-		keys := make([]string, len(j.target.keyCols))
-		for i, k := range j.target.keyCols {
-			keys[i] = fmt.Sprintf("to_jsonb(x.%s) = l0.v->%s", pq.QuoteIdentifier(k), pq.QuoteLiteral(k))
-		}
-		match = fmt.Sprintf("(%s OR (%s))", match, strings.Join(keys, " AND "))
+	// Link cells hold the linked records' key objects: the key columns' values ({"id": "<uuid>"} with the default
+	// key). A cell is matched through the key columns only: no column named id is assumed to exist.
+	keys := make([]string, len(j.target.key))
+	for i, k := range j.target.key {
+		keys[i] = fmt.Sprintf("to_jsonb(x.%s) = l0.v->%s", pq.QuoteIdentifier(k), pq.QuoteLiteral(k))
 	}
+	match := strings.Join(keys, " AND ")
 	return fmt.Sprintf("LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(%[1]s::jsonb) = 'array' THEN %[1]s::jsonb ELSE '[]'::jsonb END) AS l0(v) ON true "+
 		"LEFT JOIN %[2]s AS x ON %[3]s", col, j.target.table, match)
 }
@@ -780,16 +802,22 @@ type groupOut struct {
 }
 
 // linkGroupValue is a link group's value: the linked record as in records ({"id": "rec_12"}), or nil
-func linkGroupValue(v interface{}) interface{} {
-	n, ok := v.(json.Number)
-	if !ok {
+func linkGroupValue(v interface{}, target *aggTarget) interface{} {
+	if v == nil || target == nil || !target.key.Valid() {
 		return nil
 	}
-	id, err := n.Int64()
+	row, ok := v.(map[string]interface{})
+	if !ok {
+		row = map[string]interface{}{target.key[0]: v} // a one-column key is its value
+	}
+	rk, err := target.key.EncodeRow(row)
 	if err != nil {
 		return nil
 	}
-	return orderedFields{{key: refID, value: EncodeRecordID(id)}}
+	if target.idKey() {
+		rk = EncodeRecordID(rk)
+	}
+	return orderedFields{{key: refID, value: rk}}
 }
 
 // answer turns the rows into groups: group values keyed like record fields, metric values by metric name
@@ -808,7 +836,7 @@ func (o *aggOptions) answer(rows []map[string]interface{}, fields []*field) []gr
 			}
 			v := row[fmt.Sprintf("g%d", i)]
 			if g.c.kind == kindLink {
-				v = linkGroupValue(v)
+				v = linkGroupValue(v, g.c.via.target)
 			}
 			item.Group = append(item.Group, fieldValue{key: key, value: v})
 		}

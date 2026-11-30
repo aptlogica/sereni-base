@@ -40,13 +40,14 @@ type PrimaryKeyDuplicate struct {
 	// Key values by column name
 	Values map[string]interface{} `json:"values"`
 	Count  int64                  `json:"count"`
-	// IDs of the records sharing the values (at most 10)
-	RecordIDs []int64 `json:"record_ids"`
+	// Row keys of the records sharing the values (at most 10)
+	RecordIDs []string `json:"record_ids"`
 }
 
 // PrimaryKeyRecord identifies a record that blocks a primary key change
 type PrimaryKeyRecord struct {
-	ID    int64  `json:"id"`
+	// Row key of the record (the key value, or the encoded composite key)
+	ID    string `json:"id"`
 	Title string `json:"title"`
 	// Titles of the key fields that are empty in this record
 	Missing []string `json:"missing,omitempty"`

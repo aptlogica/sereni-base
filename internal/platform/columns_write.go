@@ -43,7 +43,8 @@ func systemColumnError(name string) error {
 }
 
 func isSystemMeta(m *columnMeta) bool {
-	return m.System && systemColumns[m.ColumnName]
+	// The id of a table is protected through the primary key (the service refuses to change a key column), not by its name
+	return systemColumns[m.ColumnName] && m.System
 }
 
 // keyBlockedBy says why a column can't be in a unique key, or "" when it can

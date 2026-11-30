@@ -232,6 +232,7 @@ var (
 // uuid fields
 var (
 	UUIDInvalid       = errors.New("not a valid UUID")
+	RowIDInvalid      = errors.New("not a valid row id")
 	UUIDReadOnly      = errors.New("this field is generated automatically")
 	UUIDConfigInvalid = errors.New("invalid UUID generation settings")
 )

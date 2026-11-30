@@ -6,6 +6,7 @@
 package platform
 
 import (
+	"strconv"
 	"fmt"
 	"net/url"
 	"strings"
@@ -82,7 +83,7 @@ func TestIDInLimitIsOnePage(t *testing.T) {
 	ids := func(n int) string {
 		out := make([]string, n)
 		for i := range out {
-			out[i] = EncodeRecordID(int64(i + 1))
+			out[i] = EncodeRecordID(strconv.Itoa(i + 1))
 		}
 		return strings.Join(out, ",")
 	}

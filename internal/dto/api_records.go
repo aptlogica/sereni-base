@@ -7,6 +7,6 @@ package dto
 
 // APIRecordUpdate is one record of a public API update: the record's id and its new values by column name
 type APIRecordUpdate struct {
-	RowID  int64
+	RowID  string
 	Values map[string]interface{}
 }

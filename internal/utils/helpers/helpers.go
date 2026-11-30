@@ -355,6 +355,18 @@ func Ptr[T any](v T) *T {
 	return &v
 }
 
+// NormalizeRowID checks that a row key is given and returns it without surrounding spaces. A row key is the
+// value of a single-column primary key (a uuid, a number or text) or the encoded form of a composite key; which
+// of these fits is decided by the table's key columns (rowkey.Key.Decode), so no spelling is rejected or
+// rewritten here.
+func NormalizeRowID(id string) (string, bool) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return "", false
+	}
+	return id, true
+}
+
 // StringPtr returns a pointer to the given string (kept for backward compatibility)
 func StringPtr(s string) *string {
 	return Ptr(s)

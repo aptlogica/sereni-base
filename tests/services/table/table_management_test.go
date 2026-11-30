@@ -3,6 +3,7 @@ package table_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/aptlogica/go-postgres-rest/pkg"
@@ -195,12 +196,26 @@ func TestInsertSystemColumns_SystemFieldRespected(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, model.ID, resp.Model.ID)
 
-	// Id and the four audit columns are system columns; Title is not one of them
+	// The four audit columns are system columns; Id is an ordinary auto-generated uuid field and Title is
+	// not created with the system columns at all
 	assert.Len(t, insertedColumns, 5)
 	orders := map[string]float64{}
 	for _, col := range insertedColumns {
 		assert.NotEqual(t, "Title", col.Title, "Title is an ordinary column, not a system column")
-		assert.True(t, col.System, "Column %s should have System: true", col.Title)
+		if col.Title == "Id" {
+			assert.False(t, col.System, "Id is not a system field")
+			assert.False(t, col.Virtual, "Id is a real column")
+			assert.Equal(t, "uuid", col.UIDT)
+			if assert.NotNil(t, col.DT) {
+				assert.Equal(t, "UUID", *col.DT)
+			}
+			cfg, ok := dto.IDGenerationFromMeta(col.Meta)
+			assert.True(t, ok)
+			assert.Equal(t, "auto", cfg.Mode)
+			assert.Equal(t, "v7", cfg.Version)
+		} else {
+			assert.True(t, col.System, "Column %s should have System: true", col.Title)
+		}
 		orders[col.Title] = *col.OrderIndex
 	}
 	// They keep the order they declare, so index 1 stays free for Title
@@ -842,7 +857,8 @@ func TestRowsAndLinks(t *testing.T) {
 		stubTable.CreateRecordFn = func(tableName string, data map[string]interface{}) (map[string]interface{}, error) {
 			return map[string]interface{}{"id": 1}, nil
 		}
-		stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+		stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
+		id := where.Filters[0].Value
 			return map[string]interface{}{"id": id}, nil
 		}
 
@@ -855,7 +871,7 @@ func TestRowsAndLinks(t *testing.T) {
 		mockColumn.On("GetColumnByID", mock.Anything, "schema", "col").Return(col, nil)
 
 		val := interface{}(5)
-		_, err = svc.InsertRowData(context.Background(), "schema", dto.InsertRowDataRequest{ModelID: modelID, ColumnId: "col", RowId: 1, Value: &val, UpdatedBy: "u"})
+		_, err = svc.InsertRowData(context.Background(), "schema", dto.InsertRowDataRequest{ModelID: modelID, ColumnId: "col", RowId: "1", Value: &val, UpdatedBy: "u"})
 		assert.NoError(t, err)
 	})
 
@@ -901,7 +917,8 @@ func TestRowsAndLinks(t *testing.T) {
 			}
 			return []map[string]interface{}{}, nil
 		}
-		stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+		stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
+		id := where.Filters[0].Value
 			return map[string]interface{}{"id": id}, nil
 		}
 
@@ -911,8 +928,8 @@ func TestRowsAndLinks(t *testing.T) {
 		_, err := svc.UpdateRawDataForLinks(context.Background(), "schema", dto.UpdateRowDataLinksRequest{
 			ModelID:     sourceModelID,
 			ColumnId:    columnID,
-			SourceRowId: 1,
-			TargetRowId: 2,
+			SourceRowId: "1",
+			TargetRowId: "2",
 			Action:      "link",
 			UpdatedBy:   "u",
 		})
@@ -942,16 +959,17 @@ func TestAttachmentsAndBulkDelete(t *testing.T) {
 		stubTable.GetTableDataFn = func(tableName string, params dbModels.QueryParams) ([]map[string]interface{}, error) {
 			return []map[string]interface{}{{"id": 1, "attachments": []map[string]interface{}{{"id": assetID, "name": "a"}}}}, nil
 		}
-		stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+		stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
+		id := where.Filters[0].Value
 			return map[string]interface{}{"id": id}, nil
 		}
 
 		svc := setupTableManagementServiceWithStubs(stubTable, stubBulk, mockModel, mockColumn, mockView, mockRel, mockAsset)
 
-		_, err := svc.AddAttachment(context.Background(), "schema", dto.AddAttachmentRequest{ModelID: modelID, ColumnId: colID, RowId: 1}, nil)
+		_, err := svc.AddAttachment(context.Background(), "schema", dto.AddAttachmentRequest{ModelID: modelID, ColumnId: colID, RowId: "1"}, nil)
 		assert.NoError(t, err)
 
-		_, err = svc.RemoveAttachments(context.Background(), "schema", dto.RemoveAttachmentsRequest{ModelID: modelID, ColumnId: colID, RowId: 1, Attachments: []string{assetID}})
+		_, err = svc.RemoveAttachments(context.Background(), "schema", dto.RemoveAttachmentsRequest{ModelID: modelID, ColumnId: colID, RowId: "1", Attachments: []string{assetID}})
 		assert.NoError(t, err)
 	})
 
@@ -997,7 +1015,8 @@ func TestAttachmentsAndBulkDelete(t *testing.T) {
 				},
 			}, nil
 		}
-		stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+		stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
+		id := where.Filters[0].Value
 			return map[string]interface{}{"id": id, "attachments": data["attachments"]}, nil
 		}
 
@@ -1007,7 +1026,7 @@ func TestAttachmentsAndBulkDelete(t *testing.T) {
 		resp, err := svc.UpdateAttachment(context.Background(), "schema", dto.UpdateAttachmentRequest{
 			ModelID:  modelID,
 			ColumnId: colID,
-			RowId:    1,
+			RowId:    "1",
 			AssetId:  assetID.String(),
 			Content: dto.AssetUpdate{
 				Title: &updatedTitle,
@@ -1056,7 +1075,7 @@ func TestAttachmentsAndBulkDelete(t *testing.T) {
 				{"id": 1, "attachments": []map[string]interface{}{{"id": assetID.String(), "title": "old-file"}}},
 			}, nil
 		}
-		stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+		stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
 			return nil, errors.New("update failed")
 		}
 
@@ -1066,7 +1085,7 @@ func TestAttachmentsAndBulkDelete(t *testing.T) {
 		_, err := svc.UpdateAttachment(context.Background(), "schema", dto.UpdateAttachmentRequest{
 			ModelID:  modelID,
 			ColumnId: colID,
-			RowId:    1,
+			RowId:    "1",
 			AssetId:  assetID.String(),
 			Content:  dto.AssetUpdate{Title: &updatedTitle},
 		})
@@ -1098,7 +1117,7 @@ func TestAttachmentsAndBulkDelete(t *testing.T) {
 
 		svc := setupTableManagementServiceWithStubs(stubTable, stubBulk, mockModel, mockColumn, mockView, mockRel, mockAsset)
 
-		count, err := svc.BulkDeleteRows(context.Background(), "schema", dto.BulkDeleteRowsRequest{ModelID: modelID, RowIds: []int{1, 2}})
+		count, err := svc.BulkDeleteRows(context.Background(), "schema", dto.BulkDeleteRowsRequest{ModelID: modelID, RowIds: []string{"1", "2"}})
 		assert.NoError(t, err)
 		assert.Equal(t, 2, count)
 	})
@@ -1239,7 +1258,8 @@ func TestUpdateRawDataForLinks_HasManyVariants(t *testing.T) {
 			return []map[string]interface{}{}, nil
 		}
 		if filter.Column == "id" {
-			if id, ok := filter.Value.(int); ok {
+			if idText, ok := filter.Value.(string); ok {
+				id, _ := strconv.Atoi(idText)
 				switch id {
 				case 1:
 					return []map[string]interface{}{{"id": int64(1), "src_col": nil, "tgt_col": int64(2)}}, nil
@@ -1259,7 +1279,8 @@ func TestUpdateRawDataForLinks_HasManyVariants(t *testing.T) {
 		return []map[string]interface{}{}, nil
 	}
 
-	stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+	stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
+		id := where.Filters[0].Value
 		return map[string]interface{}{"id": id}, nil
 	}
 
@@ -1270,8 +1291,8 @@ func TestUpdateRawDataForLinks_HasManyVariants(t *testing.T) {
 		_, err := svc.UpdateRawDataForLinks(context.Background(), "schema", dto.UpdateRowDataLinksRequest{
 			ModelID:     sourceModelID,
 			ColumnId:    columnID,
-			SourceRowId: i,
-			TargetRowId: 2,
+			SourceRowId: strconv.Itoa(i),
+			TargetRowId: "2",
 			Action:      "link",
 			UpdatedBy:   "u",
 		})
@@ -1322,7 +1343,8 @@ func TestUpdateRawDataForLinks_HasManyExisting(t *testing.T) {
 		}
 		return []map[string]interface{}{}, nil
 	}
-	stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+	stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
+		id := where.Filters[0].Value
 		return map[string]interface{}{"id": id}, nil
 	}
 
@@ -1332,8 +1354,8 @@ func TestUpdateRawDataForLinks_HasManyExisting(t *testing.T) {
 	_, err := svc.UpdateRawDataForLinks(context.Background(), "schema", dto.UpdateRowDataLinksRequest{
 		ModelID:     sourceModelID,
 		ColumnId:    columnID,
-		SourceRowId: 1,
-		TargetRowId: 2,
+		SourceRowId: "1",
+		TargetRowId: "2",
 		Action:      "link",
 		UpdatedBy:   "u",
 	})
@@ -1376,15 +1398,16 @@ func TestDeleteRow_WithLinks(t *testing.T) {
 		}
 		return []map[string]interface{}{}, nil
 	}
-	stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+	stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
+		id := where.Filters[0].Value
 		return map[string]interface{}{"id": id}, nil
 	}
-	stubTable.DeleteRecordFn = func(tableName string, id interface{}) error { return nil }
+	stubTable.DeleteByColumnsFn = func(tableName string, where dbModels.ComplexFilter) (int64, error) { return 1, nil }
 
 	stubTable.GetByFunctionFn = linkFunctionsSucceed
 	svc := setupTableManagementServiceWithStubs(stubTable, stubBulk, mockModel, mockColumn, mockView, mockRel, mockAsset)
 
-	err := svc.DeleteRow(context.Background(), "schema", dto.DeleteRowDataRequest{ModelID: sourceModelID, RowId: 1})
+	err := svc.DeleteRow(context.Background(), "schema", dto.DeleteRowDataRequest{ModelID: sourceModelID, RowId: "1"})
 	assert.NoError(t, err)
 }
 
@@ -1570,7 +1593,7 @@ func TestInsertRowData_SystemColumn(t *testing.T) {
 	svc := setupTableManagementServiceWithStubs(stubTable, stubBulk, mockModel, mockColumn, mockView, mockRel, mockAsset)
 
 	val := interface{}("x")
-	_, err := svc.InsertRowData(context.Background(), "schema", dto.InsertRowDataRequest{ModelID: modelID, ColumnId: "col", RowId: 1, Value: &val, UpdatedBy: "u"})
+	_, err := svc.InsertRowData(context.Background(), "schema", dto.InsertRowDataRequest{ModelID: modelID, ColumnId: "col", RowId: "1", Value: &val, UpdatedBy: "u"})
 	assert.ErrorIs(t, err, app_errors.UpdateNotAllowed)
 }
 
@@ -1643,7 +1666,8 @@ func TestConvertToInt64Array_Variants(t *testing.T) {
 		}
 		return []map[string]interface{}{}, nil
 	}
-	stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+	stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
+		id := where.Filters[0].Value
 		return map[string]interface{}{"id": id}, nil
 	}
 
@@ -1653,8 +1677,8 @@ func TestConvertToInt64Array_Variants(t *testing.T) {
 	_, err := svc.UpdateRawDataForLinks(context.Background(), "schema", dto.UpdateRowDataLinksRequest{
 		ModelID:     sourceModelID,
 		ColumnId:    columnID,
-		SourceRowId: 1,
-		TargetRowId: 2,
+		SourceRowId: "1",
+		TargetRowId: "2",
 		Action:      "unlink",
 		UpdatedBy:   "u",
 	})
@@ -1676,14 +1700,15 @@ func TestAllowInsert_TitleSystemColumn(t *testing.T) {
 	col := tenant.Column{ID: uuid.New(), ModelID: modelID, BaseID: uuid.New().String(), ColumnName: "title", UIDT: "text", System: true}
 	mockColumn.On("GetColumnByID", mock.Anything, "schema", "col").Return(col, nil)
 
-	stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+	stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
+		id := where.Filters[0].Value
 		return map[string]interface{}{"id": id}, nil
 	}
 
 	svc := setupTableManagementServiceWithStubs(stubTable, stubBulk, mockModel, mockColumn, mockView, mockRel, mockAsset)
 
 	val := interface{}("ok")
-	_, err := svc.InsertRowData(context.Background(), "schema", dto.InsertRowDataRequest{ModelID: modelID, ColumnId: "col", RowId: 1, Value: &val, UpdatedBy: "u"})
+	_, err := svc.InsertRowData(context.Background(), "schema", dto.InsertRowDataRequest{ModelID: modelID, ColumnId: "col", RowId: "1", Value: &val, UpdatedBy: "u"})
 	assert.NoError(t, err)
 }
 
@@ -1708,13 +1733,14 @@ func TestCheckAttachmentType_Variants(t *testing.T) {
 			"attachments": []interface{}{map[string]interface{}{"id": "a"}, "skip"},
 		}}, nil
 	}
-	stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+	stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
+		id := where.Filters[0].Value
 		return map[string]interface{}{"id": id}, nil
 	}
 
 	svc := setupTableManagementServiceWithStubs(stubTable, stubBulk, mockModel, mockColumn, mockView, mockRel, mockAsset)
 
-	_, err := svc.RemoveAttachments(context.Background(), "schema", dto.RemoveAttachmentsRequest{ModelID: modelID, ColumnId: colID, RowId: 1, Attachments: []string{"a"}})
+	_, err := svc.RemoveAttachments(context.Background(), "schema", dto.RemoveAttachmentsRequest{ModelID: modelID, ColumnId: colID, RowId: "1", Attachments: []string{"a"}})
 	assert.NoError(t, err)
 }
 
@@ -1936,7 +1962,8 @@ func TestCreateRowsWithValues_Success(t *testing.T) {
 		assert.Equal(t, "creator", data["created_by"])
 		return map[string]interface{}{"id": nextID}, nil
 	}
-	stubTable.UpdateRecordFn = func(tableName string, id interface{}, data map[string]interface{}) (map[string]interface{}, error) {
+	stubTable.UpdateByColumnsFn = func(tableName string, where dbModels.ComplexFilter, data map[string]any) (map[string]interface{}, error) {
+		id := where.Filters[0].Value
 		assert.Equal(t, "\"schema\".\"tbl\"", tableName)
 		assert.Equal(t, "editor", data["last_modified_by"])
 		return map[string]interface{}{"id": id, "data": data}, nil
@@ -2009,76 +2036,44 @@ func TestCreateRowsWithValues_InsertRowDataError(t *testing.T) {
 	assert.Nil(t, rows)
 }
 
-func TestExtractCreatedRowID_MissingID(t *testing.T) {
-	record := map[string]interface{}{"name": "test"}
+func TestExtractCreatedRowID(t *testing.T) {
+	// The row key of a created record is its row_key field: the plain value for a one-column key, the
+	// encoded form for a composite key. It is kept as it is.
+	ok := map[string]string{
+		"uuid":       "0190f1a2-7b3c-7d4e-8f50-123456789abc",
+		"number":     "42",
+		"text":       "HR-2024",
+		"composite":  "k1.WyJIUiIsIjIwMjQiXQ",
+		"upper uuid": "0190F1A2-7B3C-7D4E-8F50-123456789ABC",
+	}
+	for name, want := range ok {
+		t.Run(name, func(t *testing.T) {
+			rowID, err := services.ExtractCreatedRowID(map[string]interface{}{"row_key": want})
+			assert.NoError(t, err)
+			assert.Equal(t, want, rowID)
+		})
+	}
+	t.Run("bytes", func(t *testing.T) {
+		rowID, err := services.ExtractCreatedRowID(map[string]interface{}{"row_key": []byte("abc")})
+		assert.NoError(t, err)
+		assert.Equal(t, "abc", rowID)
+	})
 
-	rowID, err := services.ExtractCreatedRowID(record)
-
-	assert.Error(t, err)
-	assert.Equal(t, 0, rowID)
-}
-
-func TestExtractCreatedRowID_IntType(t *testing.T) {
-	record := map[string]interface{}{"id": 42}
-
-	rowID, err := services.ExtractCreatedRowID(record)
-
-	assert.NoError(t, err)
-	assert.Equal(t, 42, rowID)
-}
-
-func TestExtractCreatedRowID_Int32Type(t *testing.T) {
-	record := map[string]interface{}{"id": int32(123)}
-
-	rowID, err := services.ExtractCreatedRowID(record)
-
-	assert.NoError(t, err)
-	assert.Equal(t, 123, rowID)
-}
-
-func TestExtractCreatedRowID_Int64Type(t *testing.T) {
-	record := map[string]interface{}{"id": int64(456)}
-
-	rowID, err := services.ExtractCreatedRowID(record)
-
-	assert.NoError(t, err)
-	assert.Equal(t, 456, rowID)
-}
-
-func TestExtractCreatedRowID_Float32Type(t *testing.T) {
-	record := map[string]interface{}{"id": float32(789.0)}
-
-	rowID, err := services.ExtractCreatedRowID(record)
-
-	assert.NoError(t, err)
-	assert.Equal(t, 789, rowID)
-}
-
-func TestExtractCreatedRowID_StringType(t *testing.T) {
-	record := map[string]interface{}{"id": "555"}
-
-	rowID, err := services.ExtractCreatedRowID(record)
-
-	assert.NoError(t, err)
-	assert.Equal(t, 555, rowID)
-}
-
-func TestExtractCreatedRowID_StringTypeInvalid(t *testing.T) {
-	record := map[string]interface{}{"id": "invalid"}
-
-	rowID, err := services.ExtractCreatedRowID(record)
-
-	assert.Error(t, err)
-	assert.Equal(t, 0, rowID)
-}
-
-func TestExtractCreatedRowID_UnsupportedType(t *testing.T) {
-	record := map[string]interface{}{"id": true}
-
-	rowID, err := services.ExtractCreatedRowID(record)
-
-	assert.Error(t, err)
-	assert.Equal(t, 0, rowID)
+	bad := map[string]map[string]interface{}{
+		"missing":     {"name": "test"},
+		"nil":         {"row_key": nil},
+		"empty":       {"row_key": ""},
+		"blank":       {"row_key": "   "},
+		"unsupported": {"row_key": true},
+		"only an id":  {"id": "0190f1a2-7b3c-7d4e-8f50-123456789abc"},
+	}
+	for name, record := range bad {
+		t.Run(name, func(t *testing.T) {
+			rowID, err := services.ExtractCreatedRowID(record)
+			assert.Error(t, err)
+			assert.Equal(t, "", rowID)
+		})
+	}
 }
 
 func TestHandleLinkedColumnDeletion_NoRelation(t *testing.T) {
@@ -2217,4 +2212,70 @@ func TestDeleteLookupColumnAndReorder_Success(t *testing.T) {
 	mockColumn.AssertExpectations(t)
 	mockRel.AssertExpectations(t)
 	mockTable.AssertExpectations(t)
+}
+
+// autoIDColumn is the uuid id every new table gets: not a system column, but generated by the system
+func autoIDColumn(modelID uuid.UUID) tenant.Column {
+	return tenant.Column{
+		ID: uuid.New(), ModelID: modelID.String(), BaseID: uuid.NewString(), Title: "Id", ColumnName: "id", UIDT: "uuid", DT: helpers.StringPtr("UUID"),
+		System: false, Meta: map[string]interface{}{"idGeneration": map[string]interface{}{"mode": "auto", "version": "v7"}},
+	}
+}
+
+func TestAutoIDColumn_CannotBeDeletedOrChanged(t *testing.T) {
+	modelID := uuid.New()
+	idCol := autoIDColumn(modelID)
+
+	t.Run("delete is refused while id is the primary key", func(t *testing.T) {
+		_, mockTable, _, mockModel, mockColumn, _, _, _, svc := setupTableManagementService()
+		mockColumn.On("GetColumnByID", mock.Anything, "schema", idCol.ID.String()).Return(idCol, nil)
+		mockModel.On("GetModelByID", mock.Anything, "schema", modelID.String()).Return(tenant.Model{ID: modelID, Alias: "tbl"}, nil)
+		mockTable.On("GetByFunction", mock.Anything, mock.Anything, mock.Anything).
+			Return([]map[string]interface{}{{"link_key_columns": "{id}"}}, nil)
+
+		err := svc.DeleteColumn(context.Background(), "schema", idCol.ID.String())
+
+		assert.ErrorIs(t, err, app_errors.ColumnInPrimaryKey)
+		mockColumn.AssertNotCalled(t, "DeleteColumn", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	// A retype of a key column is refused by ensureNotPrimaryKeyColumn; that guard is covered by the primary key tests.
+}
+
+func TestCreateTable_IDIsAutoGeneratedNotNullUUIDKey(t *testing.T) {
+	_, mockTable, _, mockModel, mockColumn, mockView, _, _, svc := setupTableManagementService()
+
+	model := tenant.Model{ID: uuid.New(), BaseID: uuid.New(), WorkspaceID: uuid.New(), Alias: "tbl", CreatedBy: "user", Title: "Table"}
+	mockModel.On("Create", mock.Anything, mock.Anything, "schema").Return(model, nil)
+	var created dbModels.CreateTableRequest
+	mockTable.On("CreateTable", mock.Anything).Run(func(args mock.Arguments) {
+		created = args.Get(0).(dbModels.CreateTableRequest)
+	}).Return(nil)
+	mockColumn.On("BulkInsert", mock.Anything, "schema").Return([]tenant.Column{{ID: uuid.New(), Title: "Id", ColumnName: "id", BaseID: model.BaseID.String(), ModelID: model.ID.String()}}, nil)
+	mockView.On("Create", mock.Anything, mock.Anything, "schema").Return(tenant.View{ID: uuid.New(), Title: "Default", BaseID: model.BaseID.String(), ModelID: model.ID.String()}, nil)
+	mockModel.On("GetModelByID", mock.Anything, "schema", model.ID.String()).Return(model, nil)
+	mockColumn.On("GetColumnByModelID", mock.Anything, "schema", model.ID.String()).Return([]tenant.Column{}, nil)
+	mockTable.On("GetByFunction", mock.Anything, mock.Anything, mock.Anything).Return([]map[string]interface{}{}, nil)
+
+	_, err := svc.CreateTableWithDefaultsImport(context.Background(),
+		dto.CreateTableRequest{BaseID: model.BaseID.String(), WorkspaceID: "ws", Title: "Table", CreatedBy: "user"}, "schema")
+
+	assert.NoError(t, err)
+	assert.Equal(t, []string{"id"}, created.PrimaryKey)
+	var id *dbModels.ColumnDefinition
+	for i := range created.Columns {
+		if created.Columns[i].Name == "id" {
+			id = &created.Columns[i]
+		}
+		if created.Columns[i].Name != "id" {
+			assert.Nil(t, created.Columns[i].DefaultValue, "only the id gets a database default: %s", created.Columns[i].Name)
+		}
+	}
+	if assert.NotNil(t, id, "the id column is created") {
+		assert.Equal(t, "UUID", id.DataType)
+		assert.True(t, id.NotNull)
+		if assert.NotNil(t, id.DefaultValue) {
+			assert.Equal(t, "gen_random_uuid()", *id.DefaultValue)
+		}
+	}
 }

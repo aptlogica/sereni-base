@@ -441,7 +441,7 @@ func collectFuzzyDuplicateIDs(allRows []map[string]interface{}, groupMap map[int
 
 		// All other members in sorted group are duplicates
 		for idx := 1; idx < len(indices); idx++ {
-			duplicateRowIDs = append(duplicateRowIDs, allRows[indices[idx]]["id"])
+			duplicateRowIDs = append(duplicateRowIDs, allRows[indices[idx]][DataToolRowKeyField])
 		}
 	}
 
@@ -458,7 +458,12 @@ func fuzzyKeepRuleLess(allRows []map[string]interface{}, indices []int, keepRule
 		}
 	}
 
-	if less, decided := compareFuzzyIDs(rowA["id"], rowB["id"], keepRule); decided {
+	// Ids are uuids and don't follow creation order, so the creation time comes first when the rows carry it
+	if less, decided := compareFuzzyCreated(rowA, rowB, keepRule); decided {
+		return less
+	}
+
+	if less, decided := compareFuzzyIDs(rowA[DataToolRowKeyField], rowB[DataToolRowKeyField], keepRule); decided {
 		return less
 	}
 
@@ -477,6 +482,24 @@ func compareFuzzyLastModified(rowA, rowB map[string]interface{}) (less bool, dec
 		return timeAStr > timeBStr, true // Descending: newer first
 	}
 	return false, false
+}
+
+// compareFuzzyCreated orders older records first (newer first for keep_last); decided is false when a row has
+// no creation time or the times are equal.
+func compareFuzzyCreated(rowA, rowB map[string]interface{}, keepRule string) (less bool, decided bool) {
+	a, okA := rowA["created_time"]
+	b, okB := rowB["created_time"]
+	if !okA || !okB || a == nil || b == nil {
+		return false, false
+	}
+	strA, strB := fmt.Sprintf("%v", a), fmt.Sprintf("%v", b)
+	if strA == strB {
+		return false, false
+	}
+	if keepRule == "keep_last" {
+		return strA > strB, true
+	}
+	return strA < strB, true
 }
 
 // compareFuzzyIDs orders by numeric ID when both parse, then by string ID; decided is

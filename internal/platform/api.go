@@ -176,6 +176,8 @@ type tableContext struct {
 	table  *tableInfo
 	fields []*field
 	key    *recordKey // the table's primary key, read when a record is addressed
+	// targetKeys are the primary keys of the tables its link fields point to, read when records are built
+	targetKeys map[*field]*recordKey
 }
 
 func (a *API) resolveTablePath(c *gin.Context) (*tableContext, error) {

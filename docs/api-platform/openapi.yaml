@@ -9,7 +9,14 @@ info:
     `PUBLIC_API_OPEN_ACCESS=true`, which is refused when `SERVER_ENV=prod`. API keys come with the security stage.
 
     Tables and fields can be named (exact, case-sensitive, URL-encoded in paths) or given by ID
-    (`tbl_`, `fld_` + 32 hex characters). Records are `rec_` + an integer.
+    (`tbl_`, `fld_` + 32 hex characters).
+
+    Records are found through the table's primary key, never through a column named `id`. With the default primary
+    key (the auto-generated `id`), a record's ID is `rec_` + 32 hex characters (older tables: `rec_` + an integer).
+    When the primary key was changed to other fields, a record's `id` is its **row key**: the key value for a
+    one-field key, `k1.…` (an opaque string, copy it as it is) for several fields. A `rec_…` ID is then refused; use
+    the row key or name the key fields (`records/by-key?key[SKU]=A1&key[Region]=EU`). Treat every record `id` as an
+    opaque string.
 
     Every response is `{data, error, meta}`; `meta.request_id` equals the `X-Request-Id` header.
 
@@ -544,7 +551,12 @@ paths:
       x-base-management: true
       summary: Set the primary key
       operationId: setPrimaryKey
-      description: Sets the key to one or more columns after checking that existing records are unique on them.
+      description: |
+        Sets the key to one or more columns after checking that existing records are unique on them and have no empty
+        key values. Only text, email, phone number, url, uuid and number fields can be key fields. A table always keeps
+        at least one key column, and its key can't be changed while it has link fields. The default `id` column is only
+        the default key: once it is not in the key it is an ordinary field and can be deleted. Columns in the key can't
+        be deleted or retyped.
       requestBody:
         required: true
         content:
@@ -686,7 +698,7 @@ paths:
                       maxItems: 100
                       items: { $ref: "#/components/schemas/FieldsInput" }
             examples:
-              one: { value: { fields: { Name: Asha, Status: Active, Price: 499, Customer: [rec_12] } } }
+              one: { value: { fields: { Name: Asha, Status: Active, Price: 499, Customer: [rec_0190f1a2b3c47d4e8f50123456789a12] } } }
               many: { value: { records: [{ fields: { Name: Ravi } }, { fields: { Name: Meera } }] } }
       responses:
         "201":
@@ -714,7 +726,7 @@ paths:
       tags: [Records]
       summary: Update many records
       operationId: updateRecords
-      description: Up to 100 records; only the fields sent change. Each record has an `id` (a record ID, or the value of a one-field key) or, on a table whose primary key is other fields, a `key` object naming each key field. All or nothing; a record that doesn't exist is 404. Link fields can't be set here.
+      description: Up to 100 records; only the fields sent change. Each record has an `id` (a record ID, or the row key of the record) or, on a table whose primary key is other fields, a `key` object naming each key field. All or nothing; a record that doesn't exist is 404. Link fields can't be set here.
       parameters:
         - $ref: "#/components/parameters/Keys"
       requestBody:
@@ -737,8 +749,8 @@ paths:
                     properties:
                       id:
                         type: string
-                        description: A record ID, or the value of a one-field primary key
-                        example: rec_1042
+                        description: A record ID (default primary key), or the record's row key (the value of a one-field primary key, k1.… for several fields)
+                        example: rec_0190f1a2b3c47d4e8f50123456789a42
                       key: { $ref: "#/components/schemas/RecordKey" }
                       fields: { $ref: "#/components/schemas/Fields" }
       responses:
@@ -892,7 +904,7 @@ paths:
           required for date-time, including `created_at` and `updated_at`). Weeks start on Monday. A period
           is returned as its first day, like `2026-11-01`.
         - `group_by` also takes link, multi-select and lookup fields: revenue per customer (`Customer` →
-          `{"id": "rec_12"}`), count per tag (`Tags` → `"urgent"`), revenue per customer country (a lookup →
+          `{"id": "rec_0190f1a2b3c47d4e8f50123456789a12"}`), count per tag (`Tags` → `"urgent"`), revenue per customer country (a lookup →
           its value, grouped like the looked-up field, so a looked-up date can use `by`). A record counts once
           in **each** group it belongs to: an order linked to two customers counts for both, so group totals
           can add up to more than the overall total. One link or multi-select field per request; lookups
@@ -1023,12 +1035,12 @@ paths:
         in: path
         required: true
         description: >-
-          The record ID (`rec_1042`) with the default primary key. When the table's primary key was changed to
+          The record ID (`rec_0190f1a2b3c47d4e8f50123456789a42`) with the default primary key. When the table's primary key was changed to
           other fields, a record ID is refused with a 400 that names the key fields: use the value of a one-field key
           (`records/A1`), or `by-key` and name each key field with `key[Field]=value` parameters
           (`records/by-key?key[SKU]=A1&key[Region]=EU`, by name or `fld_` ID, in any order).
         schema: { type: string }
-        example: rec_1042
+        example: rec_0190f1a2b3c47d4e8f50123456789a42
     get:
       tags: [Records]
       summary: Get one record
@@ -1127,7 +1139,7 @@ paths:
                   type: array
                   minItems: 1
                   maxItems: 100
-                  items: { type: string, example: rec_1042 }
+                  items: { type: string, example: rec_0190f1a2b3c47d4e8f50123456789a42 }
                 keys:
                   type: array
                   minItems: 1
@@ -1373,8 +1385,8 @@ components:
               reason: { type: string }
     RecordID:
       type: string
-      pattern: "^rec_[1-9][0-9]*$"
-      example: rec_1042
+      pattern: "^rec_([0-9a-f]{32}|[1-9][0-9]*)$"
+      example: rec_0190f1a2b3c47d4e8f50123456789a42
     Meta:
       type: object
       required: [request_id]
@@ -1539,7 +1551,7 @@ components:
         also has `fields`: the linked record's fields. Links are written as an array of record IDs or of those
         objects (only `id` is read). Empty values are `null`, or `[]` for lists.
       additionalProperties: true
-      example: { Name: Asha, Status: Active, Price: 499, Customer: [{ id: rec_12, Email: asha@example.com }] }
+      example: { Name: Asha, Status: Active, Price: 499, Customer: [{ id: rec_0190f1a2b3c47d4e8f50123456789a12, Email: asha@example.com }] }
     FieldsInput:
       type: object
       additionalProperties: false
@@ -1547,7 +1559,7 @@ components:
         fields: { $ref: "#/components/schemas/Fields" }
     RecordKey:
       type: object
-      description: The primary key fields' values, by field name or `fld_` ID, when the table's key is other fields than the record ID. When the record ID is part of the key, name it `id` (`12` or `rec_12`).
+      description: The primary key fields' values, by field name or `fld_` ID, when the table's key is other fields than the record ID. When the record ID is part of the key, name it `id` (`12` or `rec_0190f1a2b3c47d4e8f50123456789a12`).
       additionalProperties: true
       example: { SKU: A1, Region: EU }
     Record:

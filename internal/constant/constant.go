@@ -178,16 +178,28 @@ var DefaultAccessRoles = []dto.AccessRoleDTO{
 	},
 }
 
-var SystemColumns = []dto.AddColumnRequest{
-	{
-		Title:       "Id",
-		Description: "",
-		UIDT:        "number",
-		DT:          "BIGSERIAL",
-		OrderIndex:  helpers.Float64Ptr(0),
-		Virtual:     helpers.BoolPtr(false),
-		System:      helpers.BoolPtr(true),
+// IDColumn is the primary key every new table starts with: an auto-generated, read-only uuid. It is not a
+// system column; it is an ordinary field whose values the application generates (see meta.idGeneration).
+var IDColumn = dto.AddColumnRequest{
+	Title:       "Id",
+	Description: "",
+	UIDT:        UIDTUUID,
+	DT:          "UUID",
+	Meta: map[string]interface{}{
+		MetaIDGenerationKey: map[string]interface{}{"mode": IDModeAuto, "version": UUIDVersionDefault},
 	},
+	OrderIndex: helpers.Float64Ptr(0),
+	Virtual:    helpers.BoolPtr(false),
+	System:     helpers.BoolPtr(false),
+}
+
+// DefaultTableColumns are the columns of a new table, in creation order: the id primary key, then the system columns
+func DefaultTableColumns() []dto.AddColumnRequest {
+	return append([]dto.AddColumnRequest{IDColumn}, SystemColumns...)
+}
+
+// SystemColumns are the columns the system fills in on every table (created / modified time and user).
+var SystemColumns = []dto.AddColumnRequest{
 	{
 		Title:       "Created Time",
 		Description: "",

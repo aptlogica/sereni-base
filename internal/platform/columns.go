@@ -202,7 +202,7 @@ func columnInfo(m *columnMeta, physical map[string]physicalColumn, keyPosition m
 	if names := memberOf[m.ColumnName]; names != nil {
 		co.Constraints = names
 	}
-	if f, ok := newField(m.ID, m.Title, m.ColumnName, m.UIDT, m.DT, m.System, m.Order, m.Meta); ok {
+	if f, ok := newField(m.ID, m.Title, m.ColumnName, m.UIDT, m.DT, m.System, len(keyPosition) == 1 && keyPosition[idColumn] == 1, m.Order, m.Meta); ok {
 		co.Type, co.ReadOnly, co.RecordField = f.APIType(), f.ReadOnly, true
 	} else {
 		co.Type, co.ReadOnly = (&field{Type: strings.ToLower(m.UIDT)}).APIType(), true

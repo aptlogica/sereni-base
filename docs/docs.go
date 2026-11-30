@@ -2907,8 +2907,8 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "type": "integer",
-                        "description": "Row index",
+                        "type": "string",
+                        "description": "Row id (uuid)",
                         "name": "row_id",
                         "in": "formData",
                         "required": true
@@ -7017,7 +7017,7 @@ const docTemplate = `{
                     "type": "array",
                     "minItems": 1,
                     "items": {
-                        "type": "integer"
+                        "type": "string"
                     }
                 }
             }
@@ -7358,8 +7358,8 @@ const docTemplate = `{
                     "example": "123e4567-e89b-12d3-a456-426614174000"
                 },
                 "row_id": {
-                    "type": "integer",
-                    "example": 1
+                    "type": "string",
+                    "example": "0190f1a2-7b3c-7d4e-8f50-123456789abc"
                 }
             }
         },
@@ -7399,8 +7399,8 @@ const docTemplate = `{
                     "example": "123e4567-e89b-12d3-a456-426614174000"
                 },
                 "row_id": {
-                    "type": "integer",
-                    "example": 1
+                    "type": "string",
+                    "example": "0190f1a2-7b3c-7d4e-8f50-123456789abc"
                 },
                 "value": {}
             }
@@ -7657,8 +7657,8 @@ const docTemplate = `{
                     "example": "123e4567-e89b-12d3-a456-426614174000"
                 },
                 "row_id": {
-                    "type": "integer",
-                    "example": 1
+                    "type": "string",
+                    "example": "0190f1a2-7b3c-7d4e-8f50-123456789abc"
                 }
             }
         },
@@ -7893,12 +7893,12 @@ const docTemplate = `{
                     "example": "123e4567-e89b-12d3-a456-426614174000"
                 },
                 "source_row_id": {
-                    "type": "integer",
-                    "example": 1
+                    "type": "string",
+                    "example": "0190f1a2-7b3c-7d4e-8f50-123456789abc"
                 },
                 "target_row_id": {
-                    "type": "integer",
-                    "example": 2
+                    "type": "string",
+                    "example": "0190f1a2-7b3c-7d4e-8f50-123456789abc"
                 }
             }
         },
@@ -7918,8 +7918,8 @@ const docTemplate = `{
                     "example": "123e4567-e89b-12d3-a456-426614174000"
                 },
                 "row_id": {
-                    "type": "integer",
-                    "example": 1
+                    "type": "string",
+                    "example": "0190f1a2-7b3c-7d4e-8f50-123456789abc"
                 },
                 "values": {
                     "type": "object",

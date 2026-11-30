@@ -21,5 +21,5 @@ type APIRecordService interface {
 	// UpdateRecordsForAPI changes the given values of each record and returns the records as stored
 	UpdateRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, updates []dto.APIRecordUpdate) ([]map[string]interface{}, error)
 	// DeleteRecordsForAPI deletes the records; when some don't exist, nothing is deleted and their ids are returned
-	DeleteRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, ids []int64) (missing []int64, err error)
+	DeleteRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, ids []string) (missing []string, err error)
 }

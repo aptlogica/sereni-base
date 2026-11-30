@@ -130,7 +130,7 @@ func (a *API) createTable(c *gin.Context) {
 
 	out := tableWriteOut{schemaTableOut: schemaTableOf(base, created.Model)}
 	for _, col := range created.Columns {
-		if col.System != nil && *col.System {
+		if (col.System != nil && *col.System) || col.ColumnName == "id" {
 			continue
 		}
 		out.Columns = append(out.Columns, columnWriteOutOf(col))

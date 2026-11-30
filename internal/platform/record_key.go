@@ -15,12 +15,14 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/aptlogica/sereni-base/internal/rowkey"
 	"github.com/gin-gonic/gin"
 	"github.com/lib/pq"
 )
 
 const (
-	// idColumn is the system ID column, the primary key unless the table's key was changed
+	// idColumn is the default primary key column. Only a key of exactly this column names records by record IDs
+	// (rec_<id>); no query may take it for granted that a table has such a column.
 	idColumn = "id"
 	// byKeySegment is the record path that finds a record by its named key fields: records/by-key?key[SKU]=A1
 	byKeySegment = "by-key"
@@ -32,9 +34,9 @@ var keyParamPattern = regexp.MustCompile(`^key\[([^\[\]]+)\]$`)
 // default key (id)
 type recordKey struct {
 	tc     *tableContext
-	cols   []string
-	fields []*field // the field of each key column; nil when a column has none
-	idKey  bool
+	cols   rowkey.Key // the key columns in key order; records are found, changed and linked through them only
+	fields []*field   // the field of each key column; nil when a column has none
+	idKey  bool       // the key is the one column id: records are named by record IDs (rec_<id>)
 }
 
 // recordKeyOf reads the table's primary key, once per request
@@ -46,8 +48,11 @@ func (a *API) recordKeyOf(ctx context.Context, tc *tableContext) (*recordKey, er
 	if err != nil {
 		return nil, err
 	}
-	k := &recordKey{tc: tc, cols: cols, fields: make([]*field, len(cols)),
-		idKey: len(cols) == 0 || (len(cols) == 1 && cols[0] == idColumn)}
+	if len(cols) == 0 {
+		return nil, fmt.Errorf("table %s: %w", tc.table.ID, rowkey.ErrEmptyKey)
+	}
+	k := &recordKey{tc: tc, cols: rowkey.Key(cols), fields: make([]*field, len(cols)),
+		idKey: len(cols) == 1 && cols[0] == idColumn}
 	for i, col := range cols {
 		for _, f := range tc.fields {
 			if f.ColumnName == col {
@@ -58,6 +63,28 @@ func (a *API) recordKeyOf(ctx context.Context, tc *tableContext) (*recordKey, er
 	}
 	tc.key = k
 	return k, nil
+}
+
+// rowKey is the row key of a stored row (row_to_json): the internal identity of the record. It is empty when the
+// row lacks a key value, which a primary key never does.
+func (k *recordKey) rowKey(row map[string]interface{}) string {
+	rk, err := k.cols.EncodeRow(row)
+	if err != nil {
+		if s, ok := row["row_key"].(string); ok {
+			return s
+		}
+		return ""
+	}
+	return rk
+}
+
+// publicID is the record's ID in responses: rec_<id> for the default key, else the row key (the key value of a
+// one-column key, k1.… for several columns), which is also what the record path takes
+func (k *recordKey) publicID(rowKey string) string {
+	if k == nil || k.idKey {
+		return EncodeRecordID(rowKey)
+	}
+	return rowKey
 }
 
 // titles are the key fields' names, in key order
@@ -107,7 +134,9 @@ func (k *recordKey) keyValues(row map[string]interface{}, keys map[*field]string
 	for i, col := range k.cols {
 		name, v := col, row[col]
 		if col == idColumn {
-			v = EncodeRecordID(rowID(row))
+			if id, ok := cellID(row[col]); ok {
+				v = EncodeRecordID(id)
+			}
 		}
 		if f := k.fields[i]; f != nil {
 			name, v = f.Name, apiValue(f, row[col])
@@ -139,25 +168,25 @@ func (r recordRef) label() string {
 // recordFromPath reads the {record} path segment. With the default key that is the record ID (rec_12) or its
 // number; with a key of one other field, that field's value; records/by-key?key[SKU]=A1&key[Region]=EU names
 // each key field. A record ID is refused when the key is other fields.
-func (a *API) recordFromPath(c *gin.Context, tc *tableContext) (int64, error) {
+func (a *API) recordFromPath(c *gin.Context, tc *tableContext) (string, error) {
 	k, err := a.recordKeyOf(c, tc)
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 	ref := recordRef{ref: c.Param("record")}
 	if ref.ref == byKeySegment {
 		key, apiErr := keyFromQuery(c.Request.URL.Query(), k)
 		if apiErr != nil {
-			return 0, apiErr
+			return "", apiErr
 		}
 		ref = recordRef{key: key}
 	}
 	id, apiErr, err := a.findRecord(c, k, ref, "path")
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 	if apiErr != nil {
-		return 0, apiErr
+		return "", apiErr
 	}
 	return id, nil
 }
@@ -200,13 +229,13 @@ func keyFromQuery(query url.Values, k *recordKey) (map[string]interface{}, *Erro
 
 // recordRefs finds the records of a bulk request. Records that don't exist give one not_found error naming
 // each; the same record twice is a bad request. where names the request part ("records", "ids", "keys").
-func (a *API) recordRefs(ctx context.Context, tc *tableContext, refs []recordRef, where string) ([]int64, error) {
+func (a *API) recordRefs(ctx context.Context, tc *tableContext, refs []recordRef, where string) ([]string, error) {
 	k, err := a.recordKeyOf(ctx, tc)
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]int64, len(refs))
-	seen := map[int64]int{}
+	ids := make([]string, len(refs))
+	seen := map[string]int{}
 	var missing []ErrorDetail
 	for i, ref := range refs {
 		id, apiErr, err := a.findRecord(ctx, k, ref, where)
@@ -235,7 +264,7 @@ func (a *API) recordRefs(ctx context.Context, tc *tableContext, refs []recordRef
 
 // findRecord finds one record. apiErr is the caller's problem (not found, a record ID where the key is
 // needed, a wrong key object); err is a failure. where is "path", or the bulk request part for the hints.
-func (a *API) findRecord(ctx context.Context, k *recordKey, ref recordRef, where string) (int64, *Error, error) {
+func (a *API) findRecord(ctx context.Context, k *recordKey, ref recordRef, where string) (string, *Error, error) {
 	hint := k.pathHint()
 	switch where {
 	case "records":
@@ -245,27 +274,40 @@ func (a *API) findRecord(ctx context.Context, k *recordKey, ref recordRef, where
 	}
 	if ref.key != nil {
 		if k.idKey {
-			return 0, badRequest("The primary key of this table is the record ID: use a record ID (rec_…), not key fields."), nil
+			return "", badRequest("The primary key of this table is the record ID: use a record ID (rec_…), not key fields."), nil
 		}
 		values, apiErr := keyObjectValues(k, ref.key)
 		if apiErr != nil {
-			return 0, apiErr, nil
+			return "", apiErr, nil
 		}
 		return a.findByValues(ctx, k, values)
 	}
-	if id, ok := DecodeRecordID(ref.ref); ok {
-		if !k.idKey {
-			return 0, badRequest(fmt.Sprintf("%q is a record ID, but the primary key of this table is %s. Use %s.", ref.ref, k.title(), hint)), nil
+	if k.idKey {
+		// The default key names records by record IDs; a bare id value is taken too
+		if id, ok := DecodeRecordID(ref.ref); ok {
+			return id, nil, nil
 		}
-		return id, nil, nil
 	}
-	switch {
-	case ref.ref == "" || len(k.cols) == 0:
-		return 0, notFound(fmt.Sprintf("No record with ID %q.", ref.ref)), nil
-	case len(k.cols) > 1:
-		return 0, badRequest(fmt.Sprintf("The primary key of this table is %s, so name each key field: use %s.", k.title(), hint)), nil
+	if strings.TrimSpace(ref.ref) == "" {
+		return "", notFound(fmt.Sprintf("No record with ID %q.", ref.ref)), nil
 	}
-	return a.findByValues(ctx, k, []string{ref.ref})
+	// Any other key: the row key, which is the key value for one column and k1.… for several
+	values, err := k.cols.Decode(ref.ref)
+	if err != nil {
+		return "", badRequest(fmt.Sprintf("%q is not a record of this table: its primary key is %s. Use %s.", ref.ref, k.title(), hint)), nil
+	}
+	return a.findByValues(ctx, k, values)
+}
+
+// cellID reads a key cell of a stored row as text
+func cellID(v interface{}) (string, bool) {
+	switch x := v.(type) {
+	case string:
+		return x, x != ""
+	case json.Number:
+		return x.String(), true
+	}
+	return "", false
 }
 
 // keyObjectValues reads a key object, {"SKU": "A1", "Region": "EU"} with field names or IDs, as the key
@@ -350,10 +392,10 @@ func (k *recordKey) keyPosition(ref string) (int, string, *Error) {
 }
 
 // findByValues finds the record whose key columns hold values
-func (a *API) findByValues(ctx context.Context, k *recordKey, values []string) (int64, *Error, error) {
-	ids, err := a.idsByKey(ctx, k.tc, k.cols, values)
+func (a *API) findByValues(ctx context.Context, k *recordKey, values []string) (string, *Error, error) {
+	ids, err := a.rowKeysByValues(ctx, k.tc, k.cols, values)
 	if err != nil {
-		return 0, nil, err
+		return "", nil, err
 	}
 	if len(ids) == 0 {
 		titles := k.titles()
@@ -361,7 +403,7 @@ func (a *API) findByValues(ctx context.Context, k *recordKey, values []string) (
 		for i := range values {
 			parts[i] = fmt.Sprintf("%s %q", titles[i], values[i])
 		}
-		return 0, notFound(fmt.Sprintf("No record with %s.", strings.Join(parts, " and "))), nil
+		return "", notFound(fmt.Sprintf("No record with %s.", strings.Join(parts, " and "))), nil
 	}
 	return ids[0], nil, nil
 }
@@ -389,33 +431,32 @@ func (a *API) primaryKeyColumns(ctx context.Context, tc *tableContext) ([]string
 	return cols, rows.Err()
 }
 
-// idsByKey returns the IDs of the records whose key columns hold values. A value the column can't hold
-// ("abc" for a number key) matches nothing.
-func (a *API) idsByKey(ctx context.Context, tc *tableContext, cols, values []string) ([]int64, error) {
-	conds := make([]string, len(cols))
-	args := make([]interface{}, len(cols))
-	for i, col := range cols {
-		conds[i] = fmt.Sprintf("t.%s = $%d", pq.QuoteIdentifier(col), i+1)
-		args[i] = values[i]
-	}
-	rows, err := a.db.QueryContext(ctx, fmt.Sprintf(`SELECT t.id FROM %s AS t WHERE %s LIMIT 2`,
-		a.recordsTable(tc.table), strings.Join(conds, " AND ")), args...)
+// rowKeysByValues returns the row keys of the records whose key columns hold values. A value the column can't
+// hold ("abc" for a number key) matches nothing.
+func (a *API) rowKeysByValues(ctx context.Context, tc *tableContext, key rowkey.Key, values []string) ([]string, error) {
+	where, args, err := key.Predicate("t", values, 1)
 	if err != nil {
-		var pqErr *pq.Error
-		// Class 22 (data exception): the value isn't of the column's type
-		if errors.As(err, &pqErr) && pqErr.Code.Class() == "22" {
+		return nil, nil
+	}
+	rows, err := a.queryRows(ctx, fmt.Sprintf(`SELECT row_to_json(t)::text FROM %s AS t WHERE %s LIMIT 2`,
+		a.recordsTable(tc.table), where), args...)
+	if err != nil {
+		if isDataException(err) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if rk, err := key.EncodeRow(row); err == nil {
+			out = append(out, rk)
 		}
-		ids = append(ids, id)
 	}
-	return ids, rows.Err()
+	return out, nil
+}
+
+// isDataException tells whether Postgres refused a value for the column's type (class 22: "abc" for a number)
+func isDataException(err error) bool {
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && pqErr.Code.Class() == "22"
 }

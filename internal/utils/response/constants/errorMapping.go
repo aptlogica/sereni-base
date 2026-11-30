@@ -153,6 +153,7 @@ var errorMappings = []ErrorMappingEntry{
 	{app_errors.ColumnInPrimaryKey, PrimaryKeyError.ColumnInKey},
 	// uuid fields
 	{app_errors.UUIDInvalid, UUIDError.Invalid},
+	{app_errors.RowIDInvalid, TableError.RowIdInvalid},
 	{app_errors.UUIDReadOnly, UUIDError.ReadOnly},
 	{app_errors.UUIDConfigInvalid, UUIDError.ConfigInvalid},
 	// table constraints (unique keys)

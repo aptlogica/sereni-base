@@ -1194,10 +1194,10 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 
 		// The app's own row endpoint gets the same message
 		upserter, ok := tableSvc.(interface {
-			UpsertRowValues(ctx context.Context, schemaName, modelID string, rowID int, values map[string]interface{}, user string) (dto.RecordResponse, error)
+			UpsertRowValues(ctx context.Context, schemaName, modelID string, rowID string, values map[string]interface{}, user string) (dto.RecordResponse, error)
 		})
 		require.True(t, ok)
-		_, err := upserter.UpsertRowValues(ctx, s, stock.Model.ID.String(), 0, map[string]interface{}{stockQty.ID.String(): -3}, "")
+		_, err := upserter.UpsertRowValues(ctx, s, stock.Model.ID.String(), "", map[string]interface{}{stockQty.ID.String(): -3}, "")
 		require.ErrorIs(t, err, app_errors.AutomationRejected)
 		var detailed *app_errors.DetailedError
 		require.ErrorAs(t, err, &detailed)
@@ -1242,17 +1242,17 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 
 		// The app's own row endpoint applies the same settings
 		upserter, ok := tableSvc.(interface {
-			UpsertRowValues(ctx context.Context, schemaName, modelID string, rowID int, values map[string]interface{}, user string) (dto.RecordResponse, error)
+			UpsertRowValues(ctx context.Context, schemaName, modelID string, rowID string, values map[string]interface{}, user string) (dto.RecordResponse, error)
 		})
 		require.True(t, ok)
-		_, err := upserter.UpsertRowValues(ctx, s, contacts.Model.ID.String(), 0, map[string]interface{}{contactLevel.ID.String(): "Bronze"}, "")
+		_, err := upserter.UpsertRowValues(ctx, s, contacts.Model.ID.String(), "", map[string]interface{}{contactLevel.ID.String(): "Bronze"}, "")
 		require.ErrorIs(t, err, app_errors.InvalidFieldValue)
 		var detailed *app_errors.DetailedError
 		require.ErrorAs(t, err, &detailed)
 		assert.Equal(t, `Level: "Bronze" is not one of the field's options`, detailed.Message)
-		_, err = upserter.UpsertRowValues(ctx, s, contacts.Model.ID.String(), 0, map[string]interface{}{contactTags.ID.String(): []interface{}{"vip", "old"}}, "")
+		_, err = upserter.UpsertRowValues(ctx, s, contacts.Model.ID.String(), "", map[string]interface{}{contactTags.ID.String(): []interface{}{"vip", "old"}}, "")
 		require.ErrorIs(t, err, app_errors.InvalidFieldValue)
-		_, err = upserter.UpsertRowValues(ctx, s, contacts.Model.ID.String(), 0, map[string]interface{}{
+		_, err = upserter.UpsertRowValues(ctx, s, contacts.Model.ID.String(), "", map[string]interface{}{
 			contactLevel.ID.String(): "", contactTags.ID.String(): []interface{}{"new"}}, "")
 		require.NoError(t, err, "an empty select and known options are fine")
 	})

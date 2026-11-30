@@ -139,7 +139,7 @@ func TestPrimaryKeyHandler_Update(t *testing.T) {
 	})
 
 	t.Run("offending records are returned in data", func(t *testing.T) {
-		details := dto.PrimaryKeyViolationDetails{Columns: []string{"code"}, NullCount: 1, NullRecords: []dto.PrimaryKeyRecord{{ID: 4, Title: "Acme"}}}
+		details := dto.PrimaryKeyViolationDetails{Columns: []string{"code"}, NullCount: 1, NullRecords: []dto.PrimaryKeyRecord{{ID: "4", Title: "Acme"}}}
 		message := "Can't set the primary key to Code. Code is empty in 1 record (#4 Acme). Fill in or change these records, then save again."
 		svc := &fakePrimaryKeyService{err: &app_errors.PrimaryKeyViolation{Message: message, Details: details}}
 		c, read, status := primaryKeyContext(http.MethodPut, map[string]any{"column_ids": []string{"c1"}})

@@ -154,8 +154,10 @@ func (f *field) isArray() bool {
 
 // newField builds a field from a columns row; ok is false for system columns and buttons, which are not data,
 // and for formulas
-func newField(id, title, columnName, uidt, dt string, system bool, order float64, meta map[string]interface{}) (*field, bool) {
-	if system && systemColumns[columnName] {
+func newField(id, title, columnName, uidt, dt string, system, idIsKey bool, order float64, meta map[string]interface{}) (*field, bool) {
+	// The id column is the record id while it is the table's whole primary key; once the key is other fields it is
+	// an ordinary field. System columns (created_at and the like, and the id of older tables) are never fields.
+	if systemColumns[columnName] && (system || (columnName == idColumn && idIsKey)) {
 		return nil, false
 	}
 	f := &field{ID: id, Name: title, ColumnName: columnName, Type: strings.ToLower(uidt), DT: dt, Order: order}

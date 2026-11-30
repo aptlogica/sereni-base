@@ -21,6 +21,7 @@ import (
 	"github.com/aptlogica/sereni-base/internal/handlers/validators"
 	"github.com/aptlogica/sereni-base/internal/middleware"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
+	"github.com/aptlogica/sereni-base/internal/utils/helpers"
 	"github.com/aptlogica/sereni-base/internal/utils/response"
 	responseConst "github.com/aptlogica/sereni-base/internal/utils/response/constants"
 
@@ -840,7 +841,7 @@ func (h *TableHandler) UpdateRow(c *gin.Context) {
 
 	// All fields in one statement: the record is either fully updated or left as it was
 	if rowUpdater, ok := h.tableManagementService.(interface {
-		UpdateRowValues(ctx context.Context, schemaName string, modelID string, rowID int, values map[string]interface{}, updatedBy string) (dto.RecordResponse, error)
+		UpdateRowValues(ctx context.Context, schemaName string, modelID string, rowID string, values map[string]interface{}, updatedBy string) (dto.RecordResponse, error)
 	}); ok {
 		record, err := rowUpdater.UpdateRowValues(c, schemaName, req.ModelID, req.RowId, req.Values, req.UpdatedBy)
 		if err != nil {
@@ -929,7 +930,7 @@ func (h *TableHandler) InsertRowDataForLinks(c *gin.Context) {
 // @Param        X-Request-ID  header  string  false  "Optional client-generated request trace ID"
 // @Param        model_id  formData  string  true  "Model ID"
 // @Param        column_id formData  string  true  "Column ID"
-// @Param        row_id    formData  int     true  "Row index"
+// @Param        row_id    formData  string  true  "Row id (uuid)"
 // @Param        files     formData  file    true  "Attachment files"
 // @Success      200       {object}  dto.RecordResponse  "Row updated with attachment references"
 // @Failure      400       {object}  models.ErrorResponse  "Bad Request — missing ids or files"
@@ -972,8 +973,8 @@ func (h *TableHandler) AddAttachment(c *gin.Context) {
 	req.ColumnId = columnId
 
 	rowIdStr := attatchementReq.Get("row_id")
-	rowId, err := strconv.Atoi(rowIdStr)
-	if err != nil {
+	rowId, ok := helpers.NormalizeRowID(rowIdStr)
+	if !ok {
 		response.SendError(c, responseConst.TableError.RowIdInvalid)
 		return
 	}
@@ -1144,7 +1145,7 @@ func (h *TableHandler) InsertRowData(c *gin.Context) {
 		response.SendError(c, validators.InsertRowDataRequestValidationError(missingField{field: "ColumnId", tag: "required"}))
 		return
 	}
-	if req.RowId <= 0 {
+	if strings.TrimSpace(req.RowId) == "" {
 		response.SendError(c, validators.InsertRowDataRequestValidationError(missingField{field: "RowId", tag: "required"}))
 		return
 	}
@@ -1159,7 +1160,7 @@ func (h *TableHandler) InsertRowData(c *gin.Context) {
 
 // rowUpserter is implemented by table services that can create or update a record in one statement
 type rowUpserter interface {
-	UpsertRowValues(ctx context.Context, schemaName string, modelID string, rowID int, values map[string]interface{}, user string) (dto.RecordResponse, error)
+	UpsertRowValues(ctx context.Context, schemaName string, modelID string, rowID string, values map[string]interface{}, user string) (dto.RecordResponse, error)
 }
 
 // upsertRowData writes all the values of the request to one record and sends the result
@@ -1175,7 +1176,7 @@ func (h *TableHandler) upsertRowData(c *gin.Context, upserter rowUpserter, schem
 		}
 		values[req.ColumnId] = value
 	}
-	if req.RowId > 0 && len(values) == 0 {
+	if strings.TrimSpace(req.RowId) != "" && len(values) == 0 {
 		response.SendError(c, validators.InsertRowDataRequestValidationError(missingField{field: "ColumnId", tag: "required"}))
 		return
 	}

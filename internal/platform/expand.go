@@ -8,8 +8,6 @@ package platform
 import (
 	"context"
 	"fmt"
-
-	"github.com/lib/pq"
 )
 
 // expand=Customer,Customer.Company returns the linked records' fields inside the link objects, instead of
@@ -122,9 +120,9 @@ func (a *API) linkedTable(ctx context.Context, base baseRef, link *field) (*tabl
 // expandedRecords reads the linked records of one expanded link field with one query and returns their fields
 // by record ID: the first maxExpandPerRecord linked records of each cell, while the request's budget lasts. The
 // node's own expand applies inside. Expanded records carry their link fields as IDs, without lookups.
-func (a *API) expandedRecords(ctx context.Context, node *expandNode, linkIDs [][]int64, keysByID bool) (map[int64]orderedFields, error) {
-	var ids []int64
-	seen := map[int64]bool{}
+func (a *API) expandedRecords(ctx context.Context, node *expandNode, linkIDs [][]string, keysByID bool) (map[string]orderedFields, error) {
+	var ids []string
+	seen := map[string]bool{}
 	for _, list := range linkIDs {
 		for i, id := range list {
 			if i >= maxExpandPerRecord {
@@ -137,12 +135,20 @@ func (a *API) expandedRecords(ctx context.Context, node *expandNode, linkIDs [][
 		}
 	}
 	ids = takeBudget(ids, node.budget)
-	out := map[int64]orderedFields{}
+	out := map[string]orderedFields{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := a.queryRows(ctx, fmt.Sprintf(`SELECT row_to_json(x)::text FROM %s AS x WHERE x.id = ANY($1)`,
-		a.recordsTable(node.target.table)), pq.Array(ids))
+	k, err := a.recordKeyOf(ctx, node.target)
+	if err != nil {
+		return nil, err
+	}
+	where, args, err := k.cols.InPredicate("x", ids, 1)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.queryRows(ctx, fmt.Sprintf(`SELECT row_to_json(x)::text FROM %s AS x WHERE %s ORDER BY %s`,
+		a.recordsTable(node.target.table), where, k.cols.OrderBy("x", false)), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -150,14 +156,14 @@ func (a *API) expandedRecords(ctx context.Context, node *expandNode, linkIDs [][
 	if err != nil {
 		return nil, err
 	}
-	for i, row := range rows {
-		out[rowID(row)] = records[i].Fields
+	for i := range rows {
+		out[records[i].rowKey] = records[i].Fields
 	}
 	return out, nil
 }
 
 // takeBudget keeps the first IDs the request's expand budget still allows, and spends them
-func takeBudget(ids []int64, budget *int) []int64 {
+func takeBudget(ids []string, budget *int) []string {
 	if len(ids) > *budget {
 		ids = ids[:*budget]
 	}

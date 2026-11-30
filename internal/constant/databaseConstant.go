@@ -195,24 +195,32 @@ var DefinedFunctions = []Function{
 	},
 	// --- Link functions --------------------------------------------------------------------------
 	// Link cells hold a JSONB array of the linked rows' primary-key values, e.g.
-	// [{"org_code": "IN", "dept_code": "HR"}]; a default table's key is {"id": 12}. Callers still pass
-	// row ids; the functions read each row's key from its primary key constraint. p_table values are
-	// already-quoted "schema"."table" names taken from metadata; column names are quoted here with %I.
+	// [{"org_code": "IN", "dept_code": "HR"}]; a default table's key is {"id": "<uuid>"}. Rows are named by
+	// their row key: the plain key value for a single-column key, "k1." + base64url(JSON array of the key
+	// values as strings) for a composite key. The functions locate rows with the table's primary key columns
+	// (link_key_columns), never with a column named id. p_table values are already-quoted "schema"."table"
+	// names taken from metadata; column names are quoted here with %I.
 	{
-		// Primary-key columns of a table, in key order (falls back to id).
+		// Primary-key columns of a table, in key order. A table always has a key: none is an error.
 		FunctionName:   "link_key_columns",
 		FunctionParams: "p_table TEXT",
 		FunctionSQL: `
 			RETURNS TEXT[]
-			LANGUAGE sql STABLE AS
+			LANGUAGE plpgsql STABLE AS
 			$$
-				SELECT COALESCE(
-					(SELECT array_agg(a.attname::text ORDER BY k.ord)
-					 FROM pg_constraint c
-					 CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
-					 JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-					 WHERE c.conrelid = to_regclass(p_table) AND c.contype = 'p'),
-					ARRAY['id']);
+			DECLARE
+				cols TEXT[];
+			BEGIN
+				SELECT array_agg(a.attname::text ORDER BY k.ord) INTO cols
+				FROM pg_constraint c
+				CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
+				JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+				WHERE c.conrelid = to_regclass(p_table) AND c.contype = 'p';
+				IF cols IS NULL OR cardinality(cols) = 0 THEN
+					RAISE EXCEPTION 'table % has no primary key', p_table;
+				END IF;
+				RETURN cols;
+			END;
 			$$;
 		`,
 	},
@@ -243,9 +251,84 @@ var DefinedFunctions = []Function{
 		`,
 	},
 	{
+		// SQL condition selecting the row named by the row key p_row, over the table's key columns. p_alias
+		// qualifies the columns (NULL for none). A single-column key's row key is the plain value; a composite
+		// one is "k1." + base64url(JSON array of strings).
+		FunctionName:   "link_row_where",
+		FunctionParams: "p_table TEXT, p_row TEXT, p_alias TEXT",
+		FunctionSQL: `
+			RETURNS TEXT
+			LANGUAGE plpgsql STABLE AS
+			$$
+			DECLARE
+				cols TEXT[] := public.link_key_columns(p_table);
+				vals TEXT[];
+				b64 TEXT;
+				arr JSONB;
+				conds TEXT[] := ARRAY[]::TEXT[];
+				i INT;
+				col_ref TEXT;
+			BEGIN
+				IF p_row IS NULL OR btrim(p_row) = '' THEN
+					RAISE EXCEPTION 'invalid row key: empty';
+				END IF;
+				IF cardinality(cols) = 1 THEN
+					vals := ARRAY[btrim(p_row)];
+				ELSE
+					IF left(btrim(p_row), 3) <> 'k1.' THEN
+						RAISE EXCEPTION 'invalid row key: this table key has % columns', cardinality(cols);
+					END IF;
+					b64 := translate(substr(btrim(p_row), 4), '-_', '+/');
+					b64 := b64 || repeat('=', (4 - length(b64) % 4) % 4);
+					BEGIN
+						arr := convert_from(decode(b64, 'base64'), 'UTF8')::jsonb;
+					EXCEPTION WHEN OTHERS THEN
+						RAISE EXCEPTION 'invalid row key: not a key';
+					END;
+					IF jsonb_typeof(arr) <> 'array' OR jsonb_array_length(arr) <> cardinality(cols) THEN
+						RAISE EXCEPTION 'invalid row key: not a key of % columns', cardinality(cols);
+					END IF;
+					SELECT array_agg(v ORDER BY o) INTO vals FROM jsonb_array_elements_text(arr) WITH ORDINALITY AS x(v, o);
+				END IF;
+				FOR i IN 1 .. cardinality(cols) LOOP
+					IF p_alias IS NULL THEN
+						col_ref := format('%I', cols[i]);
+					ELSE
+						col_ref := format('%I.%I', p_alias, cols[i]);
+					END IF;
+					conds := conds || format('%s = %L', col_ref, vals[i]);
+				END LOOP;
+				RETURN array_to_string(conds, ' AND ');
+			END;
+			$$;
+		`,
+	},
+	{
+		// SQL expression giving the row key (see link_row_where) of the row aliased p_alias.
+		FunctionName:   "link_row_key_expr",
+		FunctionParams: "p_table TEXT, p_alias TEXT",
+		FunctionSQL: `
+			RETURNS TEXT
+			LANGUAGE plpgsql STABLE AS
+			$$
+			DECLARE
+				cols TEXT[] := public.link_key_columns(p_table);
+				parts TEXT;
+			BEGIN
+				IF cardinality(cols) = 1 THEN
+					RETURN format('%I.%I::text', p_alias, cols[1]);
+				END IF;
+				SELECT string_agg(format('%I.%I::text', p_alias, c), ', ' ORDER BY o) INTO parts FROM unnest(cols) WITH ORDINALITY AS u(c, o);
+				RETURN 'concat(''k1.'', replace(translate(rtrim(encode(convert_to(jsonb_build_array(' || parts ||
+					')::text, ''UTF8''), ''base64''), ''=''), ''+/'', ''-_''), chr(10), ''''))';
+			END;
+			$$;
+		`,
+	},
+	{
 		// Key object of one row.
 		FunctionName:   "link_row_key",
-		FunctionParams: "p_table TEXT, p_row BIGINT",
+		FunctionParams: "p_table TEXT, p_row TEXT",
 		FunctionSQL: `
 			RETURNS JSONB
 			LANGUAGE plpgsql STABLE AS
@@ -253,8 +336,8 @@ var DefinedFunctions = []Function{
 			DECLARE
 				row_key JSONB;
 			BEGIN
-				EXECUTE format('SELECT %s FROM %s t WHERE t.id = $1', public.link_key_expr(p_table, 't'), p_table)
-					INTO row_key USING p_row;
+				EXECUTE format('SELECT %s FROM %s t WHERE %s', public.link_key_expr(p_table, 't'), p_table, public.link_row_where(p_table, p_row, 't'))
+					INTO row_key;
 				RETURN row_key;
 			END;
 			$$;
@@ -263,17 +346,17 @@ var DefinedFunctions = []Function{
 	{
 		// Locks a row for the rest of the calling statement and reports whether it exists.
 		FunctionName:   "link_lock_row",
-		FunctionParams: "p_table TEXT, p_row BIGINT",
+		FunctionParams: "p_table TEXT, p_row TEXT",
 		FunctionSQL: `
 			RETURNS BOOLEAN
 			LANGUAGE plpgsql AS
 			$$
 			DECLARE
-				locked_id BIGINT;
+				locked INT;
 			BEGIN
-				EXECUTE format('SELECT id::bigint FROM %s WHERE id = $1 FOR UPDATE', p_table)
-					INTO locked_id USING p_row;
-				RETURN locked_id IS NOT NULL;
+				EXECUTE format('SELECT 1 FROM %s WHERE %s FOR UPDATE', p_table, public.link_row_where(p_table, p_row, NULL))
+					INTO locked;
+				RETURN locked IS NOT NULL;
 			END;
 			$$;
 		`,
@@ -281,14 +364,14 @@ var DefinedFunctions = []Function{
 	{
 		// Adds (p_link) or removes p_key in one row's link column. Single-valued sides hold at most one key.
 		FunctionName:   "link_apply_change",
-		FunctionParams: "p_table TEXT, p_column TEXT, p_is_array BOOLEAN, p_row BIGINT, p_key JSONB, p_link BOOLEAN, p_updated_by TEXT",
+		FunctionParams: "p_table TEXT, p_column TEXT, p_is_array BOOLEAN, p_row TEXT, p_key JSONB, p_link BOOLEAN, p_updated_by TEXT",
 		FunctionSQL: `
 			RETURNS VOID
 			LANGUAGE plpgsql AS
 			$$
 			DECLARE
 				set_expr TEXT;
-				where_expr TEXT := 'id = $2';
+				where_expr TEXT := public.link_row_where(p_table, p_row, NULL);
 				audit TEXT := ', last_modified_time = $3';
 			BEGIN
 				IF p_is_array AND p_link THEN
@@ -301,7 +384,7 @@ var DefinedFunctions = []Function{
 					set_expr := format(
 						'%1$I = (SELECT jsonb_agg(x.e ORDER BY x.o) FROM jsonb_array_elements(%1$I) WITH ORDINALITY AS x(e, o) WHERE x.e <> $1)',
 						p_column);
-					where_expr := format('id = $2 AND %I @> jsonb_build_array($1)', p_column);
+					where_expr := format('%s AND %I @> jsonb_build_array($1)', where_expr, p_column);
 				END IF;
 
 				IF COALESCE(p_updated_by, '') <> '' THEN
@@ -309,7 +392,7 @@ var DefinedFunctions = []Function{
 				END IF;
 
 				EXECUTE format('UPDATE %s SET %s%s WHERE %s', p_table, set_expr, audit, where_expr)
-					USING p_key, p_row, (now() AT TIME ZONE 'UTC'), p_updated_by;
+					USING p_key, NULL::text, (now() AT TIME ZONE 'UTC'), p_updated_by;
 			END;
 			$$;
 		`,
@@ -319,11 +402,13 @@ var DefinedFunctions = []Function{
 		FunctionName:   "link_rows_holding",
 		FunctionParams: "p_table TEXT, p_column TEXT, p_key JSONB",
 		FunctionSQL: `
-			RETURNS SETOF BIGINT
+			RETURNS SETOF TEXT
 			LANGUAGE plpgsql AS
 			$$
 			BEGIN
-				RETURN QUERY EXECUTE format('SELECT id::bigint FROM %s WHERE %I @> jsonb_build_array($1) FOR UPDATE', p_table, p_column)
+				-- Returns the holders' row keys
+				RETURN QUERY EXECUTE format('SELECT %s FROM %s t WHERE t.%I @> jsonb_build_array($1) FOR UPDATE OF t',
+					public.link_row_key_expr(p_table, 't'), p_table, p_column)
 					USING p_key;
 			END;
 			$$;
@@ -332,7 +417,7 @@ var DefinedFunctions = []Function{
 	{
 		// Would making p_parent the parent of p_child create a loop? p_column points from a child to its parent.
 		FunctionName:   "link_cycle_parent",
-		FunctionParams: "p_table TEXT, p_column TEXT, p_parent BIGINT, p_child BIGINT",
+		FunctionParams: "p_table TEXT, p_column TEXT, p_parent TEXT, p_child TEXT",
 		FunctionSQL: `
 			RETURNS BOOLEAN
 			LANGUAGE plpgsql AS
@@ -340,21 +425,21 @@ var DefinedFunctions = []Function{
 			DECLARE
 				result BOOLEAN;
 			BEGIN
-				IF p_parent = p_child THEN
+				IF public.link_row_key(p_table, p_parent) = public.link_row_key(p_table, p_child) THEN
 					RETURN TRUE;
 				END IF;
 				EXECUTE format(
 					'WITH RECURSIVE ancestors(k) AS (
-						SELECT e FROM %2$s t, jsonb_array_elements(t.%1$I) AS e WHERE t.id = $1
+						SELECT e FROM %2$s t, jsonb_array_elements(t.%1$I) AS e WHERE %4$s
 						UNION
 						SELECT e FROM ancestors a
 						CROSS JOIN LATERAL jsonb_populate_record(NULL::%2$s, a.k) AS r
 						JOIN %2$s t ON %3$s
 						CROSS JOIN LATERAL jsonb_array_elements(t.%1$I) AS e
 					)
-					SELECT EXISTS (SELECT 1 FROM ancestors WHERE k = $2)',
-					p_column, p_table, public.link_key_join(p_table, 't', 'r'))
-					INTO result USING p_parent, public.link_row_key(p_table, p_child);
+					SELECT EXISTS (SELECT 1 FROM ancestors WHERE k = $1)',
+					p_column, p_table, public.link_key_join(p_table, 't', 'r'), public.link_row_where(p_table, p_parent, 't'))
+					INTO result USING public.link_row_key(p_table, p_child);
 				RETURN result;
 			END;
 			$$;
@@ -363,7 +448,7 @@ var DefinedFunctions = []Function{
 	{
 		// Would adding p_child to p_parent's children (a multi-valued column) create a loop?
 		FunctionName:   "link_cycle_children",
-		FunctionParams: "p_table TEXT, p_column TEXT, p_parent BIGINT, p_child BIGINT",
+		FunctionParams: "p_table TEXT, p_column TEXT, p_parent TEXT, p_child TEXT",
 		FunctionSQL: `
 			RETURNS BOOLEAN
 			LANGUAGE plpgsql AS
@@ -372,18 +457,18 @@ var DefinedFunctions = []Function{
 				result BOOLEAN;
 				key_expr TEXT := public.link_key_expr(p_table, 't');
 			BEGIN
-				IF p_parent = p_child THEN
+				IF public.link_row_key(p_table, p_parent) = public.link_row_key(p_table, p_child) THEN
 					RETURN TRUE;
 				END IF;
 				EXECUTE format(
-					'WITH RECURSIVE ancestors(id, k) AS (
-						SELECT t.id::bigint, %3$s FROM %2$s t WHERE t.%1$I @> jsonb_build_array($1)
+					'WITH RECURSIVE ancestors(k) AS (
+						SELECT %3$s FROM %2$s t WHERE t.%1$I @> jsonb_build_array($1)
 						UNION
-						SELECT t.id::bigint, %3$s FROM %2$s t JOIN ancestors a ON t.%1$I @> jsonb_build_array(a.k)
+						SELECT %3$s FROM %2$s t JOIN ancestors a ON t.%1$I @> jsonb_build_array(a.k)
 					)
-					SELECT EXISTS (SELECT 1 FROM ancestors WHERE id = $2)',
+					SELECT EXISTS (SELECT 1 FROM ancestors WHERE k = $2)',
 					p_column, p_table, key_expr)
-					INTO result USING public.link_row_key(p_table, p_parent), p_child;
+					INTO result USING public.link_row_key(p_table, p_parent), public.link_row_key(p_table, p_child);
 				RETURN result;
 			END;
 			$$;
@@ -393,21 +478,21 @@ var DefinedFunctions = []Function{
 		// Links or unlinks two rows. Returns 'ok', 'source_not_found', 'target_not_found' or 'cycle';
 		// every non-ok status is returned before anything is written.
 		FunctionName:   "link_rows",
-		FunctionParams: "p_relation_type TEXT, p_single_column BOOLEAN, p_is_self BOOLEAN, p_action TEXT, p_source_table TEXT, p_source_column TEXT, p_source_is_array BOOLEAN, p_target_table TEXT, p_target_column TEXT, p_target_is_array BOOLEAN, p_source_row BIGINT, p_target_row BIGINT, p_updated_by TEXT",
+		FunctionParams: "p_relation_type TEXT, p_single_column BOOLEAN, p_is_self BOOLEAN, p_action TEXT, p_source_table TEXT, p_source_column TEXT, p_source_is_array BOOLEAN, p_target_table TEXT, p_target_column TEXT, p_target_is_array BOOLEAN, p_source_row TEXT, p_target_row TEXT, p_updated_by TEXT",
 		FunctionSQL: `
 			RETURNS TEXT
 			LANGUAGE plpgsql AS
 			$$
 			DECLARE
 				is_link BOOLEAN := p_action = 'link';
-				holder BIGINT;
+				holder TEXT;
 				has_cycle BOOLEAN;
 				source_key JSONB;
 				target_key JSONB;
 			BEGIN
 				-- Lock both rows in a fixed order so opposite link calls can't deadlock.
 				IF p_target_table COLLATE "C" < p_source_table COLLATE "C"
-					OR (p_target_table = p_source_table AND p_target_row < p_source_row) THEN
+					OR (p_target_table = p_source_table AND p_target_row COLLATE "C" < p_source_row COLLATE "C") THEN
 					IF NOT public.link_lock_row(p_target_table, p_target_row) THEN RETURN 'target_not_found'; END IF;
 					IF NOT public.link_lock_row(p_source_table, p_source_row) THEN RETURN 'source_not_found'; END IF;
 				ELSE
@@ -431,7 +516,7 @@ var DefinedFunctions = []Function{
 					END IF;
 					IF p_relation_type IN ('one-to-one', 'has-many') THEN
 						FOR holder IN SELECT * FROM public.link_rows_holding(p_source_table, p_source_column, target_key) LOOP
-							IF holder <> p_source_row THEN
+							IF public.link_row_key(p_source_table, holder) <> source_key THEN
 								PERFORM public.link_apply_change(p_source_table, p_source_column, p_source_is_array, holder, target_key, FALSE, p_updated_by);
 							END IF;
 						END LOOP;
@@ -546,7 +631,7 @@ var DefinedFunctions = []Function{
 		`,
 	},
 	{
-		// Statement trigger on every dynamic table: when rows are deleted or their key values change,
+		// Trigger on every dynamic table (row-level on UPDATE, statement-level on DELETE): when rows are deleted or their key values change,
 		// rewrite (or remove) the stored keys in every link column that points at this table.
 		FunctionName:   "link_key_sync",
 		FunctionParams: "",
@@ -558,27 +643,33 @@ var DefinedFunctions = []Function{
 				this_table TEXT := format('%I.%I', TG_TABLE_SCHEMA, TG_TABLE_NAME);
 				this_model TEXT;
 				old_key TEXT := public.link_key_expr(this_table, 'o');
-				new_key TEXT := public.link_key_expr(this_table, 'n');
+				old_row_key JSONB;
+				new_row_key JSONB;
 				changes JSONB;
 				ref RECORD;
 			BEGIN
-				EXECUTE format('SELECT id::text FROM %I.models WHERE alias = $1 LIMIT 1', TG_TABLE_SCHEMA)
-					INTO this_model USING TG_TABLE_NAME;
-				IF this_model IS NULL THEN
+				IF TG_LEVEL = 'ROW' THEN
+					-- UPDATE, one row at a time: the key can change, so old and new rows can't be paired by key
+					SELECT jsonb_object_agg(c, to_jsonb(OLD) -> c), jsonb_object_agg(c, to_jsonb(NEW) -> c)
+						INTO old_row_key, new_row_key
+						FROM unnest(public.link_key_columns(this_table)) AS c;
+					IF old_row_key IS NOT DISTINCT FROM new_row_key THEN
+						RETURN NULL;
+					END IF;
+					changes := jsonb_build_array(jsonb_build_object('old', old_row_key, 'new', new_row_key));
+				ELSIF TG_OP = 'DELETE' THEN
+					EXECUTE format('SELECT jsonb_agg(jsonb_build_object(''old'', %s)) FROM link_old_rows o', old_key)
+						INTO changes;
+				ELSE
+					RETURN NULL;
+				END IF;
+				IF changes IS NULL THEN
 					RETURN NULL;
 				END IF;
 
-				IF TG_OP = 'UPDATE' THEN
-					EXECUTE format(
-						'SELECT jsonb_agg(jsonb_build_object(''old'', %1$s, ''new'', %2$s))
-						 FROM link_old_rows o JOIN link_new_rows n ON n.id = o.id
-						 WHERE %1$s IS DISTINCT FROM %2$s', old_key, new_key)
-						INTO changes;
-				ELSE
-					EXECUTE format('SELECT jsonb_agg(jsonb_build_object(''old'', %s)) FROM link_old_rows o', old_key)
-						INTO changes;
-				END IF;
-				IF changes IS NULL THEN
+				EXECUTE format('SELECT id::text FROM %I.models WHERE alias = $1 LIMIT 1', TG_TABLE_SCHEMA)
+					INTO this_model USING TG_TABLE_NAME;
+				IF this_model IS NULL THEN
 					RETURN NULL;
 				END IF;
 
@@ -618,8 +709,7 @@ var DefinedFunctions = []Function{
 				EXECUTE format('DROP TRIGGER IF EXISTS sb_link_key_delete ON %I.%I', p_schema, p_table);
 				EXECUTE format(
 					'CREATE TRIGGER sb_link_key_update AFTER UPDATE ON %I.%I
-					 REFERENCING OLD TABLE AS link_old_rows NEW TABLE AS link_new_rows
-					 FOR EACH STATEMENT EXECUTE FUNCTION public.link_key_sync()', p_schema, p_table);
+					 FOR EACH ROW EXECUTE FUNCTION public.link_key_sync()', p_schema, p_table);
 				EXECUTE format(
 					'CREATE TRIGGER sb_link_key_delete AFTER DELETE ON %I.%I
 					 REFERENCING OLD TABLE AS link_old_rows
@@ -1014,11 +1104,11 @@ var DefinedFunctions = []Function{
 					col_value := rec->>'value';
 
 					update_query := format(
-						'UPDATE %s SET %I = %L WHERE id = %L',
+						'UPDATE %s SET %I = %L WHERE %s',
 						full_table_name,
 						p_column_name,
 						col_value,
-						row_id
+						public.link_row_where(full_table_name, row_id, NULL)
 					);
 
 					EXECUTE update_query;
@@ -1056,31 +1146,23 @@ var DefinedFunctions = []Function{
 			RETURNS VOID AS $$
 			DECLARE
 				full_table_name TEXT;
-				col_name TEXT;
+				elem JSONB;
 				update_sql TEXT;
 			BEGIN
 				full_table_name := format('%I.%I', p_schema_name, p_table_name);
 
-				FOR col_name IN
-					SELECT DISTINCT elem->>'column'
-					FROM jsonb_array_elements(p_data) AS elem
+				-- "id" carries the row key; the row is located by the table's key columns
+				FOR elem IN SELECT * FROM jsonb_array_elements(p_data)
 				LOOP
 					update_sql := format(
-						'UPDATE %s AS t
-						 SET %I = u.value
-						 FROM (
-						 	SELECT (elem->>''id'')::INT AS id, elem->>''value'' AS value
-						 	FROM jsonb_array_elements($1) AS elem
-						 	WHERE elem->>''column'' = $2
-						 ) AS u
-						 WHERE t.id = u.id
-						   AND t.%I IS DISTINCT FROM u.value',
-						full_table_name,
-						col_name,
-						col_name
+					'UPDATE %1$s SET %2$I = %3$L WHERE %4$s AND %2$I IS DISTINCT FROM %3$L',
+					full_table_name,
+					elem->>'column',
+					elem->>'value',
+					public.link_row_where(full_table_name, elem->>'id', NULL)
 					);
 
-					EXECUTE update_sql USING p_data, col_name;
+					EXECUTE update_sql;
 				END LOOP;
 			END;
 			$$ LANGUAGE plpgsql;
@@ -1153,6 +1235,13 @@ const InstallSchemaVersionTriggersQuery = `
 // DroppedFunctions are signatures replaced by a new signature or no longer used; they are dropped
 // before DefinedFunctions are installed so stale overloads are not left behind.
 var DroppedFunctions = []string{
+	// Row ids are TEXT now (a uuid on new tables, a number on older ones); the BIGINT overloads are removed
+	"link_row_key(TEXT, BIGINT)",
+	"link_lock_row(TEXT, BIGINT)",
+	"link_apply_change(TEXT, TEXT, BOOLEAN, BIGINT, JSONB, BOOLEAN, TEXT)",
+	"link_cycle_parent(TEXT, TEXT, BIGINT, BIGINT)",
+	"link_cycle_children(TEXT, TEXT, BIGINT, BIGINT)",
+	"link_rows(TEXT, BOOLEAN, BOOLEAN, TEXT, TEXT, TEXT, BOOLEAN, TEXT, TEXT, BOOLEAN, BIGINT, BIGINT, TEXT)",
 	"link_apply_change(TEXT, TEXT, BOOLEAN, BIGINT, BIGINT, BOOLEAN, TEXT)",
 	"link_rows_holding(TEXT, TEXT, BOOLEAN, BIGINT)",
 	// Link cleanup on row delete is done by the link_key_sync trigger
@@ -1181,4 +1270,4 @@ const InstallKeySyncTriggersQuery = `
 	WHERE to_regclass(format('%%I.%%I', '%[2]s', m.alias)) IS NOT NULL
 	  AND NOT EXISTS (
 		SELECT 1 FROM pg_trigger
-		WHERE tgrelid = to_regclass(format('%%I.%%I', '%[2]s', m.alias)) AND tgname = 'sb_link_key_delete')`
+		WHERE tgrelid = to_regclass(format('%%I.%%I', '%[2]s', m.alias)) AND tgname = 'sb_link_key_update' AND (tgtype & 1) = 1)`

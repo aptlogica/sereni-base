@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aptlogica/sereni-base/internal/rowkey"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,9 +30,17 @@ func whereFields() []*field {
 type fakeLinks struct {
 	matches  int
 	lastCond filterTerm
+	key      rowkey.Key // the primary key of the table; id when not set
 }
 
-func (*fakeLinks) keys(*field, int64) ([]string, bool, error) {
+func (l *fakeLinks) rowKey() (rowkey.Key, error) {
+	if l.key != nil {
+		return l.key, nil
+	}
+	return rowkey.Key{"id"}, nil
+}
+
+func (*fakeLinks) keys(*field, string) ([]string, bool, error) {
 	return []string{`[{"id": 12}]`, `[{"code": "C12"}]`}, true, nil
 }
 
@@ -91,7 +100,7 @@ func TestFilterParamsSQL(t *testing.T) {
 		{"filter[Customer][contains]=rec_12", `(("customer" @> $1::jsonb) OR ("customer" @> $2::jsonb))`, []interface{}{`[{"id": 12}]`, `[{"code": "C12"}]`}},
 		{"filter[Minutes][gt]=30", `((CASE WHEN btrim(("minutes")::text) ~ '^-?[0-9]+([.][0-9]+)?$' THEN btrim(("minutes")::text)::numeric END) > $1)`, []interface{}{"30"}},
 		{"filter[Ref]=abc", `(("ref")::text = $1)`, []interface{}{"abc"}},
-		{"filter[id]=rec_7", `("id" = $1)`, []interface{}{int64(7)}},
+		{"filter[id]=rec_7", `("id" = $1)`, []interface{}{"7"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.query, func(t *testing.T) {
@@ -296,9 +305,9 @@ func TestLinkedFieldFilters(t *testing.T) {
 // G4: the expand budget is shared by every expanded field of the request
 func TestTakeBudget(t *testing.T) {
 	budget := 5
-	assert.Equal(t, []int64{1, 2, 3}, takeBudget([]int64{1, 2, 3}, &budget))
-	assert.Equal(t, []int64{4, 5}, takeBudget([]int64{4, 5, 6}, &budget), "only what is left")
-	assert.Empty(t, takeBudget([]int64{7}, &budget), "spent: links keep only their id")
+	assert.Equal(t, []string{"1", "2", "3"}, takeBudget([]string{"1", "2", "3"}, &budget))
+	assert.Equal(t, []string{"4", "5"}, takeBudget([]string{"4", "5", "6"}, &budget), "only what is left")
+	assert.Empty(t, takeBudget([]string{"7"}, &budget), "spent: links keep only their id")
 	assert.Equal(t, 0, budget)
 }
 
@@ -327,9 +336,9 @@ func TestWhereConditionLimit(t *testing.T) {
 
 // Formula values are calculated in the app, so the stored value can be out of date; the API leaves them out
 func TestFormulaFieldsAreLeftOut(t *testing.T) {
-	_, ok := newField("00000000-0000-0000-0000-0000000000f1", "Total", "total", "Formula", "", false, 0, nil)
+	_, ok := newField("00000000-0000-0000-0000-0000000000f1", "Total", "total", "Formula", "", false, false, 0, nil)
 	assert.False(t, ok)
-	_, ok = newField("00000000-0000-0000-0000-0000000000f2", "Title", "title", "text", "", false, 0, nil)
+	_, ok = newField("00000000-0000-0000-0000-0000000000f2", "Title", "title", "text", "", false, false, 0, nil)
 	assert.True(t, ok)
 }
 

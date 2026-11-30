@@ -23,14 +23,14 @@ type atomicRowService struct {
 	err    error
 }
 
-func (s *atomicRowService) UpdateRowValues(_ context.Context, _ string, _ string, rowID int, values map[string]interface{}, _ string) (dto.RecordResponse, error) {
+func (s *atomicRowService) UpdateRowValues(_ context.Context, _ string, _ string, rowID string, values map[string]interface{}, _ string) (dto.RecordResponse, error) {
 	s.values = values
 	return dto.RecordResponse{Record: map[string]interface{}{"id": rowID}}, s.err
 }
 
 func updateRowRequest(values map[string]interface{}) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
-	body, _ := json.Marshal(dto.UpdateRowRequest{ModelID: "m1", RowId: 7, Values: values})
+	body, _ := json.Marshal(dto.UpdateRowRequest{ModelID: "m1", RowId: "7", Values: values})
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPatch, "/row/update", bytes.NewBuffer(body))
@@ -69,12 +69,12 @@ func TestTableHandler_UpdateRow_ReturnsTheExactKeyError(t *testing.T) {
 // upsertRowService supports POST /row/data/insert as an upsert
 type upsertRowService struct {
 	interfaces.TableManagementService
-	rowID  int
+	rowID  string
 	values map[string]interface{}
 	err    error
 }
 
-func (s *upsertRowService) UpsertRowValues(_ context.Context, _ string, _ string, rowID int, values map[string]interface{}, _ string) (dto.RecordResponse, error) {
+func (s *upsertRowService) UpsertRowValues(_ context.Context, _ string, _ string, rowID string, values map[string]interface{}, _ string) (dto.RecordResponse, error) {
 	s.rowID, s.values = rowID, values
 	return dto.RecordResponse{Record: map[string]interface{}{"id": 9}}, s.err
 }
@@ -99,23 +99,23 @@ func TestTableHandler_InsertRowData_Upsert(t *testing.T) {
 		handlers.NewTableHandler(svc, nil).InsertRowData(c)
 
 		assert.Equal(t, http.StatusCreated, w.Code)
-		assert.Equal(t, 0, svc.rowID)
+		assert.Equal(t, "", svc.rowID)
 		assert.Equal(t, map[string]interface{}{"col-code": "HR", "col-year": 2026.0}, svc.values)
 	})
 
 	t.Run("with row_id a single cell is updated", func(t *testing.T) {
 		svc := &upsertRowService{}
-		c, _ := insertRequest(map[string]interface{}{"model_id": "m1", "row_id": 7, "column_id": "col-code", "value": nil})
+		c, _ := insertRequest(map[string]interface{}{"model_id": "m1", "row_id": "7", "column_id": "col-code", "value": nil})
 
 		handlers.NewTableHandler(svc, nil).InsertRowData(c)
 
-		assert.Equal(t, 7, svc.rowID)
+		assert.Equal(t, "7", svc.rowID)
 		assert.Equal(t, map[string]interface{}{"col-code": nil}, svc.values)
 	})
 
 	t.Run("an update needs at least one value", func(t *testing.T) {
 		svc := &upsertRowService{}
-		c, w := insertRequest(map[string]interface{}{"model_id": "m1", "row_id": 7})
+		c, w := insertRequest(map[string]interface{}{"model_id": "m1", "row_id": "7"})
 
 		handlers.NewTableHandler(svc, nil).InsertRowData(c)
 

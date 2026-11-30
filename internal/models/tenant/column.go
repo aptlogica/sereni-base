@@ -153,10 +153,11 @@ func (c Column) IsDisplayColumn() bool {
 	return !c.System || c.IsLegacyTitle() || c.IsIDColumn()
 }
 
-// IsIDColumn reports whether the column is the system Id column every table has. A new link shows it
-// as the label of linked records unless another column is chosen.
+// IsIDColumn reports whether the column is the Id column every table has (a system bigint on older
+// tables, an auto-generated uuid on newer ones). A new link shows it as the label of linked records
+// unless another column is chosen.
 func (c Column) IsIDColumn() bool {
-	return c.System && c.ColumnName == "id"
+	return c.ColumnName == "id"
 }
 
 // IDColumn returns the system Id column of a table.

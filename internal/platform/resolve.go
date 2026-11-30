@@ -218,6 +218,12 @@ func (a *API) fields(ctx context.Context, base baseRef, table *tableInfo) ([]*fi
 	if fields, ok := snap.fields[table.ID]; ok {
 		return fields, nil
 	}
+	// id is the record id only while it is the table's whole primary key
+	keyCols, err := a.primaryKeyColumns(ctx, &tableContext{base: base, table: table})
+	if err != nil {
+		return nil, err
+	}
+	idIsKey := len(keyCols) == 1 && keyCols[0] == idColumn
 	rows, err := a.db.QueryContext(ctx, fmt.Sprintf(
 		`SELECT id::text, title, column_name, uidt, COALESCE(dt, ''), COALESCE(meta::text, '{}'), COALESCE(system, false),
 		        COALESCE(order_index, 0)
@@ -238,7 +244,7 @@ func (a *API) fields(ctx context.Context, base baseRef, table *tableInfo) ([]*fi
 		}
 		meta := map[string]interface{}{}
 		_ = json.Unmarshal([]byte(rawMeta), &meta)
-		if f, ok := newField(id, title, columnName, uidt, dt, system, order, meta); ok {
+		if f, ok := newField(id, title, columnName, uidt, dt, system, idIsKey, order, meta); ok {
 			fields = append(fields, f)
 		} else if strings.EqualFold(uidt, typeFormula) {
 			if formulas == nil {

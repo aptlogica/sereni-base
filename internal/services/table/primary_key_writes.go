@@ -6,6 +6,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"github.com/aptlogica/sereni-base/internal/constant"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
+	"github.com/aptlogica/sereni-base/internal/rowkey"
 	"github.com/aptlogica/sereni-base/internal/utils/helpers"
 	responseConst "github.com/aptlogica/sereni-base/internal/utils/response/constants"
 )
@@ -36,15 +38,7 @@ type keyField struct {
 
 // primaryKeyColumns returns the primary key column names of a table, in key order
 func (s tableManagementService) primaryKeyColumns(ctx context.Context, schemaName, alias string) ([]string, error) {
-	rows, err := s.repo.TableService.GetByFunction(ctx, fmt.Sprintf("%s.%s", constant.MasterDatabase, keyColumnsFunctionName),
-		map[string]interface{}{"p_table": fmt.Sprintf(SchemaTableFormat, schemaName, alias)})
-	if err != nil {
-		return nil, app_errors.LogDatabaseError(err, "failed to read primary key")
-	}
-	if len(rows) == 0 {
-		return nil, nil
-	}
-	return textArray(rows[0][keyColumnsFunctionName]), nil
+	return s.primaryKeyColumnsOfTable(ctx, fmt.Sprintf(SchemaTableFormat, schemaName, alias))
 }
 
 // keyFields returns the key columns of a table with their titles; titles fall back to column names
@@ -68,12 +62,12 @@ func (s tableManagementService) keyFields(ctx context.Context, schemaName string
 // checkKeyValues rejects saving key fields (new values by column name) that are empty or that make the record's
 // key equal to another record's, naming the fields or the record that already holds the key. rowID 0 checks a
 // new record, which must have every key field. Other fields, and tables keyed by id alone, are not checked.
-func (s tableManagementService) checkKeyValues(ctx context.Context, schemaName string, model tenant.Model, rowID int, values map[string]interface{}) error {
+func (s tableManagementService) checkKeyValues(ctx context.Context, schemaName string, model tenant.Model, rowID string, values map[string]interface{}) error {
 	keyCols, err := s.primaryKeyColumns(ctx, schemaName, model.Alias)
 	if err != nil || len(keyCols) == 0 || slices.Equal(keyCols, []string{constant.PrimaryKeyIDColumn}) {
 		return err
 	}
-	insert := rowID <= 0
+	insert := strings.TrimSpace(rowID) == ""
 	changed := insert
 	for _, c := range keyCols {
 		if _, ok := values[c]; ok {
@@ -103,8 +97,8 @@ func (s tableManagementService) checkKeyValues(ctx context.Context, schemaName s
 }
 
 // checkKeyClash rejects a record whose key equals another record's, naming the record that already holds it
-func (s tableManagementService) checkKeyClash(ctx context.Context, schemaName string, model tenant.Model, rowID int, keyCols []string, fields []keyField, values map[string]interface{}) error {
-	insert := rowID <= 0
+func (s tableManagementService) checkKeyClash(ctx context.Context, schemaName string, model tenant.Model, rowID string, keyCols []string, fields []keyField, values map[string]interface{}) error {
+	insert := strings.TrimSpace(rowID) == ""
 	// A new record's id is new, so a key that includes id can't be used by another record
 	if s.repo.DB == nil || (insert && slices.Contains(keyCols, constant.PrimaryKeyIDColumn)) {
 		return nil
@@ -126,26 +120,35 @@ func (s tableManagementService) checkKeyClash(ctx context.Context, schemaName st
 		pairs = append(pairs, fmt.Sprintf("'%s', o.%s", strings.ReplaceAll(c, "'", "''"), col))
 	}
 	label := s.recordLabelSQL(ctx, schemaName, model, "o")
+	key := rowkey.Key(keyCols)
 	var query string
 	if insert {
-		query = fmt.Sprintf(`SELECT o.id::bigint, %s, jsonb_build_object(%s) FROM %s o WHERE %s LIMIT 1`,
+		query = fmt.Sprintf(`SELECT %s, jsonb_build_object(%s) FROM %s o WHERE %s LIMIT 1`,
 			label, strings.Join(pairs, ", "), table, strings.Join(conditions, " AND "))
 	} else {
-		args = append(args, rowID)
+		// The record being changed is found by its key; the other record is any with the same new key but not it
+		curCond, curArgs, err := key.PredicateFor("cur", rowID, len(args)+1)
+		if err != nil {
+			return rowKeyError(err)
+		}
+		args = append(args, curArgs...)
+		sameCond, _, _ := key.PredicateFor("o", rowID, len(args)-len(curArgs)+1)
 		query = fmt.Sprintf(
-			`SELECT o.id::bigint, %s, jsonb_build_object(%s) FROM %s o JOIN %s cur ON cur.id = $%d WHERE o.id <> $%d AND %s LIMIT 1`,
-			label, strings.Join(pairs, ", "), table, table, len(args), len(args), strings.Join(conditions, " AND "))
+			`SELECT %s, jsonb_build_object(%s) FROM %s o JOIN %s cur ON %s WHERE NOT (%s) AND %s LIMIT 1`,
+			label, strings.Join(pairs, ", "), table, table, curCond, sameCond, strings.Join(conditions, " AND "))
 	}
 
-	var otherID int64
 	var otherTitle string
 	var rawValues []byte
-	if err := s.repo.DB.QueryRow(query, args...).Scan(&otherID, &otherTitle, &rawValues); err != nil {
+	if err := s.repo.DB.QueryRow(query, args...).Scan(&otherTitle, &rawValues); err != nil {
 		// No clash, or a value Postgres can't compare (e.g. text in a number field): the write reports it
 		return nil
 	}
 	var found map[string]interface{}
-	_ = json.Unmarshal(rawValues, &found)
+	dec := json.NewDecoder(bytes.NewReader(rawValues))
+	dec.UseNumber()
+	_ = dec.Decode(&found)
+	otherID, _ := key.EncodeRow(found)
 	return keyDuplicateError(fields, found, &dto.PrimaryKeyRecord{ID: otherID, Title: otherTitle})
 }
 
@@ -365,9 +368,17 @@ func keyDuplicateError(fields []keyField, values map[string]interface{}, other *
 	subject := keyValuesSubject(fields, values)
 	holder := "another record"
 	if other != nil {
-		holder = fmt.Sprintf("record #%d", other.ID)
-		if other.Title != "" {
-			holder += fmt.Sprintf(" (%s)", other.Title)
+		switch {
+		case len(fields) > 1 && other.Title != "":
+			// A composite row key is encoded text, so the record is named by its label
+			holder = fmt.Sprintf("the record %q", other.Title)
+		case len(fields) > 1:
+			// nothing to name it by: keep "another record"
+		default:
+			holder = fmt.Sprintf("record #%s", other.ID)
+			if other.Title != "" {
+				holder += fmt.Sprintf(" (%s)", other.Title)
+			}
 		}
 	}
 	message := fmt.Sprintf("%s is already used by %s. Each record needs a unique primary key", subject, holder)

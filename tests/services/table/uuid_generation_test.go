@@ -238,7 +238,7 @@ func TestRowWrites_UUIDFields(t *testing.T) {
 	t.Run("a new record with values gets a value in the auto field and keeps the manual one", func(t *testing.T) {
 		f := setup()
 
-		_, err := upsert(f.svc)(context.Background(), "schema", f.modelID, 0,
+		_, err := upsert(f.svc)(context.Background(), "schema", f.modelID, "",
 			map[string]interface{}{f.manual.ID.String(): "{3F6C2A9E-1B47-4D8A-9E05-7C2B4F1A8D63}"}, "u")
 		require.NoError(t, err)
 		assert.Equal(t, "3f6c2a9e-1b47-4d8a-9e05-7c2b4f1a8d63", f.written[`"external_id"`])
@@ -249,10 +249,10 @@ func TestRowWrites_UUIDFields(t *testing.T) {
 		f := setup()
 		value := interface{}("3f6c2a9e-1b47-4d8a-9e05-7c2b4f1a8d63")
 
-		_, err := f.svc.InsertRowData(context.Background(), "schema", dto.InsertRowDataRequest{ModelID: f.modelID, ColumnId: f.auto.ID.String(), RowId: 1, Value: &value})
+		_, err := f.svc.InsertRowData(context.Background(), "schema", dto.InsertRowDataRequest{ModelID: f.modelID, ColumnId: f.auto.ID.String(), RowId: "1", Value: &value})
 		assert.ErrorIs(t, err, app_errors.UUIDReadOnly)
 
-		_, err = upsert(f.svc)(context.Background(), "schema", f.modelID, 0, map[string]interface{}{f.auto.ID.String(): value}, "u")
+		_, err = upsert(f.svc)(context.Background(), "schema", f.modelID, "", map[string]interface{}{f.auto.ID.String(): value}, "u")
 		assert.ErrorIs(t, err, app_errors.UUIDReadOnly)
 	})
 
@@ -260,7 +260,7 @@ func TestRowWrites_UUIDFields(t *testing.T) {
 		f := setup()
 		value := interface{}("ORD-2291-A")
 
-		_, err := f.svc.InsertRowData(context.Background(), "schema", dto.InsertRowDataRequest{ModelID: f.modelID, ColumnId: f.manual.ID.String(), RowId: 1, Value: &value})
+		_, err := f.svc.InsertRowData(context.Background(), "schema", dto.InsertRowDataRequest{ModelID: f.modelID, ColumnId: f.manual.ID.String(), RowId: "1", Value: &value})
 		assert.ErrorIs(t, err, app_errors.UUIDInvalid)
 	})
 
@@ -269,6 +269,8 @@ func TestRowWrites_UUIDFields(t *testing.T) {
 		auto := uuidCol(modelID, "order_ref", autoMeta)
 		mockTable := &MockTableService{}
 		mockTable.On("GetTableData", `"schema".models`, mock.Anything).Return([]map[string]interface{}{{"id": modelID, "alias": "orders"}}, nil)
+		mockTable.On("GetByFunction", mock.Anything, "public.link_key_columns", mock.Anything).
+			Return([]map[string]interface{}{{"link_key_columns": "{id}"}}, nil)
 		mockColumn := &MockColumnService{}
 		mockColumn.On("GetColumnByModelID", mock.Anything, "schema", modelID).Return([]tenant.Column{auto}, nil)
 		var inserted []map[string]interface{}
@@ -288,9 +290,9 @@ func TestRowWrites_UUIDFields(t *testing.T) {
 }
 
 // upsert reaches UpsertRowValues, which the service has but its interface doesn't list
-func upsert(svc interfaces.TableManagementService) func(ctx context.Context, schemaName, modelID string, rowID int, values map[string]interface{}, user string) (dto.RecordResponse, error) {
+func upsert(svc interfaces.TableManagementService) func(ctx context.Context, schemaName, modelID string, rowID string, values map[string]interface{}, user string) (dto.RecordResponse, error) {
 	return svc.(interface {
-		UpsertRowValues(ctx context.Context, schemaName string, modelID string, rowID int, values map[string]interface{}, user string) (dto.RecordResponse, error)
+		UpsertRowValues(ctx context.Context, schemaName string, modelID string, rowID string, values map[string]interface{}, user string) (dto.RecordResponse, error)
 	}).UpsertRowValues
 }
 
@@ -354,7 +356,8 @@ func TestUpdateColumn_ManualToAutoFillsEmptyRecords(t *testing.T) {
 			Return([]map[string]interface{}{{"link_key_columns": "{external_id}"}}, nil)
 		mockTable.On("GetTableData", mock.MatchedBy(func(s string) bool { return s != `"schema"."orders"` }), mock.Anything).Return([]map[string]interface{}{}, nil).Maybe()
 		mockTable.On("AlterTable", `"schema"."orders"`, mock.Anything).Return(nil)
-		mockTable.On("GetTableData", `"schema"."orders"`, emptyRows).Return([]map[string]interface{}{{"id": int64(1)}}, nil).Once()
+		// The records are named by the table's key columns
+		mockTable.On("GetTableData", `"schema"."orders"`, emptyRows).Return([]map[string]interface{}{{"external_id": "legacy-1"}}, nil).Once()
 		sqlMock.ExpectExec(`UPDATE "schema"."orders"`).WillReturnResult(sqlmock.NewResult(0, 1))
 
 		_, err := svc.UpdateColumn(context.Background(), "schema", "cid", dto.ColumnUpdate{Meta: autoMeta(), Backfill: helpers.BoolPtr(false)})

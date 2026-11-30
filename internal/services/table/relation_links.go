@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/constant"
@@ -283,12 +284,17 @@ func (s tableManagementService) newLookupRelationEntry(
 		alias = targetModel.Alias
 		modelAliases[info.With] = alias
 	}
+	// The linked table is matched through its primary key column; a composite key has no single column
+	targetKeyColumn := constant.PrimaryKeyIDColumn
+	if cols, err := s.primaryKeyColumns(ctx, schemaName, alias); err == nil && len(cols) == 1 {
+		targetKeyColumn = cols[0]
+	}
 	return map[string]interface{}{
 		"source_column_name": linkCol.ColumnName,
 		"relation":           info.RelationType,
 		"is_array":           constant.LinkIsMulti(info.EntityRole, info.RelationType),
 		"target_table_name":  alias,
-		"target_column_name": "id",
+		"target_column_name": targetKeyColumn,
 		"targets":            []map[string]interface{}{},
 	}, true
 }
@@ -333,8 +339,8 @@ func (s tableManagementService) linkRows(
 		"p_target_table":    target.TableName,
 		"p_target_column":   target.ColumnName,
 		"p_target_is_array": target.IsMulti,
-		"p_source_row":      int64(req.SourceRowId),
-		"p_target_row":      int64(req.TargetRowId),
+		"p_source_row":      strings.TrimSpace(req.SourceRowId),
+		"p_target_row":      strings.TrimSpace(req.TargetRowId),
 		"p_updated_by":      req.UpdatedBy,
 	})
 	if err != nil {

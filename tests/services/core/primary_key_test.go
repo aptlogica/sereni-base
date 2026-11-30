@@ -55,10 +55,10 @@ var (
 	colTitle   = keyColumn("title", "text", true)
 	colCreated = keyColumn("created_time", "datetime", true)
 	colCode    = keyColumn("code", "text", false)
-	colDept    = keyColumn("dept", "select", false)
+	colDept    = keyColumn("dept", "text", false)
 	colTags    = keyColumn("tags", "multiSelect", false)
 	colLink    = keyColumn("emps", "links", false)
-	colOpened  = keyColumn("opened", "date", false)
+	colOpened  = keyColumn("opened", "number", false)
 	colActive  = keyColumn("active", "boolean", false)
 )
 
@@ -108,18 +108,13 @@ func (f *keyFixture) expectCounts(perColumn []int64, nulls, duplicateGroups int6
 	f.sql.ExpectQuery(`SELECT count\(\*\) FILTER`).WillReturnRows(sqlmock.NewRows(names).AddRow(values...))
 }
 
-// expectConstraints answers the primary key name and the UNIQUE constraints, with one on id alone when idUnique is set
-func (f *keyFixture) expectConstraints(key, idUnique interface{}) {
+// expectConstraints answers the primary key constraint name; no UNIQUE constraint is read or added any more
+func (f *keyFixture) expectConstraints(key interface{}) {
 	keyRows := sqlmock.NewRows([]string{"conname", "columns"})
 	if key != nil {
 		keyRows.AddRow(key, "{id}")
 	}
 	f.sql.ExpectQuery(`contype = \$2`).WithArgs(keyTable, "p").WillReturnRows(keyRows)
-	uniqueRows := sqlmock.NewRows([]string{"conname", "columns"})
-	if idUnique != nil {
-		uniqueRows.AddRow(idUnique, "{id}")
-	}
-	f.sql.ExpectQuery(`contype = \$2`).WithArgs(keyTable, "u").WillReturnRows(uniqueRows)
 }
 
 func exactExec(stmt string) string { return "^" + regexp.QuoteMeta(stmt) + "$" }
@@ -176,7 +171,7 @@ func TestPrimaryKeyService_UpdateRejects(t *testing.T) {
 		{"no columns", []string{}, app_errors.PrimaryKeyRequired, ""},
 		{"unknown column", []string{missing}, app_errors.PrimaryKeyColumnInvalid, "A selected field (" + missing + ") no longer exists in this table."},
 		{"repeated column", []string{colCode.ID.String(), colCode.ID.String()}, app_errors.PrimaryKeyColumnInvalid, "code is selected more than once."},
-		{"multi-value field", []string{colTags.ID.String()}, app_errors.PrimaryKeyColumnInvalid, "tags can't be part of the primary key: holds multiple or long values."},
+		{"multi-value field", []string{colTags.ID.String()}, app_errors.PrimaryKeyColumnInvalid, "tags can't be part of the primary key: only text, number and uuid fields can be key fields."},
 		{"system audit column", []string{colCreated.ID.String()}, app_errors.PrimaryKeyColumnInvalid, "created_time can't be part of the primary key: filled in automatically by the system."},
 		{"link field", []string{colLink.ID.String()}, app_errors.PrimaryKeyColumnInvalid, "emps can't be part of the primary key: computed from other records."},
 	}
@@ -196,15 +191,13 @@ func TestPrimaryKeyService_UpdateRejects(t *testing.T) {
 }
 
 // Any eligible field types can form the key; new records must bring their own key values
-func TestPrimaryKeyService_DateWithATextFieldIsAllowed(t *testing.T) {
+func TestPrimaryKeyService_NumberWithATextFieldIsAllowed(t *testing.T) {
 	f := newKeyFixture(t, colID, colOpened, colCode)
 	f.expectKey("id")
 	f.expectCounts([]int64{0, 0}, 0, 0)
-	f.expectConstraints("org_pkey", nil)
+	f.expectConstraints("org_pkey")
 	f.sql.ExpectBegin()
 	f.sql.ExpectExec(`DROP CONSTRAINT "org_pkey"`).WillReturnResult(sqlmock.NewResult(0, 0))
-	f.sql.ExpectExec(`ADD UNIQUE`).WillReturnResult(sqlmock.NewResult(0, 0))
-	f.sql.ExpectExec(`SET NOT NULL`).WillReturnResult(sqlmock.NewResult(0, 0))
 	f.sql.ExpectExec(`ADD PRIMARY KEY \("opened", "code"\)`).WillReturnResult(sqlmock.NewResult(0, 0))
 	f.sql.ExpectCommit()
 
@@ -239,10 +232,9 @@ func TestPrimaryKeyService_SystemIdAndTitleWithACompositeKey(t *testing.T) {
 	require.True(t, colID.Virtual)
 	f.expectKey("id")
 	f.expectCounts([]int64{0, 0}, 0, 0)
-	f.expectConstraints("org_pkey", nil)
+	f.expectConstraints("org_pkey")
 	f.sql.ExpectBegin()
 	f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" DROP CONSTRAINT "org_pkey"`)).WillReturnResult(sqlmock.NewResult(0, 0))
-	f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ALTER COLUMN "id" SET NOT NULL`)).WillReturnResult(sqlmock.NewResult(0, 0))
 	f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ADD PRIMARY KEY ("id", "code")`)).WillReturnResult(sqlmock.NewResult(0, 0))
 	f.sql.ExpectCommit()
 
@@ -262,9 +254,9 @@ func TestPrimaryKeyService_UpdateRejectsBadData(t *testing.T) {
 		f := newKeyFixture(t, colID, colTitle, colCode, colDept)
 		f.expectKey("id")
 		f.expectCounts([]int64{1, 2}, 2, 1)
-		f.sql.ExpectQuery(regexp.QuoteMeta(`SELECT id::bigint, COALESCE("title"::text, ''), array_remove(ARRAY[CASE WHEN "code" IS NULL THEN 'code' END, CASE WHEN "dept" IS NULL THEN 'dept' END], NULL)::text[] FROM "public"."org" WHERE "code" IS NULL OR "dept" IS NULL ORDER BY id LIMIT 10`)).
+		f.sql.ExpectQuery(regexp.QuoteMeta(`SELECT "id"::text, COALESCE("title"::text, ''), array_remove(ARRAY[CASE WHEN "code" IS NULL THEN 'code' END, CASE WHEN "dept" IS NULL THEN 'dept' END], NULL)::text[] FROM "public"."org" WHERE "code" IS NULL OR "dept" IS NULL ORDER BY "id" LIMIT 10`)).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "title", "missing"}).AddRow(4, "Acme", "{code,dept}").AddRow(9, "", "{dept}"))
-		f.sql.ExpectQuery(regexp.QuoteMeta(`SELECT jsonb_build_object('code', "code", 'dept', "dept") AS k, count(*), (array_agg(id::bigint ORDER BY id))[1:10] FROM "public"."org" WHERE NOT ("code" IS NULL OR "dept" IS NULL) GROUP BY 1 HAVING count(*) > 1`)).
+		f.sql.ExpectQuery(regexp.QuoteMeta(`SELECT jsonb_build_object('code', "code", 'dept', "dept") AS k, count(*), (array_agg("id"::text ORDER BY "id"))[1:10] FROM "public"."org" WHERE NOT ("code" IS NULL OR "dept" IS NULL) GROUP BY 1 HAVING count(*) > 1`)).
 			WillReturnRows(sqlmock.NewRows([]string{"k", "count", "ids"}).AddRow([]byte(`{"code":"IN","dept":"HR"}`), 3, "{1,5,7}"))
 
 		_, err := f.svc.Update(context.Background(), keySchema, keyModelID.String(), dto.UpdatePrimaryKeyRequest{ColumnIDs: []string{colCode.ID.String(), colDept.ID.String()}})
@@ -285,9 +277,9 @@ func TestPrimaryKeyService_UpdateRejectsBadData(t *testing.T) {
 		assert.Equal(t, []string{"code", "dept"}, details.Columns)
 		assert.Equal(t, int64(2), details.NullCount)
 		assert.Equal(t, []dto.PrimaryKeyEmptyField{{Column: "code", Title: "code", Count: 1}, {Column: "dept", Title: "dept", Count: 2}}, details.EmptyFields)
-		assert.Equal(t, []dto.PrimaryKeyRecord{{ID: 4, Title: "Acme", Missing: []string{"code", "dept"}}, {ID: 9, Title: "", Missing: []string{"dept"}}}, details.NullRecords)
+		assert.Equal(t, []dto.PrimaryKeyRecord{{ID: "4", Title: "Acme", Missing: []string{"code", "dept"}}, {ID: "9", Title: "", Missing: []string{"dept"}}}, details.NullRecords)
 		assert.Equal(t, int64(1), details.DuplicateGroups)
-		assert.Equal(t, []dto.PrimaryKeyDuplicate{{Values: map[string]interface{}{"code": "IN", "dept": "HR"}, Count: 3, RecordIDs: []int64{1, 5, 7}}}, details.Duplicates)
+		assert.Equal(t, []dto.PrimaryKeyDuplicate{{Values: map[string]interface{}{"code": "IN", "dept": "HR"}, Count: 3, RecordIDs: []string{"1", "5", "7"}}}, details.Duplicates)
 	})
 
 	t.Run("a single key field with duplicates and more groups than shown", func(t *testing.T) {
@@ -309,15 +301,13 @@ func TestPrimaryKeyService_UpdateRejectsBadData(t *testing.T) {
 }
 
 func TestPrimaryKeyService_UpdateReplacesKey(t *testing.T) {
-	t.Run("composite key without id keeps id unique", func(t *testing.T) {
+	t.Run("composite key without id leaves id alone: no UNIQUE, no NOT NULL", func(t *testing.T) {
 		f := newKeyFixture(t, colID, colCode, colDept)
 		f.expectKey("id")
 		f.expectCounts([]int64{0, 0}, 0, 0)
-		f.expectConstraints("org_pkey", nil)
+		f.expectConstraints("org_pkey")
 		f.sql.ExpectBegin()
 		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" DROP CONSTRAINT "org_pkey"`)).WillReturnResult(sqlmock.NewResult(0, 0))
-		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ADD UNIQUE ("id")`)).WillReturnResult(sqlmock.NewResult(0, 0))
-		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ALTER COLUMN "id" SET NOT NULL`)).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ADD PRIMARY KEY ("code", "dept")`)).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.sql.ExpectCommit()
 
@@ -332,10 +322,9 @@ func TestPrimaryKeyService_UpdateReplacesKey(t *testing.T) {
 		f := newKeyFixture(t, colID, colCode, colDept)
 		f.expectKey("code", "dept")
 		f.expectCounts([]int64{0}, 0, 0)
-		f.expectConstraints("org_pkey", "org_id_key")
+		f.expectConstraints("org_pkey")
 		f.sql.ExpectBegin()
 		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" DROP CONSTRAINT "org_pkey"`)).WillReturnResult(sqlmock.NewResult(0, 0))
-		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ALTER COLUMN "id" SET NOT NULL`)).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ALTER COLUMN "dept" DROP NOT NULL`)).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ADD PRIMARY KEY ("code")`)).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.sql.ExpectCommit()
@@ -345,15 +334,13 @@ func TestPrimaryKeyService_UpdateReplacesKey(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("back to id drops the extra unique constraint", func(t *testing.T) {
+	t.Run("back to id", func(t *testing.T) {
 		f := newKeyFixture(t, colID, colCode)
 		f.expectKey("code")
 		f.expectCounts([]int64{0}, 0, 0)
-		f.expectConstraints("org_pkey", "org_id_key")
+		f.expectConstraints("org_pkey")
 		f.sql.ExpectBegin()
 		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" DROP CONSTRAINT "org_pkey"`)).WillReturnResult(sqlmock.NewResult(0, 0))
-		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" DROP CONSTRAINT "org_id_key"`)).WillReturnResult(sqlmock.NewResult(0, 0))
-		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ALTER COLUMN "id" SET NOT NULL`)).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ALTER COLUMN "code" DROP NOT NULL`)).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ADD PRIMARY KEY ("id")`)).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.sql.ExpectCommit()
@@ -367,11 +354,9 @@ func TestPrimaryKeyService_UpdateReplacesKey(t *testing.T) {
 		f := newKeyFixture(t, colID, colCode)
 		f.expectKey("id")
 		f.expectCounts([]int64{0}, 0, 0)
-		f.expectConstraints("org_pkey", nil)
+		f.expectConstraints("org_pkey")
 		f.sql.ExpectBegin()
 		f.sql.ExpectExec(`DROP CONSTRAINT`).WillReturnResult(sqlmock.NewResult(0, 0))
-		f.sql.ExpectExec(`ADD UNIQUE`).WillReturnResult(sqlmock.NewResult(0, 0))
-		f.sql.ExpectExec(`SET NOT NULL`).WillReturnResult(sqlmock.NewResult(0, 0))
 		// A record added after validation duplicates the key
 		f.sql.ExpectExec(`ADD PRIMARY KEY`).WillReturnError(&pq.Error{
 			Code: "23505", Message: `could not create unique index "org_pkey"`, Detail: `Key (code)=(HR) is duplicated.`,
@@ -388,11 +373,9 @@ func TestPrimaryKeyService_UpdateReplacesKey(t *testing.T) {
 		f := newKeyFixture(t, colID, colCode)
 		f.expectKey("id")
 		f.expectCounts([]int64{0}, 0, 0)
-		f.expectConstraints("org_pkey", nil)
+		f.expectConstraints("org_pkey")
 		f.sql.ExpectBegin()
 		f.sql.ExpectExec(`DROP CONSTRAINT`).WillReturnResult(sqlmock.NewResult(0, 0))
-		f.sql.ExpectExec(`ADD UNIQUE`).WillReturnResult(sqlmock.NewResult(0, 0))
-		f.sql.ExpectExec(`SET NOT NULL`).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.sql.ExpectExec(`ADD PRIMARY KEY`).WillReturnError(&pq.Error{
 			Code: "23502", Message: `column "code" of relation "org" contains null values`, Column: "code",
 		})
@@ -408,10 +391,10 @@ func TestPrimaryKeyService_UpdateReplacesKey(t *testing.T) {
 		f := newKeyFixture(t, colID, colCode)
 		f.expectKey("id")
 		f.expectCounts([]int64{0}, 0, 0)
-		f.expectConstraints("org_pkey", nil)
+		f.expectConstraints("org_pkey")
 		f.sql.ExpectBegin()
 		f.sql.ExpectExec(`DROP CONSTRAINT`).WillReturnResult(sqlmock.NewResult(0, 0))
-		f.sql.ExpectExec(`ADD UNIQUE`).WillReturnError(errors.New(`could not create unique index "org_id_key"`))
+		f.sql.ExpectExec(`ADD PRIMARY KEY`).WillReturnError(errors.New(`could not create unique index "org_pkey"`))
 		f.sql.ExpectRollback()
 
 		_, err := f.svc.Update(context.Background(), keySchema, keyModelID.String(), dto.UpdatePrimaryKeyRequest{ColumnIDs: []string{colCode.ID.String()}})
@@ -434,7 +417,7 @@ func TestPrimaryKeyService_EnsureColumnNotInKey(t *testing.T) {
 // ordinary column with a generated name, a table without any text column names its records by id alone.
 func TestPrimaryKeyService_LabelsRecordsByFirstTextColumn(t *testing.T) {
 	nullQuery := func(label string) string {
-		return regexp.QuoteMeta(`SELECT id::bigint, ` + label + `, array_remove(ARRAY[CASE WHEN "dept" IS NULL THEN 'dept' END], NULL)::text[] FROM "public"."org" WHERE "dept" IS NULL ORDER BY id LIMIT 10`)
+		return regexp.QuoteMeta(`SELECT "id"::text, ` + label + `, array_remove(ARRAY[CASE WHEN "dept" IS NULL THEN 'dept' END], NULL)::text[] FROM "public"."org" WHERE "dept" IS NULL ORDER BY "id" LIMIT 10`)
 	}
 	// the key and the counts are asked first, then the records without key values
 	prepare := func(f *keyFixture) {
@@ -473,12 +456,13 @@ func TestPrimaryKeyService_LabelsRecordsByFirstTextColumn(t *testing.T) {
 	})
 
 	t.Run("a table without a text column names records by id", func(t *testing.T) {
-		f := newKeyFixture(t, colID, colDept, colOpened)
+		numDept := keyColumn("dept", "number", false)
+		f := newKeyFixture(t, colID, numDept, colOpened)
 		prepare(f)
 		f.sql.ExpectQuery(nullQuery(`''::text`)).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "title", "missing"}).AddRow(4, "", "{dept}"))
 
-		err := run(f)
+		_, err := f.svc.Update(context.Background(), keySchema, keyModelID.String(), dto.UpdatePrimaryKeyRequest{ColumnIDs: []string{numDept.ID.String()}})
 
 		assert.ErrorIs(t, err, app_errors.PrimaryKeyDataInvalid)
 		assert.Contains(t, err.Error(), "(#4)")
@@ -492,4 +476,57 @@ func TestPrimaryKeyService_LabelsRecordsByFirstTextColumn(t *testing.T) {
 		assert.Empty(t, tenant.KeyColumnBlockReason(colTitle))
 		assert.NotEmpty(t, tenant.KeyColumnBlockReason(colCreated))
 	})
+}
+
+// The id of a new table is an ordinary (not system) uuid column and is still a valid key field.
+func TestPrimaryKeyService_Get_UUIDIDColumnIsEligible(t *testing.T) {
+	uuidID := keyColumn("id", "uuid", false)
+	f := newKeyFixture(t, uuidID, colTitle, colCreated)
+	f.expectKey("id")
+
+	out, err := f.svc.Get(context.Background(), keySchema, keyModelID.String())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{uuidID.ID.String()}, out.ColumnIDs)
+	byName := map[string]dto.PrimaryKeyColumn{}
+	for _, c := range out.Columns {
+		byName[c.ColumnName] = c
+	}
+	assert.True(t, byName["id"].InKey)
+	assert.True(t, byName["id"].Eligible, "reason: %s", byName["id"].Reason)
+	assert.Empty(t, byName["id"].Reason)
+	assert.False(t, byName["created_time"].Eligible)
+}
+
+// Records that block a key change are named by their row key under the table's current key: the plain
+// value for a single-column key, the encoded array for a composite key.
+func TestPrimaryKeyService_RecordsAreNamedByRowKey(t *testing.T) {
+	f := newKeyFixture(t, colID, colCode, colDept)
+	f.expectKey("code", "dept")
+	f.expectCounts([]int64{1}, 1, 0)
+	f.sql.ExpectQuery(regexp.QuoteMeta(`SELECT concat('k1.', replace(translate(rtrim(encode(convert_to(jsonb_build_array("code"::text, "dept"::text)::text, 'UTF8'), 'base64'), '='), '+/', '-_'), chr(10), '')), `)).
+		WithoutArgs().
+		WillReturnRows(sqlmock.NewRows([]string{"id", "title", "missing"}).AddRow("k1.WyJBIiwiQiJd", "", "{id}"))
+
+	_, err := f.svc.Update(context.Background(), keySchema, keyModelID.String(), dto.UpdatePrimaryKeyRequest{ColumnIDs: []string{colID.ID.String()}})
+
+	var violation *app_errors.PrimaryKeyViolation
+	require.True(t, errors.As(err, &violation))
+	details := violation.Details.(dto.PrimaryKeyViolationDetails)
+	assert.Equal(t, "k1.WyJBIiwiQiJd", details.NullRecords[0].ID)
+}
+
+func TestPrimaryKeyService_KeyCanLeaveIdWithoutExtraConstraints(t *testing.T) {
+	f := newKeyFixture(t, colID, colCode)
+	f.expectKey("id")
+	f.expectCounts([]int64{0}, 0, 0)
+	f.expectConstraints("org_pkey")
+	f.sql.ExpectBegin()
+	f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" DROP CONSTRAINT "org_pkey"`)).WillReturnResult(sqlmock.NewResult(0, 0))
+	f.sql.ExpectExec(exactExec(`ALTER TABLE "public"."org" ADD PRIMARY KEY ("code")`)).WillReturnResult(sqlmock.NewResult(0, 0))
+	f.sql.ExpectCommit()
+
+	_, err := f.svc.Update(context.Background(), keySchema, keyModelID.String(), dto.UpdatePrimaryKeyRequest{ColumnIDs: []string{colCode.ID.String()}})
+
+	require.NoError(t, err)
 }

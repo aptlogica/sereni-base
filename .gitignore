@@ -23,3 +23,7 @@ out/
 node_modules/
 # Go
 vendor/
+tests/*/**/*.txt
+tests/*/**/*.json
+clamav-db/
+services/

@@ -59,6 +59,7 @@ func (s *primaryKeyService) Get(ctx context.Context, schemaName, modelID string)
 
 // Update replaces the primary key with the given columns, in order
 func (s *primaryKeyService) Update(ctx context.Context, schemaName, modelID string, req dto.UpdatePrimaryKeyRequest) (dto.PrimaryKeyResponse, error) {
+	// A table always has at least one primary key column
 	if len(req.ColumnIDs) == 0 {
 		return dto.PrimaryKeyResponse{}, app_errors.PrimaryKeyRequired
 	}
@@ -74,7 +75,8 @@ func (s *primaryKeyService) Update(ctx context.Context, schemaName, modelID stri
 	if slices.Equal(newCols, t.keyCols) {
 		return t.response(), nil
 	}
-	// Link fields store this table's key values, so a different key would break them
+	// The key may only change while the table is not linked with others: link fields store this
+	// table's key values, so a different key would break them
 	if len(t.links) > 0 {
 		return dto.PrimaryKeyResponse{}, fmt.Errorf("%w: The primary key can't be changed while this table has link fields (%s). "+
 			"Link fields store the primary key values of the records they link to; remove them first.",
@@ -89,7 +91,21 @@ func (s *primaryKeyService) Update(ctx context.Context, schemaName, modelID stri
 	}
 
 	t.keyCols = newCols
+	s.bumpAPISchemaVersion(schemaName, t.model.BaseID.String())
 	return t.response(), nil
+}
+
+// bumpAPISchemaVersion makes the public API platform re-read the base's schema: whether id is a field depends on
+// the primary key, which changes no metadata row. A base without the API has no row; a failure only means the
+// platform sees the change at its next refresh.
+func (s *primaryKeyService) bumpAPISchemaVersion(schemaName, baseID string) {
+	if s.repo.DB == nil || baseID == "" {
+		return
+	}
+	if _, err := s.repo.DB.Exec(fmt.Sprintf(`UPDATE %s.base_api SET schema_version = schema_version + 1 WHERE base_id = $1`,
+		quoteIdent(schemaName)), baseID); err != nil {
+		logger.Get().Warn().Err(err).Msg("failed to bump the API schema version after a primary key change")
+	}
 }
 
 // EnsureColumnNotInKey fails when the column is part of its table's primary key
@@ -227,7 +243,7 @@ func (t keyTable) response() dto.PrimaryKeyResponse {
 
 // keyEligibility reports whether a field may be a key field and, if not, why
 func keyEligibility(col tenant.Column) (bool, string) {
-	// System columns are stored with virtual = true, but id is a real column, and so is the Title column
+	// System columns are stored with virtual = true, but a system id (older tables) is a real column, and so is the Title column
 	// that tables created before Title became an ordinary column still have. The audit columns are filled in by the system.
 	if col.System {
 		if col.ColumnName == constant.PrimaryKeyIDColumn || col.IsLegacyTitle() {
@@ -239,7 +255,7 @@ func keyEligibility(col tenant.Column) (bool, string) {
 	case col.Virtual || col.UIDT == constant.UIDTLinks:
 		return false, "Computed from other records"
 	case !slices.Contains(constant.PrimaryKeyEligibleUIDTs, col.UIDT):
-		return false, "Holds multiple or long values"
+		return false, "Only text, number and uuid fields can be key fields"
 	}
 	return true, ""
 }
@@ -301,7 +317,7 @@ func (s *primaryKeyService) validateData(t keyTable, cols []string) error {
 		details.NullRecords = records
 	}
 	if details.DuplicateGroups > 0 {
-		duplicates, err := s.duplicates(t.table, keyObject, anyNull)
+		duplicates, err := s.duplicates(t, keyObject, anyNull)
 		if err != nil {
 			return err
 		}
@@ -312,9 +328,10 @@ func (s *primaryKeyService) validateData(t keyTable, cols []string) error {
 }
 
 func (s *primaryKeyService) nullRecords(t keyTable, anyNull, missing string) ([]dto.PrimaryKeyRecord, error) {
+	// Records are named by their row key under the table's current key
 	rows, err := s.repo.DB.Query(fmt.Sprintf(
-		`SELECT id::bigint, %s, array_remove(ARRAY[%s], NULL)::text[] FROM %s WHERE %s ORDER BY id LIMIT %d`,
-		t.labelSQL(), missing, t.table, anyNull, primaryKeySampleLimit))
+		`SELECT %s, %s, array_remove(ARRAY[%s], NULL)::text[] FROM %s WHERE %s ORDER BY %s LIMIT %d`,
+		rowKeySQL(t.keyCols), t.labelSQL(), missing, t.table, anyNull, quotedList(t.keyCols), primaryKeySampleLimit))
 	if err != nil {
 		return nil, app_errors.LogDatabaseError(err, "failed to read records without key values")
 	}
@@ -341,10 +358,10 @@ func (t keyTable) labelSQL() string {
 	return "''::text"
 }
 
-func (s *primaryKeyService) duplicates(table, keyObject, anyNull string) ([]dto.PrimaryKeyDuplicate, error) {
+func (s *primaryKeyService) duplicates(t keyTable, keyObject, anyNull string) ([]dto.PrimaryKeyDuplicate, error) {
 	rows, err := s.repo.DB.Query(fmt.Sprintf(
-		`SELECT %s AS k, count(*), (array_agg(id::bigint ORDER BY id))[1:%d] FROM %s WHERE NOT (%s) GROUP BY 1 HAVING count(*) > 1 ORDER BY 2 DESC, 1::text LIMIT %d`,
-		keyObject, primaryKeySampleLimit, table, anyNull, primaryKeySampleLimit))
+		`SELECT %s AS k, count(*), (array_agg(%s ORDER BY %s))[1:%d] FROM %s WHERE NOT (%s) GROUP BY 1 HAVING count(*) > 1 ORDER BY 2 DESC, 1::text LIMIT %d`,
+		keyObject, rowKeySQL(t.keyCols), quotedList(t.keyCols), primaryKeySampleLimit, t.table, anyNull, primaryKeySampleLimit))
 	if err != nil {
 		return nil, app_errors.LogDatabaseError(err, duplicateKeyReadFailed)
 	}
@@ -352,7 +369,7 @@ func (s *primaryKeyService) duplicates(table, keyObject, anyNull string) ([]dto.
 	duplicates := []dto.PrimaryKeyDuplicate{}
 	for rows.Next() {
 		var raw []byte
-		var ids pq.Int64Array
+		var ids pq.StringArray
 		var d dto.PrimaryKeyDuplicate
 		if err := rows.Scan(&raw, &d.Count, &ids); err != nil {
 			return nil, app_errors.LogDatabaseError(err, duplicateKeyReadFailed)
@@ -388,7 +405,7 @@ func violationMessage(d dto.PrimaryKeyViolationDetails) string {
 		}
 		ids := make([]string, len(dup.RecordIDs))
 		for i, id := range dup.RecordIDs {
-			ids[i] = fmt.Sprintf("#%d", id)
+			ids[i] = "#" + id
 		}
 		subject := "The value"
 		if len(d.Columns) > 1 {
@@ -422,9 +439,9 @@ func recordList(items []string, total int64) string {
 
 func recordLabel(r dto.PrimaryKeyRecord) string {
 	if r.Title == "" {
-		return fmt.Sprintf("#%d", r.ID)
+		return "#" + r.ID
 	}
-	return fmt.Sprintf("#%d %s", r.ID, r.Title)
+	return fmt.Sprintf("#%s %s", r.ID, r.Title)
 }
 
 func plural(n int64, one, many string) string {
@@ -445,10 +462,14 @@ func formatKeyValue(v interface{}) string {
 	}
 }
 
-// replaceKey swaps the primary key in one transaction. id stays NOT NULL and UNIQUE when it leaves the key,
-// because rows are still addressed by id.
+// replaceKey swaps the primary key in one transaction. Columns leaving the key (the default id column
+// included) become ordinary columns: no UNIQUE or NOT NULL is added on them.
 func (s *primaryKeyService) replaceKey(ctx context.Context, t keyTable, newCols []string) error {
-	keyName, idUnique, err := s.constraints(ctx, t.table)
+	// A table always has at least one primary key column
+	if len(newCols) == 0 {
+		return app_errors.PrimaryKeyRequired
+	}
+	keyName, err := s.keyConstraintName(ctx, t.table)
 	if err != nil {
 		return err
 	}
@@ -457,26 +478,13 @@ func (s *primaryKeyService) replaceKey(ctx context.Context, t keyTable, newCols 
 	if keyName != "" {
 		statements = append(statements, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT %s", t.table, quoteIdent(keyName)))
 	}
-	idInKey := slices.Contains(newCols, constant.PrimaryKeyIDColumn)
-	switch {
-	case !idInKey && idUnique == "":
-		statements = append(statements, fmt.Sprintf("ALTER TABLE %s ADD UNIQUE (%s)", t.table, quoteIdent(constant.PrimaryKeyIDColumn)))
-	case idInKey && idUnique != "" && len(newCols) == 1:
-		// A single-column key on id already makes it unique
-		statements = append(statements, fmt.Sprintf("ALTER TABLE %s DROP CONSTRAINT %s", t.table, quoteIdent(idUnique)))
-	}
-	statements = append(statements, fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s SET NOT NULL", t.table, quoteIdent(constant.PrimaryKeyIDColumn)))
-	// Fields leaving the key may be blank again
+	// Fields leaving the key may be blank again. The default id keeps its NOT NULL and uuid default.
 	for _, c := range t.keyCols {
 		if c != constant.PrimaryKeyIDColumn && !slices.Contains(newCols, c) {
 			statements = append(statements, fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s DROP NOT NULL", t.table, quoteIdent(c)))
 		}
 	}
-	quoted := make([]string, len(newCols))
-	for i, c := range newCols {
-		quoted[i] = quoteIdent(c)
-	}
-	statements = append(statements, fmt.Sprintf("ALTER TABLE %s ADD PRIMARY KEY (%s)", t.table, strings.Join(quoted, ", ")))
+	statements = append(statements, fmt.Sprintf("ALTER TABLE %s ADD PRIMARY KEY (%s)", t.table, quotedList(newCols)))
 
 	// The library's SetPrimaryKey keeps NOT NULL on fields leaving the key, so the statements are built here
 	if err := s.repo.SchemaService.ApplySQL(ctx, statements...); err != nil {
@@ -484,6 +492,29 @@ func (s *primaryKeyService) replaceKey(ctx context.Context, t keyTable, newCols 
 		return fmt.Errorf("%w: %s", app_errors.PrimaryKeyUpdateFailed, postgresMessage(t, err))
 	}
 	return nil
+}
+
+// quotedList renders quoted column names separated by commas, in the given order
+func quotedList(cols []string) string {
+	quoted := make([]string, len(cols))
+	for i, c := range cols {
+		quoted[i] = quoteIdent(c)
+	}
+	return strings.Join(quoted, ", ")
+}
+
+// rowKeySQL is the SQL expression that reads a record's row key (see package rowkey): the key value as text
+// for a single-column key, "k1." + base64url(JSON array of the values as text) for a composite key.
+func rowKeySQL(keyCols []string) string {
+	if len(keyCols) == 1 {
+		return quoteIdent(keyCols[0]) + "::text"
+	}
+	parts := make([]string, len(keyCols))
+	for i, c := range keyCols {
+		parts[i] = quoteIdent(c) + "::text"
+	}
+	return "concat('k1.', replace(translate(rtrim(encode(convert_to(jsonb_build_array(" + strings.Join(parts, ", ") +
+		")::text, 'UTF8'), 'base64'), '='), '+/', '-_'), chr(10), ''))"
 }
 
 // postgresMessage turns a Postgres error into an exact message, e.g. for records changed since validation:
@@ -508,22 +539,13 @@ func postgresMessage(t keyTable, err error) string {
 	return message
 }
 
-// constraints returns the primary key constraint name and the name of a UNIQUE constraint on id alone
-func (s *primaryKeyService) constraints(ctx context.Context, table string) (keyName, idUnique string, err error) {
+// keyConstraintName returns the name of the table's primary key constraint
+func (s *primaryKeyService) keyConstraintName(ctx context.Context, table string) (string, error) {
 	key, err := s.repo.SchemaService.GetPrimaryKey(ctx, table)
 	if err != nil {
-		return "", "", app_errors.LogDatabaseError(err, "failed to read table constraints")
+		return "", app_errors.LogDatabaseError(err, "failed to read table constraints")
 	}
-	uniques, err := s.repo.SchemaService.ListUniqueConstraints(ctx, table)
-	if err != nil {
-		return "", "", app_errors.LogDatabaseError(err, "failed to read table constraints")
-	}
-	for _, u := range uniques {
-		if len(u.Columns) == 1 && u.Columns[0] == constant.PrimaryKeyIDColumn {
-			return key.Name, u.Name, nil
-		}
-	}
-	return key.Name, "", nil
+	return key.Name, nil
 }
 
 func quotedTable(schemaName, tableName string) string {

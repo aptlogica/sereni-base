@@ -57,7 +57,7 @@ func (f *fakeWriter) UpdateRecordsForAPI(context.Context, string, tenant.Model, 
 	return nil, f.err
 }
 
-func (f *fakeWriter) DeleteRecordsForAPI(context.Context, string, tenant.Model, []int64) ([]int64, error) {
+func (f *fakeWriter) DeleteRecordsForAPI(context.Context, string, tenant.Model, []string) ([]string, error) {
 	return nil, f.err
 }
 
@@ -94,8 +94,8 @@ func q(s string) string { return regexp.QuoteMeta(s) }
 
 // expectBase expects the base lookup every request makes: found, at schema version 1
 func (m *mockAPI) expectBase() {
-	m.mock.ExpectQuery(q(`FROM "public".base_api a JOIN "public".bases b ON b.id = a.base_id WHERE a.public_id = $1 AND a.enabled = true`)).WithArgs(mockBS).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "workspace_id", "schema_version"}).AddRow(mockBaseID, mockWSID, 1))
+	m.mock.ExpectQuery(q(`FROM "public".base_api a JOIN "public".bases b ON b.id = a.base_id`)).WithArgs(mockBS).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "workspace_id", "schema_version", "settings", "owner"}).AddRow(mockBaseID, mockWSID, 1, "{}", ""))
 }
 
 // expectSchema expects the reads of the base, the table and its fields; extra
@@ -127,12 +127,15 @@ func (m *mockAPI) expectSchema(extra ...[3]string) {
 	for _, c := range extra {
 		add(c[0], c[1], "", "lookup", c[2], false)
 	}
+	m.expectDefaultKey()
 	m.mock.ExpectQuery(q(`FROM "public".columns WHERE model_id = $1`)).WithArgs(mockTableID).WillReturnRows(cols)
 }
 
 func (m *mockAPI) expectLinkTarget() {
 	m.mock.ExpectQuery(q(`FROM "public".models WHERE id = $1 AND base_id = $2`)).WithArgs(mockTargetID, mockBaseID).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "base_id", "title", "alias"}).AddRow(mockTargetID, mockBaseID, "Customers", "customers_x"))
+	// The linked table's primary key names its records in link objects and filters
+	m.expectDefaultKey()
 }
 
 // expectDefaultKey answers the primary key lookup of a record ID or key: the default key, id
@@ -188,8 +191,8 @@ func TestAPIListRecordsConvertsValuesAndPages(t *testing.T) {
 		`"title_x":"Hello","price_x":12.50,"status_x":"Open","tags_x":["red"],"at_x":"2026-11-03T04:45:00",` +
 		`"took_x":"90","extra_x":"{\"a\":1}","owners_x":"u1, u2","files_x":[{"id":"f1","title":"a.png","url":"http://x/a.png","size":10,"mime_type":"image/png","width":3}],` +
 		`"customer_x":[{"id":12},{"id":13}],"dup_1":"one","dup_2":"two","button_x":"ignored","total_x":"stale"}`
-	m.mock.ExpectQuery(q(`SELECT row_to_json(t)::text, json_build_array(t."price_x", t.id)::text FROM "public"."`+mockAlias+`" AS t `+
-		`WHERE ("status_x" = $1) ORDER BY t."price_x" DESC NULLS FIRST, t.id ASC NULLS LAST LIMIT $2`)).
+	m.mock.ExpectQuery(q(`SELECT row_to_json(t)::text, json_build_array(t."price_x", t."id")::text FROM "public"."`+mockAlias+`" AS t `+
+		`WHERE ("status_x" = $1) ORDER BY t."price_x" DESC NULLS FIRST, t."id" ASC NULLS LAST LIMIT $2`)).
 		WithArgs("Open", 2).
 		WillReturnRows(sqlmock.NewRows([]string{"row", "keys"}).AddRow(row, `[12.50, 5]`).
 			AddRow(strings.Replace(row, `"id":5`, `"id":6`, 1), `[12.50, 6]`))
@@ -235,8 +238,8 @@ func TestAPIListRecordsConvertsValuesAndPages(t *testing.T) {
 
 	// The next page starts after the last record (Price 12.50, id 5), with the exact values from the cursor;
 	// the schema comes from the cache
-	m.mock.ExpectQuery(q(`WHERE (("status_x" = $1)) AND ((t."price_x" < $2) OR (t."price_x" = $2 AND t.id > $3)) `+
-		`ORDER BY t."price_x" DESC NULLS FIRST, t.id ASC NULLS LAST LIMIT $4`)).WithArgs("Open", "12.50", "5", 2).
+	m.mock.ExpectQuery(q(`WHERE (("status_x" = $1)) AND ((t."price_x" < $2) OR (t."price_x" = $2 AND t."id" > $3)) `+
+		`ORDER BY t."price_x" DESC NULLS FIRST, t."id" ASC NULLS LAST LIMIT $4`)).WithArgs("Open", "12.50", "5", 2).
 		WillReturnRows(sqlmock.NewRows([]string{"row", "keys"}))
 	m.expectDefaultKey()
 	w, res = m.do("GET", ordersURL+"/records?limit=1&filter[Status]=Open&sort=-Price&cursor="+url.QueryEscape(next), nil)
@@ -268,6 +271,7 @@ func TestAPIQueryRecordsTakesPostAndQueryMethods(t *testing.T) {
 
 	// QUERY runs the same handler; a cursor from POST carries on with QUERY
 	m.mock.ExpectQuery(q(`"status_x" = $1`)).WithArgs("Open", 2).WillReturnRows(pageRows())
+	m.expectDefaultKey() // the table's key and the linked table's key
 	m.expectDefaultKey()
 	w, res2 := m.do("QUERY", ordersURL+"/records/query", body)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -276,7 +280,7 @@ func TestAPIQueryRecordsTakesPostAndQueryMethods(t *testing.T) {
 	body["cursor"] = next
 	// The last record had no Price; sorted descending, empty values come first, so every priced record and
 	// the empty ones with a higher id come after it
-	m.mock.ExpectQuery(q(`AND ((t."price_x" IS NOT NULL) OR (t."price_x" IS NULL AND t.id > $2))`)).WithArgs("Open", "5", 2).
+	m.mock.ExpectQuery(q(`AND ((t."price_x" IS NOT NULL) OR (t."price_x" IS NULL AND t."id" > $2))`)).WithArgs("Open", "5", 2).
 		WillReturnRows(sqlmock.NewRows([]string{"row", "keys"}))
 	m.expectDefaultKey()
 	w, _ = m.do("QUERY", ordersURL+"/records/query", body)
@@ -325,9 +329,8 @@ func TestAPIQueryRecordsRejectsURLOptions(t *testing.T) {
 	// Parameters that aren't options (cache busters, tracking tags) are ignored
 	m := newMockAPI(t, 600)
 	m.expectSchema()
-	m.mock.ExpectQuery(q(`SELECT row_to_json(t)::text, json_build_array(t.id)::text FROM`)).WillReturnRows(sqlmock.NewRows([]string{"row", "keys"}))
+	m.mock.ExpectQuery(q(`SELECT row_to_json(t)::text, json_build_array(t."id")::text FROM`)).WillReturnRows(sqlmock.NewRows([]string{"row", "keys"}))
 	m.expectDefaultKey()
-	m.expectLinkTarget()
 	w, _ := m.do("POST", ordersURL+"/records/query?_=1699999999&utm_source=x", map[string]interface{}{})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.NoError(t, m.mock.ExpectationsWereMet())
@@ -352,7 +355,11 @@ func TestAPIListRecordsBadQueries(t *testing.T) {
 			m := newMockAPI(t, 600)
 			m.expectSchema()
 			if strings.Contains(query, "Customer") {
+				// The linked table and its primary key: the value is read against it
 				m.expectLinkTarget()
+			}
+			if strings.Contains(query, "cursor") {
+				m.expectDefaultKey() // the sort, which the cursor is read against, ends with the primary key
 			}
 			w, res := m.do("GET", ordersURL+"/records?"+query, nil)
 			require.NotNil(t, res.Error, w.Body.String())
@@ -486,11 +493,12 @@ func TestAPIMissingColumnIsSchemaChangedOnlyAfterAChange(t *testing.T) {
 		m.noBase = true
 		m.expectBase() // the request starts at schema version 1
 		m.expectSchema()
+		m.expectDefaultKey() // the list's sort ends with the primary key
 		m.mock.ExpectQuery(q(`SELECT row_to_json(t)::text`)).
 			WillReturnError(&pq.Error{Code: "42703", Message: `column "price_x" does not exist`})
 		// The check: the base read again
-		m.mock.ExpectQuery(q(`FROM "public".base_api a JOIN "public".bases b ON b.id = a.base_id WHERE a.public_id = $1 AND a.enabled = true`)).WithArgs(mockBS).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "workspace_id", "schema_version"}).AddRow(mockBaseID, mockWSID, tc.versionAfter))
+		m.mock.ExpectQuery(q(`FROM "public".base_api a JOIN "public".bases b ON b.id = a.base_id`)).WithArgs(mockBS).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "workspace_id", "schema_version", "settings", "owner"}).AddRow(mockBaseID, mockWSID, tc.versionAfter, "{}", ""))
 
 		w, res := m.do("GET", ordersURL+"/records", nil)
 		assert.Equal(t, tc.status, w.Code, tc.code)
@@ -660,19 +668,20 @@ func TestAPILinkObjectsCarryLookups(t *testing.T) {
 			AddRow(`{"id":6,"customer_x":null}`, `[6]`)
 	}
 	values := func(id12, id13 interface{}) *sqlmock.Rows {
-		return sqlmock.NewRows([]string{"id", "v"}).AddRow(12, id12).AddRow(13, id13)
+		return sqlmock.NewRows([]string{"k", "v"}).AddRow(`{"id": 12}`, id12).AddRow(`{"id": 13}`, id13)
 	}
-	m.mock.ExpectQuery(q(`FROM "public"."` + mockAlias + `" AS t ORDER BY t.id ASC NULLS LAST`)).WillReturnRows(listRows())
+	m.mock.ExpectQuery(q(`FROM "public"."` + mockAlias + `" AS t ORDER BY t."id" ASC NULLS LAST`)).WillReturnRows(listRows())
 	m.expectDefaultKey()
 	m.expectLinkTarget()
+	m.expectDefaultKey()
 	m.mock.ExpectQuery(q(`FROM "public".columns WHERE model_id = $1`)).WithArgs(mockTargetID).WillReturnRows(
 		sqlmock.NewRows([]string{"id", "title", "column_name", "uidt", "dt", "meta", "system", "order_index"}).
 			AddRow("bbbbbbbb-0000-0000-0000-000000000001", "Id", "id", "number", "", "{}", true, 0).
 			AddRow(targetName, "Name", "name_x", "text", "", "{}", false, 1).
 			AddRow(targetEmail, "Email", "email_x", "email", "", "{}", false, 2))
-	m.mock.ExpectQuery(q(`SELECT x.id, (to_jsonb(x) -> $1)::text FROM "public"."customers_x"`)).
+	m.mock.ExpectQuery(q(`SELECT jsonb_build_object('id', "x"."id")::text, (to_jsonb(x) -> $1)::text FROM "public"."customers_x"`)).
 		WithArgs("name_x", sqlmock.AnyArg()).WillReturnRows(values(`"Asha"`, `"Ravi"`))
-	m.mock.ExpectQuery(q(`SELECT x.id, (to_jsonb(x) -> $1)::text FROM "public"."customers_x"`)).
+	m.mock.ExpectQuery(q(`SELECT jsonb_build_object('id', "x"."id")::text, (to_jsonb(x) -> $1)::text FROM "public"."customers_x"`)).
 		WithArgs("email_x", sqlmock.AnyArg()).WillReturnRows(values(`"asha@example.com"`, nil))
 
 	w, res := m.do("GET", ordersURL+"/records?select=Title,Customer", nil)
@@ -690,9 +699,10 @@ func TestAPILinkObjectsCarryLookups(t *testing.T) {
 	assert.Contains(t, string(res.Data), `{"id":"rec_12","Name":"Asha","Email":"asha@example.com"}`, "id first, then the lookups in order")
 
 	// A selected lookup brings its link with only that lookup, keyed by ID with keys=id
-	m.mock.ExpectQuery(q(`FROM "public"."` + mockAlias + `" AS t ORDER BY t.id ASC NULLS LAST`)).WillReturnRows(listRows())
+	m.mock.ExpectQuery(q(`FROM "public"."` + mockAlias + `" AS t ORDER BY t."id" ASC NULLS LAST`)).WillReturnRows(listRows())
+	m.expectDefaultKey() // the table's key and the linked table's key
 	m.expectDefaultKey()
-	m.mock.ExpectQuery(q(`SELECT x.id, (to_jsonb(x) -> $1)::text FROM "public"."customers_x"`)).
+	m.mock.ExpectQuery(q(`SELECT jsonb_build_object('id', "x"."id")::text, (to_jsonb(x) -> $1)::text FROM "public"."customers_x"`)).
 		WithArgs("email_x", sqlmock.AnyArg()).WillReturnRows(values(`"asha@example.com"`, nil))
 	w, res = m.do("GET", ordersURL+"/records?select=Customer%20email&keys=id", nil)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -723,23 +733,18 @@ func TestAPILinkObjectsCarryLookups(t *testing.T) {
 		issues[d.Field] = d.Issue
 	}
 	assert.Equal(t, "is read-only", issues["Customer name"])
-	assert.Equal(t, "must be an array of record IDs like rec_12, or of objects with an id", issues["Customer"])
+	assert.Equal(t, "must be an array of the linked records' IDs, or of objects with an id", issues["Customer"])
 }
 
 // An empty body, an empty where or a bare filter= lists every record, as no filter does
 func TestAPIEmptyFiltersListEverything(t *testing.T) {
 	m := newMockAPI(t, 600)
 	m.expectSchema()
-	first := true
 	unfiltered := func() {
 		// No WHERE between the table and the order
-		m.mock.ExpectQuery(q(`FROM "public"."` + mockAlias + `" AS t ORDER BY t.id ASC NULLS LAST`)).
+		m.mock.ExpectQuery(q(`FROM "public"."` + mockAlias + `" AS t ORDER BY t."id" ASC NULLS LAST`)).
 			WillReturnRows(sqlmock.NewRows([]string{"row", "keys"}))
 		m.expectDefaultKey()
-		if first {
-			m.expectLinkTarget() // then cached
-			first = false
-		}
 	}
 	for _, body := range []interface{}{nil, map[string]interface{}{}, map[string]interface{}{"where": map[string]interface{}{}},
 		map[string]interface{}{"where": nil}, map[string]interface{}{"where": map[string]interface{}{"match": "all", "conditions": []interface{}{}}}} {

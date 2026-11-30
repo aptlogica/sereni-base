@@ -17,6 +17,7 @@ import (
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
+	"github.com/aptlogica/sereni-base/internal/rowkey"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
 	services "github.com/aptlogica/sereni-base/internal/services/table"
 	"github.com/aptlogica/sereni-base/internal/utils/helpers"
@@ -475,7 +476,7 @@ func TestParseColumnSplitHelpers(t *testing.T) {
 
 func TestRowBuilders(t *testing.T) {
 	row := map[string]interface{}{
-		"id":    uuid.New().String(),
+		services.DataToolRowKeyField:    uuid.New().String(),
 		"first": " Alice ",
 		"last":  "Smith",
 		"num":   7,
@@ -525,8 +526,8 @@ func TestExtractSubstringHelpers(t *testing.T) {
 
 	updates, updated, skipped := func() ([]dto.UpdateColumnValueRequest, int, int) {
 		rows := []map[string]interface{}{
-			{"id": 1, "email": "user@example.com"},
-			{"id": 2, "email": "plain"},
+			{services.DataToolRowKeyField: 1, "email": "user@example.com"},
+			{services.DataToolRowKeyField: 2, "email": "plain"},
 			{"email": "missing id"},
 		}
 		req := dto.ExtractSubstringRequest{StartAfter: "", EndBefore: ""}
@@ -550,7 +551,7 @@ func TestSplitColumnsAndOrderIndexes(t *testing.T) {
 
 func TestBuildSplitUpdatesForRowAndCollectTokens(t *testing.T) {
 	strat, _ := services.ParseSeparator(dto.SplitByRequest{Config: map[string]interface{}{"separator": ","}, Type: "separator"})
-	row := map[string]interface{}{"id": "1", "col": "a,b,c"}
+	row := map[string]interface{}{services.DataToolRowKeyField: "1", "col": "a,b,c"}
 	updates := services.BuildSplitUpdatesForRow(row, "col", []string{"c1", "c2", "c3"}, strat, 3)
 	if len(updates) != 3 || updates[0].Value != "a" {
 		t.Fatalf("BuildSplitUpdatesForRow failed: %#v", updates)
@@ -563,8 +564,8 @@ func TestBuildSplitUpdatesForRowAndCollectTokens(t *testing.T) {
 
 func TestBuildTrimUpdatesPublic(t *testing.T) {
 	rows := []map[string]interface{}{
-		{"id": 1, "name": " Alice "},
-		{"id": 2, "name": "Bob"},
+		{services.DataToolRowKeyField: 1, "name": " Alice "},
+		{services.DataToolRowKeyField: 2, "name": "Bob"},
 	}
 	updates, res := services.BuildTrimUpdatesPublic(rows, []string{"name"}, "trim_both")
 	if res.TotalRows != 2 {
@@ -579,8 +580,8 @@ func TestBuildTrimUpdatesPublic(t *testing.T) {
 }
 
 func TestBuildTrimUpdatesForRowPublic(t *testing.T) {
-	row := map[string]interface{}{"id": 10, "col1": " x ", "col2": nil}
-	updates, skipped, updated := services.BuildTrimUpdatesForRowPublic(row["id"], row, []string{"col1", "col2"}, "trim_both")
+	row := map[string]interface{}{services.DataToolRowKeyField: 10, "col1": " x ", "col2": nil}
+	updates, skipped, updated := services.BuildTrimUpdatesForRowPublic(row[services.DataToolRowKeyField], row, []string{"col1", "col2"}, "trim_both")
 	if skipped != 1 {
 		t.Fatalf("BuildTrimUpdatesForRowPublic skipped unexpected: %d", skipped)
 	}
@@ -593,29 +594,29 @@ func TestBuildTrimUpdatesForRowPublic(t *testing.T) {
 }
 
 func TestCaseNormalizationAndFindReplaceBuildersPublic(t *testing.T) {
-	rows := []map[string]interface{}{{"id": 1, "name": "Alice"}, {"id": 2, "name": "alice"}}
+	rows := []map[string]interface{}{{services.DataToolRowKeyField: 1, "name": "Alice"}, {services.DataToolRowKeyField: 2, "name": "alice"}}
 	updates, res := services.BuildCaseNormalizationUpdatesPublic(rows, []string{"name"}, "uppercase")
 	if res.TotalRows != 2 || len(updates) == 0 {
 		t.Fatalf("BuildCaseNormalizationUpdatesPublic unexpected: %+v %#v", res, updates)
 	}
 
-	row := map[string]interface{}{"id": 1, "txt": "Hello world"}
+	row := map[string]interface{}{services.DataToolRowKeyField: 1, "txt": "Hello world"}
 	ignoreRe := regexp.MustCompile(`(?i)` + regexp.QuoteMeta("hello"))
-	ups, skipped, updated, matched, updatedCount := services.BuildFindReplaceUpdatesForRowPublic(row["id"], row, []string{"txt"}, "Hello", "Hi", "ignore_case", ignoreRe)
+	ups, skipped, updated, matched, updatedCount := services.BuildFindReplaceUpdatesForRowPublic(row[services.DataToolRowKeyField], row, []string{"txt"}, "Hello", "Hi", "ignore_case", ignoreRe)
 	if matched != 1 || updatedCount != 1 || !updated || len(ups) != 1 || skipped != 0 {
 		t.Fatalf("BuildFindReplaceUpdatesForRowPublic failed: matched=%d updatedCount=%d updated=%v skipped=%d ups=%v", matched, updatedCount, updated, skipped, ups)
 	}
 }
 
 func TestRemoveFormattingAndSpecialCharsPublic(t *testing.T) {
-	row := map[string]interface{}{"id": 1, "amt": "$1,234.00", "col": "a@b!c"}
+	row := map[string]interface{}{services.DataToolRowKeyField: 1, "amt": "$1,234.00", "col": "a@b!c"}
 	// Remove formatting
 	ups, status := services.BuildRemoveFormattingUpdatesForRowPublic(row, "currency", nil, []string{"amt"})
 	if status == 0 && len(ups) == 0 {
 		t.Fatalf("BuildRemoveFormattingUpdatesForRowPublic expected updates")
 	}
 	// Remove special characters
-	ups2, skipped, updated, matched, updatedCount := services.BuildRemoveSpecialCharactersUpdatesForRowPublic(row["id"], row, []string{"col"}, "symbols", nil)
+	ups2, skipped, updated, matched, updatedCount := services.BuildRemoveSpecialCharactersUpdatesForRowPublic(row[services.DataToolRowKeyField], row, []string{"col"}, "symbols", nil)
 	if matched != 1 || updatedCount != 1 || !updated || len(ups2) != 1 || skipped != 0 {
 		t.Fatalf("BuildRemoveSpecialCharactersUpdatesForRowPublic failed: matched=%d updated=%d updatedFlag=%v skipped=%d ups=%v", matched, updatedCount, updated, skipped, ups2)
 	}
@@ -625,11 +626,11 @@ func TestDuplicateQueryBuildersAndParseStrategyPublic(t *testing.T) {
 	if !services.DetermineMatchCasePublic("remove_duplicates_matchCase") {
 		t.Fatalf("DetermineMatchCasePublic expected true")
 	}
-	del := services.BuildDeleteDuplicatesQueryPublic("sch.tab", "a, b", "id", "cond=1")
+	del := services.BuildDeleteDuplicatesQueryPublic("sch.tab", rowkey.Key{"id"}, "a, b", "id", "cond=1")
 	if !strings.Contains(del, "DELETE FROM") {
 		t.Fatalf("BuildDeleteDuplicatesQueryPublic unexpected: %s", del)
 	}
-	upd := services.BuildUpdateDuplicatesQueryPublic("sch.tab", "a, b", "id", "cond=1", "set x=1")
+	upd := services.BuildUpdateDuplicatesQueryPublic("sch.tab", rowkey.Key{"id"}, "a, b", "id", "cond=1", "set x=1")
 	if !strings.Contains(upd, "UPDATE") {
 		t.Fatalf("BuildUpdateDuplicatesQueryPublic unexpected: %s", upd)
 	}
@@ -637,7 +638,7 @@ func TestDuplicateQueryBuildersAndParseStrategyPublic(t *testing.T) {
 	if expr == "" || nullChecks == "" {
 		t.Fatalf("BuildDuplicateKeyExpressionsPublic empty")
 	}
-	if services.BuildDuplicateKeepOrderByPublic("keep_latest_updated") == "" {
+	if services.BuildDuplicateKeepOrderByPublic(rowkey.Key{"id"}, "keep_latest_updated") == "" {
 		t.Fatalf("BuildDuplicateKeepOrderByPublic empty")
 	}
 	// ParseColumnSplitStrategyPublic
@@ -648,8 +649,8 @@ func TestDuplicateQueryBuildersAndParseStrategyPublic(t *testing.T) {
 }
 
 func TestBuildCaseNormalizationUpdatesForRowPublic(t *testing.T) {
-	row := map[string]interface{}{"id": 5, "name": "Bob"}
-	updates, skipped, updated := services.BuildCaseNormalizationUpdatesForRowPublic(row["id"], row, []string{"name"}, "uppercase")
+	row := map[string]interface{}{services.DataToolRowKeyField: 5, "name": "Bob"}
+	updates, skipped, updated := services.BuildCaseNormalizationUpdatesForRowPublic(row[services.DataToolRowKeyField], row, []string{"name"}, "uppercase")
 	if skipped != 0 || !updated || len(updates) != 1 {
 		t.Fatalf("BuildCaseNormalizationUpdatesForRowPublic failed: skipped=%d updated=%v updates=%v", skipped, updated, updates)
 	}
@@ -659,7 +660,7 @@ func TestBuildCaseNormalizationUpdatesForRowPublic(t *testing.T) {
 }
 
 func TestBuildFindReplaceUpdatesPublic(t *testing.T) {
-	rows := []map[string]interface{}{{"id": 1, "txt": "Hello world"}}
+	rows := []map[string]interface{}{{services.DataToolRowKeyField: 1, "txt": "Hello world"}}
 	ignoreRe := regexp.MustCompile(`(?i)` + regexp.QuoteMeta("hello"))
 	updates, res := services.BuildFindReplaceUpdatesPublic(rows, []string{"txt"}, "Hello", "Hi", "ignore_case", ignoreRe)
 	if res.TotalMatched == 0 || len(updates) != 1 {
@@ -668,7 +669,7 @@ func TestBuildFindReplaceUpdatesPublic(t *testing.T) {
 }
 
 func TestBuildRemoveFormattingUpdatesPublic(t *testing.T) {
-	rows := []map[string]interface{}{{"id": 1, "amt": "$1,234.00"}}
+	rows := []map[string]interface{}{{services.DataToolRowKeyField: 1, "amt": "$1,234.00"}}
 	updates, res := services.BuildRemoveFormattingUpdatesPublic(rows, "currency", nil, []string{"amt"})
 	if res.UpdatedRecords == 0 || len(updates) == 0 {
 		t.Fatalf("BuildRemoveFormattingUpdatesPublic unexpected: %+v %#v", res, updates)
@@ -676,7 +677,7 @@ func TestBuildRemoveFormattingUpdatesPublic(t *testing.T) {
 }
 
 func TestBuildRemoveSpecialCharactersUpdatesPublic(t *testing.T) {
-	rows := []map[string]interface{}{{"id": 1, "col": "a@b!c"}}
+	rows := []map[string]interface{}{{services.DataToolRowKeyField: 1, "col": "a@b!c"}}
 	updates, res := services.BuildRemoveSpecialCharactersUpdatesPublic(rows, []string{"col"}, "symbols", nil)
 	if res.TotalMatched == 0 || len(updates) == 0 {
 		t.Fatalf("BuildRemoveSpecialCharactersUpdatesPublic unexpected: %+v %#v", res, updates)
@@ -787,8 +788,8 @@ func TestGetSplitSQLArrayExprPublic(t *testing.T) {
 
 func TestBuildMergeUpdatesPublic(t *testing.T) {
 	rows := []map[string]interface{}{
-		{"id": 1, "a": "x", "b": "y"},
-		{"id": 2, "a": " ", "b": nil},
+		{services.DataToolRowKeyField: 1, "a": "x", "b": "y"},
+		{services.DataToolRowKeyField: 2, "a": " ", "b": nil},
 	}
 	updates, res := services.BuildMergeUpdatesPublic(rows, []string{"a", "b"}, ",", "merged")
 	if res.TotalUpdated == 0 || len(updates) == 0 {
@@ -925,21 +926,21 @@ func TestAdditionalPureFunctionBranches(t *testing.T) {
 	}
 
 	// BuildCaseNormalizationUpdates: rows with missing id should count skipped
-	rows := []map[string]interface{}{{"name": "x"}, {"id": 1, "name": "x"}}
+	rows := []map[string]interface{}{{"name": "x"}, {services.DataToolRowKeyField: 1, "name": "x"}}
 	ups, res := services.BuildCaseNormalizationUpdatesPublic(rows, []string{"name"}, "uppercase")
 	if res.TotalRowsSkipped == 0 {
 		t.Fatalf("BuildCaseNormalizationUpdatesPublic expected skipped rows: %+v %#v", res, ups)
 	}
 
 	// BuildFindReplaceUpdates: missing id and non-string values should increase skipped
-	rows2 := []map[string]interface{}{{"name": nil}, {"id": 2, "name": 123}}
+	rows2 := []map[string]interface{}{{"name": nil}, {services.DataToolRowKeyField: 2, "name": 123}}
 	ups2, res2 := services.BuildFindReplaceUpdatesPublic(rows2, []string{"name"}, "a", "b", "match_case", nil)
 	if res2.TotalSkipped == 0 {
 		t.Fatalf("BuildFindReplaceUpdatesPublic expected skipped entries: %+v %#v", res2, ups2)
 	}
 
 	// BuildRemoveSpecialCharactersUpdatesPublic should handle missing id
-	rows3 := []map[string]interface{}{{"col": "a@b"}, {"id": 1, "col": "a@b"}}
+	rows3 := []map[string]interface{}{{"col": "a@b"}, {services.DataToolRowKeyField: 1, "col": "a@b"}}
 	ups3, res3 := services.BuildRemoveSpecialCharactersUpdatesPublic(rows3, []string{"col"}, "symbols", nil)
 	if res3.TotalRowsSkipped == 0 {
 		t.Fatalf("BuildRemoveSpecialCharactersUpdatesPublic expected skipped rows: %+v %#v", res3, ups3)
@@ -1124,6 +1125,8 @@ func setupEnhancementFixture(t *testing.T, cols []tenant.Column) *enhancementTes
 	model := tenant.Model{ID: modelID, BaseID: baseID, Alias: "tbl", CreatedBy: "u", UpdatedBy: "u", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
 	mockModel.On("GetModelByID", mock.Anything, "schema", modelID.String()).Return(model, nil)
 	mockColumn.On("GetColumnByModelID", mock.Anything, "schema", modelID.String()).Return(cols, nil)
+	mockTable.On("GetByFunction", mock.Anything, "public.link_key_columns", mock.Anything).
+		Return([]map[string]interface{}{{"link_key_columns": "{id}"}}, nil).Maybe()
 
 	return &enhancementTestFixture{
 		svc: svc, mockTable: mockTable, mockModel: mockModel, mockColumn: mockColumn,
@@ -1233,31 +1236,31 @@ func TestFormattingAndBuilderEdgeCases(t *testing.T) {
 	if len(updates) != 0 || res.TotalRows != 0 {
 		t.Fatalf("BuildTrimUpdatesPublic empty rows failed: %#v %+v", updates, res)
 	}
-	row := map[string]interface{}{"id": 1, "name": "same", "num": 1}
-	ups, skipped, updated := services.BuildTrimUpdatesForRowPublic(row["id"], row, []string{"name", "num"}, "trim_both")
+	row := map[string]interface{}{services.DataToolRowKeyField: 1, "name": "same", "num": 1}
+	ups, skipped, updated := services.BuildTrimUpdatesForRowPublic(row[services.DataToolRowKeyField], row, []string{"name", "num"}, "trim_both")
 	if skipped != 2 || updated || len(ups) != 0 {
 		t.Fatalf("BuildTrimUpdatesForRowPublic skip branches failed: %d %v %#v", skipped, updated, ups)
 	}
-	ups2, skipped2, updated2 := services.BuildCaseNormalizationUpdatesForRowPublic(row["id"], row, []string{"name", "num"}, "lowercase")
+	ups2, skipped2, updated2 := services.BuildCaseNormalizationUpdatesForRowPublic(row[services.DataToolRowKeyField], row, []string{"name", "num"}, "lowercase")
 	if skipped2 != 2 || updated2 || len(ups2) != 0 {
 		t.Fatalf("BuildCaseNormalizationUpdatesForRowPublic skip branches failed: %d %v %#v", skipped2, updated2, ups2)
 	}
 	ignoreRe := regexp.MustCompile(`(?i)x`)
-	ups3, skipped3, updated3, matched3, updatedCount3 := services.BuildFindReplaceUpdatesForRowPublic(row["id"], row, []string{"name"}, "x", "y", "ignore_case", ignoreRe)
+	ups3, skipped3, updated3, matched3, updatedCount3 := services.BuildFindReplaceUpdatesForRowPublic(row[services.DataToolRowKeyField], row, []string{"name"}, "x", "y", "ignore_case", ignoreRe)
 	if matched3 != 0 || updatedCount3 != 0 || updated3 || len(ups3) != 0 || skipped3 != 1 {
 		t.Fatalf("BuildFindReplaceUpdatesForRowPublic no match failed: matched=%d updated=%d skipped=%d", matched3, updatedCount3, skipped3)
 	}
 	matchRe := regexp.MustCompile(`(?i)same`)
-	ups4, _, updated4, matched4, updatedCount4 := services.BuildFindReplaceUpdatesForRowPublic(row["id"], row, []string{"name"}, "same", "same", "ignore_case", matchRe)
+	ups4, _, updated4, matched4, updatedCount4 := services.BuildFindReplaceUpdatesForRowPublic(row[services.DataToolRowKeyField], row, []string{"name"}, "same", "same", "ignore_case", matchRe)
 	if matched4 != 1 || updatedCount4 != 0 || updated4 || len(ups4) != 0 {
 		t.Fatalf("BuildFindReplaceUpdatesForRowPublic matched unchanged failed: matched=%d updated=%d updatedFlag=%v", matched4, updatedCount4, updated4)
 	}
-	rowFmt := map[string]interface{}{"id": 1, "amt": "$10.00", "note": "ok"}
-	ups5, status := services.BuildRemoveFormattingUpdatesForRowPublic(rowFmt, "currency", nil, []string{"id", "amt", "note"})
+	rowFmt := map[string]interface{}{services.DataToolRowKeyField: 1, "amt": "$10.00", "note": "ok"}
+	ups5, status := services.BuildRemoveFormattingUpdatesForRowPublic(rowFmt, "currency", nil, []string{"amt", "note"})
 	if status == 0 && len(ups5) == 0 {
 		t.Fatalf("BuildRemoveFormattingUpdatesForRowPublic expected formatting update")
 	}
-	ups6, skipped6, updated6, matched6, updatedCount6 := services.BuildRemoveSpecialCharactersUpdatesForRowPublic(row["id"], row, []string{"name"}, "symbols", nil)
+	ups6, skipped6, updated6, matched6, updatedCount6 := services.BuildRemoveSpecialCharactersUpdatesForRowPublic(row[services.DataToolRowKeyField], row, []string{"name"}, "symbols", nil)
 	if matched6 != 0 || updatedCount6 != 0 || updated6 || len(ups6) != 0 || skipped6 != 1 {
 		t.Fatalf("BuildRemoveSpecialCharactersUpdatesForRowPublic no symbols failed")
 	}
@@ -1280,10 +1283,10 @@ func TestSplitParseAndDuplicateEdgeCases(t *testing.T) {
 	if !services.DetermineMatchCasePublic("unknown_mode") {
 		t.Fatalf("DetermineMatchCasePublic default expected true")
 	}
-	if keepLast := services.BuildDuplicateKeepOrderByPublic("keep_last"); !strings.Contains(keepLast, "DESC") {
+	if keepLast := services.BuildDuplicateKeepOrderByPublic(rowkey.Key{"id"}, "keep_last"); !strings.Contains(keepLast, "DESC") {
 		t.Fatalf("BuildDuplicateKeepOrderByPublic keep_last failed: %s", keepLast)
 	}
-	if keepFirst := services.BuildDuplicateKeepOrderByPublic("keep_first"); !strings.Contains(keepFirst, "ASC") {
+	if keepFirst := services.BuildDuplicateKeepOrderByPublic(rowkey.Key{"id"}, "keep_first"); !strings.Contains(keepFirst, "ASC") {
 		t.Fatalf("BuildDuplicateKeepOrderByPublic default failed: %s", keepFirst)
 	}
 	if _, err := services.ParseColumnSplitStrategyPublic(dto.SplitByRequest{Type: "fixedLength", Config: map[string]interface{}{"action": "after", "value": 2}}); err != nil {
@@ -1319,7 +1322,7 @@ func TestSplitParseAndDuplicateEdgeCases(t *testing.T) {
 	if parts := services.SplitStringInGo("a,b", sepStrat); len(parts) != 2 {
 		t.Fatalf("SplitStringInGo separator failed: %#v", parts)
 	}
-	updates := services.BuildSplitUpdatesForRow(map[string]interface{}{"id": 1, "col": 123}, "col", []string{"c1"}, sepStrat, 1)
+	updates := services.BuildSplitUpdatesForRow(map[string]interface{}{services.DataToolRowKeyField: 1, "col": 123}, "col", []string{"c1"}, sepStrat, 1)
 	if len(updates) != 1 || updates[0].Value != nil {
 		t.Fatalf("BuildSplitUpdatesForRow non-string value failed: %#v", updates)
 	}
@@ -2271,4 +2274,22 @@ func TestColumnSplitFinalizeFailureRollsBack(t *testing.T) {
 		t.Fatalf("expected finalize error")
 	}
 	f.mockColumn.AssertCalled(t, "DeleteColumn", mock.Anything, f.schema, createdID.String())
+}
+
+func TestDuplicateQueriesUseTheTableKey(t *testing.T) {
+	composite := rowkey.Key{"code", "year"}
+	del := services.BuildDeleteDuplicatesQueryPublic("sch.tab", composite, "a", "o", "c")
+	if !strings.Contains(del, `("code", "year") IN (`) || strings.Contains(del, " id") {
+		t.Fatalf("delete query must use the key columns: %s", del)
+	}
+	upd := services.BuildUpdateDuplicatesQueryPublic("sch.tab", composite, "a", "o", "c", "x = NULL")
+	if !strings.Contains(upd, `target."code" = d."code" AND target."year" = d."year"`) {
+		t.Fatalf("update query must join on the key columns: %s", upd)
+	}
+	if got := services.BuildDuplicateKeepOrderByPublic(composite, "keep_last"); got != `"created_time" DESC, "code" DESC, "year" DESC` {
+		t.Fatalf("unexpected order: %s", got)
+	}
+	if got := services.BuildDuplicateKeepOrderByPublic(rowkey.Key{"id"}, "keep_first"); got != `"created_time" ASC, "id" ASC` {
+		t.Fatalf("unexpected default order: %s", got)
+	}
 }

@@ -1752,7 +1752,7 @@ func TestTableHandler_UpdateRow_SuccessWithMultipleValues(t *testing.T) {
 		InsertRowData(gomock.Any(), "test", gomock.Any()).
 		DoAndReturn(func(ctx context.Context, schemaName string, req dto.InsertRowDataRequest) (dto.RecordResponse, error) {
 			assert.Equal(t, modelID, req.ModelID)
-			assert.Equal(t, 7, req.RowId)
+			assert.Equal(t, "7", req.RowId)
 			assert.Equal(t, "user123", req.UpdatedBy)
 			return dto.RecordResponse{Record: map[string]interface{}{"id": req.RowId, "column_id": req.ColumnId}}, nil
 		}).
@@ -1761,7 +1761,7 @@ func TestTableHandler_UpdateRow_SuccessWithMultipleValues(t *testing.T) {
 
 	body, _ := json.Marshal(dto.UpdateRowRequest{
 		ModelID: modelID,
-		RowId:   7,
+		RowId: "7",
 		Values: map[string]interface{}{
 			uuid.New().String(): "value",
 			uuid.New().String(): nil,
@@ -1789,7 +1789,7 @@ func TestTableHandler_UpdateRow_ServiceError(t *testing.T) {
 
 	body, _ := json.Marshal(dto.UpdateRowRequest{
 		ModelID: uuid.New().String(),
-		RowId:   7,
+		RowId: "7",
 		Values:  map[string]interface{}{uuid.New().String(): "value"},
 	})
 	w := httptest.NewRecorder()
@@ -1814,8 +1814,8 @@ func TestTableHandler_InsertRowDataForLinks_Success(t *testing.T) {
 	body, _ := json.Marshal(dto.UpdateRowDataLinksRequest{
 		ModelID:     uuid.New().String(),
 		ColumnId:    uuid.New().String(),
-		SourceRowId: 1,
-		TargetRowId: 2,
+		SourceRowId: "1",
+		TargetRowId: "2",
 		Action:      "link",
 	})
 	w := httptest.NewRecorder()
@@ -1853,8 +1853,8 @@ func TestTableHandler_InsertRowDataForLinks_ServiceError(t *testing.T) {
 	body, _ := json.Marshal(dto.UpdateRowDataLinksRequest{
 		ModelID:     uuid.New().String(),
 		ColumnId:    uuid.New().String(),
-		SourceRowId: 1,
-		TargetRowId: 2,
+		SourceRowId: "1",
+		TargetRowId: "2",
 		Action:      "link",
 	})
 	w := httptest.NewRecorder()
@@ -1982,7 +1982,7 @@ func TestTableHandler_UpdateAttachment_ServiceError(t *testing.T) {
 	body, _ := json.Marshal(dto.UpdateAttachmentRequest{
 		ModelID:  uuid.New().String(),
 		ColumnId: uuid.New().String(),
-		RowId:    1,
+		RowId: "1",
 		AssetId:  uuid.New().String(),
 		Content:  dto.AssetUpdate{Title: &title},
 	})
@@ -2009,7 +2009,7 @@ func TestTableHandler_UpdateAttachment_Success(t *testing.T) {
 	body, _ := json.Marshal(dto.UpdateAttachmentRequest{
 		ModelID:  uuid.New().String(),
 		ColumnId: uuid.New().String(),
-		RowId:    1,
+		RowId: "1",
 		AssetId:  uuid.New().String(),
 		Content:  dto.AssetUpdate{Title: &title},
 	})
@@ -2035,7 +2035,7 @@ func TestTableHandler_RemoveAttachments_Success(t *testing.T) {
 	body, _ := json.Marshal(dto.RemoveAttachmentsRequest{
 		ModelID:     uuid.New().String(),
 		ColumnId:    uuid.New().String(),
-		RowId:       1,
+		RowId: "1",
 		Attachments: []string{"a1"},
 	})
 	w := httptest.NewRecorder()
@@ -2080,7 +2080,7 @@ func TestTableHandler_InsertRowData_Success(t *testing.T) {
 	body, _ := json.Marshal(dto.InsertRowDataRequest{
 		ModelID:  uuid.New().String(),
 		ColumnId: uuid.New().String(),
-		RowId:    1,
+		RowId: "1",
 		Value:    &val,
 	})
 	w := httptest.NewRecorder()
@@ -2119,7 +2119,7 @@ func TestTableHandler_InsertRowData_ServiceError(t *testing.T) {
 	body, _ := json.Marshal(dto.InsertRowDataRequest{
 		ModelID:  uuid.New().String(),
 		ColumnId: uuid.New().String(),
-		RowId:    1,
+		RowId: "1",
 		Value:    &val,
 	})
 	w := httptest.NewRecorder()
@@ -2144,7 +2144,7 @@ func TestTableHandler_DeleteRow_Success(t *testing.T) {
 
 	body, _ := json.Marshal(dto.DeleteRowDataRequest{
 		ModelID: uuid.New().String(),
-		RowId:   1,
+		RowId: "1",
 	})
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -2294,7 +2294,7 @@ func TestTableHandler_BulkDeleteRows_Success(t *testing.T) {
 
 	body, _ := json.Marshal(dto.BulkDeleteRowsRequest{
 		ModelID: uuid.New().String(),
-		RowIds:  []int{1, 2},
+		RowIds: []string{"1", "2"},
 	})
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -2907,7 +2907,7 @@ func TestTableHandler_DeleteRow_ServiceError(t *testing.T) {
 
 	body, _ := json.Marshal(dto.DeleteRowDataRequest{
 		ModelID: uuid.New().String(),
-		RowId:   1,
+		RowId: "1",
 	})
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -2929,7 +2929,7 @@ func TestTableHandler_DeleteRow_ReturnsDatabaseReason(t *testing.T) {
 		Return(fmt.Errorf("%w: %v", app_errors.RowDeleteFailed, errors.New(`pq: record "old" has no field "name"`)))
 	handler := handlers.NewTableHandler(mockTableService, nil)
 
-	body, _ := json.Marshal(dto.DeleteRowDataRequest{ModelID: uuid.New().String(), RowId: 1})
+	body, _ := json.Marshal(dto.DeleteRowDataRequest{ModelID: uuid.New().String(), RowId: "1"})
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest("DELETE", "/rows", bytes.NewBuffer(body))
@@ -2975,7 +2975,7 @@ func TestTableHandler_RemoveAttachments_ServiceError(t *testing.T) {
 	body, _ := json.Marshal(dto.RemoveAttachmentsRequest{
 		ModelID:     uuid.New().String(),
 		ColumnId:    uuid.New().String(),
-		RowId:       1,
+		RowId: "1",
 		Attachments: []string{"a1"},
 	})
 	w := httptest.NewRecorder()
@@ -3027,7 +3027,7 @@ func TestTableHandler_BulkDeleteRows_ServiceError(t *testing.T) {
 
 	body, _ := json.Marshal(dto.BulkDeleteRowsRequest{
 		ModelID: uuid.New().String(),
-		RowIds:  []int{1, 2},
+		RowIds: []string{"1", "2"},
 	})
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)

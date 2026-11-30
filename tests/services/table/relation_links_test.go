@@ -685,7 +685,7 @@ func newSelfLink(relType, dt string) linkEnv {
 	return e
 }
 
-func (e linkEnv) link(source, target int, action string) (dto.RecordResponse, error) {
+func (e linkEnv) link(source, target string, action string) (dto.RecordResponse, error) {
 	return e.f.svc.UpdateRawDataForLinks(context.Background(), relSchema, dto.UpdateRowDataLinksRequest{
 		ModelID: e.modelA, ColumnId: e.colA.ID.String(), SourceRowId: source, TargetRowId: target, Action: action, UpdatedBy: "u",
 	})
@@ -724,7 +724,7 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 		e := newTwoTableLink("many-to-many", "INT[]", "INT[]")
 		calls := e.f.expectFunction("link_rows", "ok")
 
-		resp, err := e.link(1, 2, "link")
+		resp, err := e.link("1", "2", "link")
 
 		assert.NoError(t, err)
 		assert.NotNil(t, resp.Record)
@@ -743,8 +743,8 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 				"p_target_table":    `"schema"."b"`,
 				"p_target_column":   "b_link",
 				"p_target_is_array": true,
-				"p_source_row":      int64(1),
-				"p_target_row":      int64(2),
+				"p_source_row":      "1",
+				"p_target_row":      "2",
 				"p_updated_by":      "u",
 			}, args)
 		}
@@ -754,7 +754,7 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 		e := newTwoTableLink("one-to-one", "INT", "INT")
 		calls := e.f.expectFunction("link_rows", "ok")
 
-		_, err := e.link(1, 2, "unlink")
+		_, err := e.link("1", "2", "unlink")
 
 		assert.NoError(t, err)
 		assert.Equal(t, "unlink", (*calls)[0]["p_action"])
@@ -767,7 +767,7 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 		calls := e.f.expectFunction("link_rows", "ok")
 
 		_, err := e.f.svc.UpdateRawDataForLinks(context.Background(), relSchema, dto.UpdateRowDataLinksRequest{
-			ModelID: e.modelB, ColumnId: e.colB.ID.String(), SourceRowId: 1, TargetRowId: 2, Action: "link",
+			ModelID: e.modelB, ColumnId: e.colB.ID.String(), SourceRowId: "1", TargetRowId: "2", Action: "link",
 		})
 
 		assert.NoError(t, err)
@@ -795,7 +795,7 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 			e := newTwoTableLink("many-to-many", "INT[]", "INT[]")
 			e.f.expectFunction("link_rows", s.result)
 
-			_, err := e.link(1, 2, "link")
+			_, err := e.link("1", "2", "link")
 
 			assert.ErrorIs(t, err, s.want)
 			e.f.table.AssertNotCalled(t, "GetTableData", mock.Anything, mock.Anything)
@@ -806,7 +806,7 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 		e := newTwoTableLink("many-to-many", "INT[]", "INT[]")
 		e.f.expectFunction("link_rows", []byte("ok"))
 
-		_, err := e.link(1, 2, "link")
+		_, err := e.link("1", "2", "link")
 
 		assert.NoError(t, err)
 	})
@@ -815,7 +815,7 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 		e := newTwoTableLink("many-to-many", "INT[]", "INT[]")
 		e.f.table.On("GetByFunction", mock.Anything, "public.link_rows", mock.Anything).Return(nil, errors.New("db down"))
 
-		_, err := e.link(1, 2, "link")
+		_, err := e.link("1", "2", "link")
 
 		assert.ErrorIs(t, err, app_errors.DatabaseError)
 	})
@@ -824,7 +824,7 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 		e := newTwoTableLink("many-to-many", "INT[]", "INT[]")
 		e.f.table.On("GetByFunction", mock.Anything, "public.link_rows", mock.Anything).Return([]map[string]interface{}{}, nil)
 
-		_, err := e.link(1, 2, "link")
+		_, err := e.link("1", "2", "link")
 
 		assert.ErrorIs(t, err, app_errors.DatabaseError)
 	})
@@ -836,7 +836,7 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 		e.f.table.On("GetTableData", `"schema"."a"`, mock.Anything).Return([]map[string]interface{}{{"id": int64(1)}}, nil)
 		e.f.table.On("GetTableData", `"schema"."b"`, mock.Anything).Return([]map[string]interface{}{}, nil)
 
-		resp, err := e.link(1, 2, "link")
+		resp, err := e.link("1", "2", "link")
 
 		assert.NoError(t, err)
 		assert.NotNil(t, resp.Record)
@@ -846,7 +846,7 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 	t.Run("column on another table rejected", func(t *testing.T) {
 		e := newTwoTableLink("many-to-many", "INT[]", "INT[]")
 		_, err := e.f.svc.UpdateRawDataForLinks(context.Background(), relSchema, dto.UpdateRowDataLinksRequest{
-			ModelID: e.modelB, ColumnId: e.colA.ID.String(), SourceRowId: 1, TargetRowId: 2, Action: "link",
+			ModelID: e.modelB, ColumnId: e.colA.ID.String(), SourceRowId: "1", TargetRowId: "2", Action: "link",
 		})
 		assert.ErrorIs(t, err, app_errors.InvalidColumnMetaForLinkType)
 		e.f.table.AssertNotCalled(t, "GetByFunction", mock.Anything, mock.Anything, mock.Anything)
@@ -857,7 +857,7 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 		col := plainCol(uuid.New(), uuid.NewString(), "name", "text")
 		f.column.On("GetColumnByID", mock.Anything, relSchema, col.ID.String()).Return(col, nil)
 		_, err := f.svc.UpdateRawDataForLinks(context.Background(), relSchema, dto.UpdateRowDataLinksRequest{
-			ModelID: col.ModelID, ColumnId: col.ID.String(), SourceRowId: 1, TargetRowId: 2, Action: "link",
+			ModelID: col.ModelID, ColumnId: col.ID.String(), SourceRowId: "1", TargetRowId: "2", Action: "link",
 		})
 		assert.ErrorIs(t, err, app_errors.InvalidColumnMetaForLinkType)
 	})
@@ -866,7 +866,7 @@ func TestUpdateRawDataForLinks_TwoTables(t *testing.T) {
 func TestUpdateRawDataForLinks_SelfLink(t *testing.T) {
 	t.Run("row cannot link to itself", func(t *testing.T) {
 		e := newSelfLink("many-to-many", "INT[]")
-		_, err := e.link(3, 3, "link")
+		_, err := e.link("3", "3", "link")
 
 		assert.ErrorIs(t, err, app_errors.SelfReferenceNotAllowed)
 		e.f.table.AssertNotCalled(t, "GetByFunction", mock.Anything, mock.Anything, mock.Anything)
@@ -876,7 +876,7 @@ func TestUpdateRawDataForLinks_SelfLink(t *testing.T) {
 		e := newSelfLink("many-to-many", "INT[]")
 		e.f.expectFunction("link_rows", "ok")
 
-		_, err := e.link(3, 3, "unlink")
+		_, err := e.link("3", "3", "unlink")
 
 		assert.NoError(t, err)
 	})
@@ -886,7 +886,7 @@ func TestUpdateRawDataForLinks_SelfLink(t *testing.T) {
 			e := newSelfLink(c.relType, c.dt)
 			calls := e.f.expectFunction("link_rows", "ok")
 
-			_, err := e.link(1, 2, "link")
+			_, err := e.link("1", "2", "link")
 
 			assert.NoError(t, err)
 			args := (*calls)[0]
@@ -907,7 +907,7 @@ func TestUpdateRawDataForLinks_SelfLink(t *testing.T) {
 		e.f.rel.On("GetRelationByID", mock.Anything, e.relation.ID.String(), relSchema).Return(e.relation, nil)
 		calls := e.f.expectFunction("link_rows", "cycle")
 
-		_, err := e.link(1, 2, "link")
+		_, err := e.link("1", "2", "link")
 
 		assert.ErrorIs(t, err, app_errors.LinkCycleDetected)
 		assert.Equal(t, false, (*calls)[0]["p_single_column"])
@@ -944,10 +944,10 @@ func TestInsertRowData_RejectsLinkAndLookup(t *testing.T) {
 			f.column.On("GetColumnByID", mock.Anything, relSchema, col.ID.String()).Return(col, nil)
 			val := interface{}([]int{1})
 
-			_, err := f.svc.InsertRowData(context.Background(), relSchema, dto.InsertRowDataRequest{ModelID: col.ModelID, ColumnId: col.ID.String(), RowId: 1, Value: &val})
+			_, err := f.svc.InsertRowData(context.Background(), relSchema, dto.InsertRowDataRequest{ModelID: col.ModelID, ColumnId: col.ID.String(), RowId: "1", Value: &val})
 
 			assert.ErrorIs(t, err, app_errors.LinkColumnNotWritable)
-			f.table.AssertNotCalled(t, "UpdateRecord", mock.Anything, mock.Anything, mock.Anything)
+			f.table.AssertNotCalled(t, "UpdateByColumns", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -957,13 +957,13 @@ func TestInsertRowData_RejectsLinkAndLookup(t *testing.T) {
 func TestDeleteRow_LinksCleanedByTrigger(t *testing.T) {
 	t.Run("linked row is deleted without a cleanup call", func(t *testing.T) {
 		e := newTwoTableLink("many-to-many", "JSONB", "JSONB")
-		e.f.table.On("DeleteRecord", mock.Anything, 1).Return(nil)
+		e.f.table.On("DeleteByColumns", mock.Anything, mock.Anything).Return(int64(1), nil)
 
-		err := e.f.svc.DeleteRow(context.Background(), relSchema, dto.DeleteRowDataRequest{ModelID: e.modelA, RowId: 1})
+		err := e.f.svc.DeleteRow(context.Background(), relSchema, dto.DeleteRowDataRequest{ModelID: e.modelA, RowId: "1"})
 
 		assert.NoError(t, err)
-		e.f.table.AssertCalled(t, "DeleteRecord", mock.Anything, 1)
-		e.f.table.AssertNotCalled(t, "GetByFunction", mock.Anything, mock.Anything, mock.Anything)
+		e.f.table.AssertCalled(t, "DeleteByColumns", mock.Anything, mock.Anything)
+		e.f.table.AssertNotCalled(t, "GetByFunction", mock.Anything, "public.link_rows", mock.Anything)
 	})
 
 	t.Run("row not found", func(t *testing.T) {
@@ -972,17 +972,17 @@ func TestDeleteRow_LinksCleanedByTrigger(t *testing.T) {
 		f.model.On("GetModelByID", mock.Anything, relSchema, modelID).Return(tenant.Model{Alias: "t"}, nil)
 		f.table.On("GetTableData", mock.Anything, mock.Anything).Return([]map[string]interface{}{}, nil)
 
-		err := f.svc.DeleteRow(context.Background(), relSchema, dto.DeleteRowDataRequest{ModelID: modelID, RowId: 1})
+		err := f.svc.DeleteRow(context.Background(), relSchema, dto.DeleteRowDataRequest{ModelID: modelID, RowId: "1"})
 
 		assert.ErrorIs(t, err, app_errors.RowNotFound)
-		f.table.AssertNotCalled(t, "DeleteRecord", mock.Anything, mock.Anything)
+		f.table.AssertNotCalled(t, "DeleteByColumns", mock.Anything, mock.Anything)
 	})
 
 	t.Run("delete failure", func(t *testing.T) {
 		e := newTwoTableLink("many-to-many", "JSONB", "JSONB")
-		e.f.table.On("DeleteRecord", mock.Anything, 1).Return(errors.New(`pq: record "old" has no field "name"`))
+		e.f.table.On("DeleteByColumns", mock.Anything, mock.Anything).Return(int64(0), errors.New(`pq: record "old" has no field "name"`))
 
-		err := e.f.svc.DeleteRow(context.Background(), relSchema, dto.DeleteRowDataRequest{ModelID: e.modelA, RowId: 1})
+		err := e.f.svc.DeleteRow(context.Background(), relSchema, dto.DeleteRowDataRequest{ModelID: e.modelA, RowId: "1"})
 
 		// The database message (e.g. raised by a trigger) is kept so the user can see why
 		assert.ErrorIs(t, err, app_errors.RowDeleteFailed)
@@ -992,13 +992,13 @@ func TestDeleteRow_LinksCleanedByTrigger(t *testing.T) {
 
 func TestBulkDeleteRows_LinksCleanedByTrigger(t *testing.T) {
 	e := newTwoTableLink("has-many", "JSONB", "JSONB")
-	e.f.bulk.On("BulkDelete", mock.Anything, []interface{}{1, 2}, "id").Return(int64(2), nil)
+	e.f.bulk.On("BulkDelete", mock.Anything, []interface{}{"1", "2"}, "id").Return(int64(2), nil)
 
-	count, err := e.f.svc.BulkDeleteRows(context.Background(), relSchema, dto.BulkDeleteRowsRequest{ModelID: e.modelA, RowIds: []int{1, 2}})
+	count, err := e.f.svc.BulkDeleteRows(context.Background(), relSchema, dto.BulkDeleteRowsRequest{ModelID: e.modelA, RowIds: []string{"1", "2"}})
 
 	assert.NoError(t, err)
 	assert.Equal(t, 2, count)
-	e.f.table.AssertNotCalled(t, "GetByFunction", mock.Anything, mock.Anything, mock.Anything)
+	e.f.table.AssertNotCalled(t, "GetByFunction", mock.Anything, "public.link_rows", mock.Anything)
 }
 
 // ---------------------------------------------------------------------------
