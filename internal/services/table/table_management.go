@@ -9,7 +9,6 @@ import (
 	"context"
 	"fmt"
 	"mime/multipart"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,6 +38,10 @@ type tableManagementService struct {
 }
 
 const (
+	// MaxDBNameLength is the longest name Postgres allows for a column. dbNameSuffixLength is what slugify adds to
+	// the name made from the title: "_", the Unix time (10 digits), "_" and 4 random characters.
+	MaxDBNameLength         = 63
+	dbNameSuffixLength      = 16
 	defaultTitleColumnTitle = "Title"
 	defaultTitleColumnOrder = 1
 	SchemaTableFormat       = "\"%s\".\"%s\""
@@ -561,17 +564,22 @@ func (s tableManagementService) deleteViewsForModel(ctx context.Context, schemaN
 	return nil
 }
 
-func (s tableManagementService) slugify(input string) string {
+// slugBase is the part of a database name that comes from a title: spaces become underscores, other symbols are
+// dropped, and a name that is empty or starts with a digit gets "table_" in front.
+func slugBase(input string) string {
 	// Replace spaces with underscores
 	slug := strings.ReplaceAll(input, " ", "_")
 	// Remove special characters, keeping only letters, numbers, and underscores
-	reg := regexp.MustCompile(`[^a-zA-Z0-9_]+`)
-	slug = reg.ReplaceAllString(slug, "")
+	slug = dbNameUnsafe.ReplaceAllString(slug, "")
 	// Ensure it starts with a letter or underscore
 	if slug == "" || (slug[0] >= '0' && slug[0] <= '9') {
 		slug = "table_" + slug
 	}
-	slug = strings.ToLower(slug)
+	return strings.ToLower(slug)
+}
+
+func (s tableManagementService) slugify(input string) string {
+	slug := slugBase(input)
 	timestamp := time.Now().Unix()
 	// Random suffix keeps names unique when two columns with the same title are
 	// created in the same second (e.g. both sides of a self-link).
@@ -676,6 +684,11 @@ func (s tableManagementService) AddColumn(
 		meta = columnData.Meta
 	} else {
 		meta = make(map[string]interface{})
+	}
+
+	// A title the database name can't be made from is refused here, with a message, instead of failing later in the database
+	if err := ValidateColumnTitle(columnData.Title); err != nil {
+		return dto.ColumnResponse{}, err
 	}
 
 	if columnData.UIDT == "links" {

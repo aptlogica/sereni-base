@@ -356,6 +356,16 @@ type columnSet struct {
 	keys   []string
 	types  []columnType
 	titles []string
+	// trim says whether the spaces at the start and the end of a cell are removed before it is read. A file read with
+	// a review follows its "Trim extra spaces" switch, as the Single import does (off keeps the cell exactly as it is
+	// in the file); a file read without a review is trimmed.
+	trim bool
+}
+
+// trimsCells reports whether the cells of a table are trimmed: always, unless a review turned "Trim extra spaces" off
+func (s *tableShape) trimsCells() bool {
+	settings := s.cleaning()
+	return settings == nil || settings.TrimSpaces
 }
 
 // rowOrigin describes the file and table the rows of buildRows come from
@@ -370,10 +380,14 @@ type rowOrigin struct {
 func buildFields(table *dto.BaseExportTable, titles []string, kept [][]string, refs *attachmentIndex, usedKeys map[string]bool, shape *tableShape) columnSet {
 	fieldKeys := make([]string, len(titles))
 	types := make([]columnType, len(titles))
+	trim := shape.trimsCells()
 	for c := range titles {
 		column := make([]string, len(kept))
 		for r := range kept {
-			column[r] = strings.TrimSpace(kept[r][c])
+			column[r] = kept[r][c]
+			if trim {
+				column[r] = strings.TrimSpace(column[r])
+			}
 		}
 		var meta map[string]interface{}
 		if shape != nil && shape.types[c] != nil {
@@ -388,7 +402,7 @@ func buildFields(table *dto.BaseExportTable, titles []string, kept [][]string, r
 			Key: fieldKeys[c], Title: titles[c], UIDT: types[c].uidt, OrderIndex: float64(c + 1), Meta: meta,
 		})
 	}
-	return columnSet{keys: fieldKeys, types: types, titles: titles}
+	return columnSet{keys: fieldKeys, types: types, titles: titles, trim: trim}
 }
 
 // rowValues converts the cells of one row; an empty cell has no value, whatever the type: it is left out of the row
@@ -396,7 +410,10 @@ func buildFields(table *dto.BaseExportTable, titles []string, kept [][]string, r
 func rowValues(rec []string, cols columnSet, refs *attachmentIndex) map[string]interface{} {
 	values := map[string]interface{}{}
 	for c := range cols.keys {
-		cell := strings.TrimSpace(rec[c])
+		cell := rec[c]
+		if cols.trim {
+			cell = strings.TrimSpace(cell)
+		}
 		if cell == "" {
 			continue
 		}

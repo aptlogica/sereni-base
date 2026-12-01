@@ -146,7 +146,10 @@ func rowProblems(rec []string, cols columnSet, header []string) []string {
 		if t.problem == nil {
 			continue
 		}
-		cell := strings.TrimSpace(rec[c])
+		cell := rec[c]
+		if cols.trim {
+			cell = strings.TrimSpace(cell)
+		}
 		if cell == "" {
 			continue
 		}
@@ -160,6 +163,18 @@ func rowProblems(rec []string, cols columnSet, header []string) []string {
 // textColumn is a type that holds any text
 func textColumn(uidt string) columnType {
 	return columnType{uidt: uidt, convert: func(cell string, _ *attachmentIndex) (interface{}, bool) { return cell, cell != "" }}
+}
+
+// emailColumn is a text type whose cell must contain an @, as the Single import checks it (and nothing more)
+func emailColumn(uidt string) columnType {
+	col := textColumn(uidt)
+	col.problem = func(cell string) string {
+		if !strings.Contains(cell, "@") {
+			return fmt.Sprintf("Column type 'email' expects valid email format, got '%s'", cell)
+		}
+		return ""
+	}
+	return col
 }
 
 // numberColumn is a type read from a number: parse reads the cell and says why it cannot, or "" when it can
@@ -179,8 +194,10 @@ func numberColumn(uidt string, parse func(cell string) (float64, string)) column
 // a problem: the row is not imported and the report says which cell and why, as the Single import does.
 func columnTypeFor(uidt string) (columnType, bool) {
 	switch uidt {
-	case "text", "longText", "email", "phoneNumber", "url", "json":
+	case "text", "longText", "phoneNumber", "url", "json":
 		return textColumn(uidt), true
+	case "email":
+		return emailColumn(uidt), true
 	case "number":
 		return numberColumn(uidt, parseIntegerCell), true
 	case "decimal":
@@ -225,8 +242,9 @@ func parseDecimalCell(cell string) (float64, string) {
 
 // parseYearCell reads a four digit year
 func parseYearCell(cell string) (float64, string) {
-	n, err := strconv.ParseInt(cell, 10, 32)
-	if err != nil || len(cell) != 4 {
+	year := strings.TrimSpace(cell)
+	n, err := strconv.ParseInt(year, 10, 32)
+	if err != nil || len(year) != 4 {
 		return 0, fmt.Sprintf("Invalid year format '%s' - must be a four digit year", cell)
 	}
 	return float64(n), ""
@@ -234,22 +252,33 @@ func parseYearCell(cell string) (float64, string) {
 
 // parseRatingCell reads a whole number from 0 to 5
 func parseRatingCell(cell string) (float64, string) {
-	n, err := strconv.ParseInt(cell, 10, 32)
+	n, err := strconv.ParseInt(strings.TrimSpace(cell), 10, 32)
 	if err != nil || n < 0 || n > 5 {
 		return 0, fmt.Sprintf("Invalid rating '%s' - must be a whole number from 0 to 5", cell)
 	}
 	return float64(n), ""
 }
 
-// booleanColumn is a type read from true, 1 or yes; any other cell is false
+// booleanColumn is a type read from true, 1 or yes (false, 0 and no are false); any other cell is a problem, as the
+// Single import says, instead of being saved as false
 func booleanColumn(uidt string) columnType {
-	return columnType{uidt: uidt, convert: func(cell string, _ *attachmentIndex) (interface{}, bool) {
-		switch strings.ToLower(cell) {
-		case "true", "1", "yes":
-			return true, true
-		}
-		return false, true
-	}}
+	return columnType{
+		uidt: uidt,
+		convert: func(cell string, _ *attachmentIndex) (interface{}, bool) {
+			switch strings.ToLower(cell) {
+			case "true", "1", "yes":
+				return true, true
+			}
+			return false, true
+		},
+		problem: func(cell string) string {
+			switch strings.ToLower(cell) {
+			case "true", "false", "1", "0", "yes", "no":
+				return ""
+			}
+			return fmt.Sprintf("Column type 'boolean' expects true/false/yes/no/1/0, got '%s'", cell)
+		},
+	}
 }
 
 // symbolNumber reads a number that may carry symbols (a currency sign, a percent sign, thousands separators)

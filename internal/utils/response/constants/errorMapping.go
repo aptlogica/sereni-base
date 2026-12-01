@@ -128,6 +128,7 @@ var errorMappings = []ErrorMappingEntry{
 	{app_errors.LinkColumnNotWritable, TableError.LinkColumnNotWritable},
 	{app_errors.InvalidDisplayColumn, TableError.InvalidDisplayColumn},
 	{app_errors.DisplayColumnInUse, TableError.DisplayColumnInUse},
+	{app_errors.ColumnTitleInvalid, TableError.ColumnTitleInvalid},
 
 	// automations (triggers & webhooks)
 	{app_errors.AutomationNotFound, AutomationError.AutomationNotFound},

@@ -186,6 +186,8 @@ var (
 	LinkColumnNotWritable          = errors.New("field is not directly writable")
 	InvalidDisplayColumn           = errors.New("field can't be used as the display column")
 	DisplayColumnInUse             = errors.New("field is used as a display column by a link")
+	// ColumnTitleInvalid wraps the reason a column title can't be used (empty, or too long for its database name)
+	ColumnTitleInvalid = errors.New("invalid column title")
 )
 
 // automations (triggers & webhooks)

@@ -74,7 +74,7 @@ func TestImportCSVRefusesAConfigItCannotUse(t *testing.T) {
 		name, format, config, want string
 	}{
 		{"not json", "csv", "{nope", "settings are not valid"},
-		{"another format", "json", reviewConfig, "only supported for a csv or an xlsx import"},
+		{"another format", "sbase", reviewConfig, "only supported for a csv, an xlsx or a json import"},
 		{"a file that is not uploaded", "csv", `{"tables":{"other.csv":{"columns":[{"column_name":"id","uidt":"text"}]}}}`, "other.csv"},
 		{"a column that is not in the file", "csv", `{"tables":{"sources.csv":{"columns":[{"column_name":"zzz","uidt":"text"}]}}}`, "has no column"},
 		{"no column", "csv", `{"tables":{"sources.csv":{"columns":[]}}}`, "choose at least one column"},
@@ -84,8 +84,8 @@ func TestImportCSVRefusesAConfigItCannotUse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			jobs, svc := &fakeJobs{}, &capturingTransfer{}
 			f := file
-			if tc.format == "json" {
-				f = upFile{"a.json", []byte(`[{"id":1}]`)}
+			if tc.format == "sbase" {
+				f = upFile{"a.zip", []byte("PK")}
 			}
 			w := uploadManyWithConfig(t, jobs, svc, tc.format, tc.config, []upFile{f})
 			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), tc.want) {

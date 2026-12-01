@@ -34,6 +34,9 @@ const sbaseExtension = ".sbase.json"
 //
 // A single .json file is read too: it is one table (an array of rows), named after the file, and it has no
 // attachment files. The new base is named after the file.
+//
+// opt.Config, when given, is what a review chose for each table (named by its file name without the extension): the
+// columns to import, their titles and types, and how to clean the rows.
 func (jsonAdapter) Import(_ context.Context, in io.Reader, size int64, opt adapter.ImportOptions) (*adapter.ImportResult, error) {
 	lowerName := strings.ToLower(opt.Filename)
 	isZip := strings.HasSuffix(lowerName, ".zip")
@@ -45,7 +48,7 @@ func (jsonAdapter) Import(_ context.Context, in io.Reader, size int64, opt adapt
 		limit = adapter.DefaultMaxImportBytes
 	}
 	if !isZip {
-		return importSingleFile(in, opt.Filename, limit)
+		return importSingleFile(in, opt, limit)
 	}
 
 	zr, err := openZip(in, size, limit)
@@ -61,7 +64,10 @@ func (jsonAdapter) Import(_ context.Context, in io.Reader, size int64, opt adapt
 		return nil, err
 	}
 
-	model, source := csv.BuildModel(baseTitleFromFilename(opt.Filename), sheets, zipFiles)
+	model, source, err := csv.BuildModelWithConfig(baseTitleFromFilename(opt.Filename), sheets, zipFiles, opt.Config)
+	if err != nil {
+		return nil, err
+	}
 	result := &adapter.ImportResult{File: model, Source: source}
 	if len(model.Data.Attachments) > 0 {
 		result.Attachments = ziputil.NewZipSource(zr)
@@ -70,13 +76,17 @@ func (jsonAdapter) Import(_ context.Context, in io.Reader, size int64, opt adapt
 }
 
 // importSingleFile reads one .json file as one table
-func importSingleFile(in io.Reader, filename string, limit int64) (*adapter.ImportResult, error) {
+func importSingleFile(in io.Reader, opt adapter.ImportOptions, limit int64) (*adapter.ImportResult, error) {
+	filename := opt.Filename
 	name := path.Base(strings.ReplaceAll(filename, "\\", "/"))
 	sheet, err := readTableDoc(name, in, limit)
 	if err != nil {
 		return nil, err
 	}
-	model, source := csv.BuildModel(baseTitleFromFilename(filename), []csv.Sheet{sheet}, map[string]*zip.File{})
+	model, source, err := csv.BuildModelWithConfig(baseTitleFromFilename(filename), []csv.Sheet{sheet}, map[string]*zip.File{}, opt.Config)
+	if err != nil {
+		return nil, err
+	}
 	return &adapter.ImportResult{File: model, Source: source}, nil
 }
 

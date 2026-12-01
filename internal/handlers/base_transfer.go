@@ -437,10 +437,12 @@ func importFlags(c *gin.Context) (data, attachments, automations, systemColumns 
 // "only .xlsx or .zip files are supported". Triggers and system columns are not imported from a workbook.
 // With format=csv the optional config says what the review chose for each file: {"tables": {"<file name>": {"columns": [{"column_name", "title", "uidt", "meta"}]}}}.
 // A file that is named imports only the columns listed, with those titles and types; a file that is not named imports whole.
-// With format=csv, file may be sent several times: one or more .csv files instead of a zip. Each is checked to be a CSV (a
-// wrong name, an empty file, a binary file renamed .csv and a repeated name are refused with 400 and the file's name), and a
-// .csv with a .zip, or more than one .zip, is refused. The files are collected in one import file and follow the flow of a
-// zip; the base is named after the file for one CSV and "Imported CSV" for several. Other formats take one file.
+// With format=csv or format=json, file may be sent several times: one or more .csv (or .json) files instead of a zip. Each is
+// checked to be of its kind (a wrong name, an empty file, a binary file renamed, a .json that is not an array or an object,
+// and a repeated name are refused with 400 and the file's name), and files with a .zip, or more than one .zip, are refused.
+// The files are collected in one import file and follow the flow of a zip; the base is named after the file for one CSV
+// and "Imported CSV" or "Imported JSON" for several (one .json file is read as it is, named after the file). Other formats
+// take one file.
 // The name of the new base must have 3 to 50 characters, or the import is refused at once (400). A name typed in title must
 // also not be the name of a base of the workspace (case does not matter). With no title, a csv, a workbook or a json file is
 // named after the file (only its length is checked), and a name that is already used is numbered ("name (2)"); a Sereni Base
@@ -464,7 +466,7 @@ func (h *BaseTransferHandler) ImportBase(c *gin.Context) {
 	if !ok {
 		return
 	}
-	looseCSV, ok := checkImportUploads(c, importFormat, uploads)
+	loose, ok := checkImportUploads(c, importFormat, uploads)
 	if !ok {
 		return
 	}
@@ -490,7 +492,7 @@ func (h *BaseTransferHandler) ImportBase(c *gin.Context) {
 
 	// the adapter reads the file into a model; it stays open until the import is done, because the files of a zip
 	// are read from it while the base is created
-	file, ok := openImportFile(c, uploads, looseCSV)
+	file, ok := openImportFile(c, importFormat, uploads, loose)
 	if !ok {
 		return
 	}
@@ -552,16 +554,16 @@ func importFormatOf(c *gin.Context) (string, bool) {
 	}
 }
 
-// importConfigOf reads the optional config of a csv or xlsx import: what the review chose for each file or sheet (the columns
-// to import, their titles and types, and how to clean the rows). Only those two imports take it. A config that is not valid JSON is refused (the response is sent
-// then); which files and columns it names is checked by the adapter, which reads the files.
+// importConfigOf reads the optional config of a csv, xlsx or json import: what the review chose for each file or sheet (the
+// columns to import, their titles and types, and how to clean the rows). Only those imports take it. A config that is not
+// valid JSON is refused (the response is sent then); which files and columns it names is checked by the adapter, which reads the files.
 func importConfigOf(c *gin.Context, importFormat string) (*dto.CSVImportConfig, bool) {
 	raw := strings.TrimSpace(c.PostForm("config"))
 	if raw == "" {
 		return nil, true
 	}
-	if importFormat != csvformat.Name && importFormat != xlsx.Name {
-		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, "settings are only supported for a csv or an xlsx import")
+	if importFormat != csvformat.Name && importFormat != xlsx.Name && importFormat != jsonfmt.Name {
+		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, "settings are only supported for a csv, an xlsx or a json import")
 		return nil, false
 	}
 	var config dto.CSVImportConfig
@@ -573,12 +575,12 @@ func importConfigOf(c *gin.Context, importFormat string) (*dto.CSVImportConfig, 
 }
 
 // checkImportUploads refuses uploads the format does not take (the response is sent then) and says whether they are
-// loose .csv files. A csv import also takes one or more loose .csv files (see bundleCSVFiles); every other format
-// takes one file.
-func checkImportUploads(c *gin.Context, importFormat string, uploads []*multipart.FileHeader) (looseCSV, ok bool) {
-	if importFormat == csvformat.Name {
+// loose files. A csv or a json import also takes several loose files of its kind (see bundleLooseFiles); every other
+// format takes one file.
+func checkImportUploads(c *gin.Context, importFormat string, uploads []*multipart.FileHeader) (loose, ok bool) {
+	if kind, several := looseKindOf(importFormat); several {
 		var problem string
-		if looseCSV, problem = csvUploadKind(uploads); problem != "" {
+		if loose, problem = kind.uploadKind(uploads); problem != "" {
 			response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, problem)
 			return false, false
 		}
@@ -586,7 +588,7 @@ func checkImportUploads(c *gin.Context, importFormat string, uploads []*multipar
 		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, "only one file is supported")
 		return false, false
 	}
-	if looseCSV {
+	if loose {
 		return true, true
 	}
 	if problem := importFileProblem(importFormat, uploads[0].Filename); problem != "" {
@@ -600,7 +602,7 @@ func checkImportUploads(c *gin.Context, importFormat string, uploads []*multipar
 	return false, true
 }
 
-// importFile is the file an import reads: the upload, or the loose CSV files collected in one temporary file
+// importFile is the file an import reads: the upload, or the loose files collected in one temporary file
 type importFile struct {
 	file multipart.File
 	name string
@@ -617,10 +619,11 @@ func (f *importFile) close() {
 	}
 }
 
-// openImportFile opens the file of an import: the one upload, or the loose CSV files collected in one file (see
-// bundleCSVFiles). When it cannot, the response is sent and ok is false.
-func openImportFile(c *gin.Context, uploads []*multipart.FileHeader, looseCSV bool) (*importFile, bool) {
-	if !looseCSV {
+// openImportFile opens the file of an import: the one upload, or the loose files collected in one file (see
+// bundleLooseFiles). When it cannot, the response is sent and ok is false.
+func openImportFile(c *gin.Context, importFormat string, uploads []*multipart.FileHeader, loose bool) (*importFile, bool) {
+	kind, _ := looseKindOf(importFormat)
+	if !loose {
 		upfile, err := uploads[0].Open()
 		if err != nil {
 			response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, errImportFileUnreadable)
@@ -628,8 +631,8 @@ func openImportFile(c *gin.Context, uploads []*multipart.FileHeader, looseCSV bo
 		}
 		return &importFile{file: upfile, name: uploads[0].Filename, size: uploads[0].Size}, true
 	}
-	tmp, size, name, problem, err := bundleCSVFiles(uploads, maxBaseImportBytes)
-	if problem == errCSVFilesTooLarge {
+	tmp, size, name, problem, err := kind.bundleLooseFiles(uploads, maxBaseImportBytes)
+	if problem == errLooseFilesTooLarge {
 		response.SendError(c, responseConst.AssetError.FileTooLargeError)
 		return nil, false
 	}

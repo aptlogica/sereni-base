@@ -284,6 +284,10 @@ func (h *TableHandler) AddColumn(c *gin.Context) {
 
 	column, err := h.tableManagementService.AddColumn(c, schemaName, req)
 	if err != nil {
+		if errors.Is(err, app_errors.ColumnTitleInvalid) {
+			response.SendErrorWithMessage(c, responseConst.TableError.ColumnTitleInvalid, strings.TrimPrefix(err.Error(), app_errors.ColumnTitleInvalid.Error()+": "))
+			return
+		}
 		response.CheckAndSendError(c, err)
 		return
 	}
