@@ -714,3 +714,45 @@ func TestImportServiceProcessDataCellRefusesADecimalInANumberColumn(t *testing.T
 	assert.False(t, ok)
 	assert.Equal(t, []string{"Column 'Price' [decimal]: Invalid decimal format 'abc' - must be a valid floating point number"}, errs)
 }
+
+// A semicolon, tab or pipe file is read like the comma file with the same data: the delimiter is detected from the
+// first line.
+func TestImportServicePrepareImportData_Delimiters(t *testing.T) {
+	ctx := context.Background()
+	lg := logger.Get()
+	req := dto.ImportWithConfigRequest{
+		BaseID:    "base",
+		CreatedBy: "user",
+		Config: dto.ImportConfig{
+			Columns: []dto.ColumnConfig{
+				{ColumnName: "Title", UIDT: "text"},
+				{ColumnName: "City", UIDT: "text"},
+			},
+		},
+	}
+	svc := newImportServiceForTest(t,
+		importTableServiceStub{
+			getModelByBaseID: func(ctx context.Context, schemaName string, baseID string) ([]dto.TableResponse, error) {
+				return nil, nil
+			},
+		},
+		nil,
+		nil,
+	)
+
+	for name, d := range map[string]string{"comma": ",", "semicolon": ";", "tab": "\t", "pipe": "|"} {
+		t.Run(name, func(t *testing.T) {
+			content := "Title" + d + "City\nAlice" + d + "\"Pune, MH\"\nBob" + d + "Delhi\n"
+			file := makeFileHeader(t, "data.csv", content)
+
+			headers, rows, _, _, err := svc.PrepareImportData(ctx, "schema", req, file, "Table", lg)
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{"Title", "City"}, headers)
+			require.Len(t, rows, 2)
+			assert.Equal(t, "Pune, MH", rows[0][1])
+			assert.Equal(t, "Bob", rows[1][0])
+			assert.Equal(t, "Delhi", rows[1][1])
+		})
+	}
+}

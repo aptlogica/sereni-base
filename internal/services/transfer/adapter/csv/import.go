@@ -7,10 +7,7 @@ package csv
 
 import (
 	"archive/zip"
-	"bufio"
-	"bytes"
 	"context"
-	stdcsv "encoding/csv"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +23,7 @@ import (
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/services/transfer/adapter"
 	"github.com/aptlogica/sereni-base/internal/services/transfer/adapter/internal/ziputil"
+	"github.com/aptlogica/sereni-base/internal/utils/csvutil"
 )
 
 // Import reads a zip of delimited files into a model: one table per .csv file. The delimiter of each file
@@ -134,20 +132,6 @@ func baseTitleFromFilename(filename string) string {
 	return name
 }
 
-var delimiterCandidates = []rune{',', ';', DelimiterTab, DelimiterPipe}
-
-// detectDelimiter finds the delimiter of a file from its header line: the candidate that appears most (a comma, semicolon,
-// tab or pipe, all in a .csv file). A header with none of them is a single column; the comma is then used.
-func detectDelimiter(name string, header []byte) rune {
-	best, bestCount := ',', 0
-	for _, c := range delimiterCandidates {
-		if n := bytes.Count(header, []byte(string(c))); n > bestCount {
-			best, bestCount = c, n
-		}
-	}
-	return best
-}
-
 // readRecords reads every record of a delimited file, with the line each one starts on (the header is line 1). A
 // byte-order mark is accepted and dropped, a ragged row is allowed (a short row is padded later), and a bare quote
 // inside a value is tolerated.
@@ -157,22 +141,10 @@ func readRecords(f *zip.File, limit int64) ([][]string, []int, error) {
 		return nil, nil, err
 	}
 	defer rc.Close()
-	br := bufio.NewReader(io.LimitReader(rc, limit+1))
-	if bom, err := br.Peek(3); err == nil && bytes.Equal(bom, []byte{0xEF, 0xBB, 0xBF}) {
-		_, _ = br.Discard(3)
-	}
-	first, err := br.Peek(4096)
-	if err != nil && err != io.EOF && err != bufio.ErrBufferFull {
+	r, err := csvutil.OpenReader(io.LimitReader(rc, limit+1))
+	if err != nil {
 		return nil, nil, err
 	}
-	header := first
-	if i := bytes.IndexAny(first, "\r\n"); i >= 0 {
-		header = first[:i]
-	}
-	r := stdcsv.NewReader(br)
-	r.Comma = detectDelimiter(f.Name, header)
-	r.FieldsPerRecord = -1
-	r.LazyQuotes = true
 	var records [][]string
 	var lines []int
 	for {

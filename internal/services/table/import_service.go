@@ -7,7 +7,6 @@ package services
 
 import (
 	"context"
-	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -23,6 +22,7 @@ import (
 	antivirusProviderInterface "github.com/aptlogica/sereni-base/internal/providers/antivirus/interfaces"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
+	"github.com/aptlogica/sereni-base/internal/utils/csvutil"
 	"github.com/aptlogica/sereni-base/internal/utils/helpers"
 
 	"github.com/rs/zerolog"
@@ -260,7 +260,11 @@ func (s *importService) ParseCSV(file *multipart.FileHeader, lg *zerolog.Logger)
 	}
 	defer f.Close()
 
-	reader := csv.NewReader(f)
+	reader, err := csvutil.OpenReader(f)
+	if err != nil {
+		lg.Error().Stack().Err(err).Str("file", file.Filename).Msg("Failed to read CSV file")
+		return nil, nil, err
+	}
 	records, err := reader.ReadAll()
 	if err != nil {
 		lg.Error().Stack().Err(err).Str("file", file.Filename).Msg("Failed to parse CSV file")
