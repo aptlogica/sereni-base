@@ -401,7 +401,7 @@ func buildRows(origin rowOrigin, kept [][]string, keptLines []int, cols columnSe
 	rows := make([]dto.BaseExportRow, 0, len(kept))
 	for r, rec := range kept {
 		// a cell that does not fit the type chosen for its column: the row is not imported, and the report says why
-		if reasons := rowProblems(rec, cols, origin.header); len(reasons) > 0 {
+		if reasons := rowProblems(rec, cols, origin.header, refs); len(reasons) > 0 {
 			source.Rejected = append(source.Rejected, dto.ImportRejectedRow{
 				ImportRowSource: dto.ImportRowSource{File: origin.fileName, Table: origin.tableTitle, Line: keptLines[r], Headers: origin.header, Cells: rec},
 				Reason:          strings.Join(reasons, "\n"),
@@ -426,6 +426,8 @@ type columnType struct {
 	// problem says why a cell does not fit the type, in the words of the Single CSV import ("Invalid number format
 	// '12.5' - ..."), or "" when it does. Only a type chosen in a review has it: a detected type holds every cell.
 	problem func(cell string) string
+	// refProblem is the same for a type that needs the files of the zip to say whether a cell fits (an attachment)
+	refProblem func(cell string, refs *attachmentIndex) string
 }
 
 var (

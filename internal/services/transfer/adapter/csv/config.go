@@ -24,7 +24,7 @@ type tableShape struct {
 }
 
 // supportedConfigTypes are the field types a review can choose, the ones the Single CSV review offers
-var supportedConfigTypes = []string{"text", "longText", "number", "decimal", "boolean", "currency", "percent", "year", "email", "phoneNumber", "url", "rating", "json"}
+var supportedConfigTypes = []string{"text", "longText", "number", "decimal", "boolean", "currency", "percent", "year", "email", "phoneNumber", "url", "rating", "json", "attachment"}
 
 // checkConfigFiles refuses a config that names a file that is not among the table files of the upload (by the name of
 // the file in the zip), so a typo is reported instead of silently importing the file whole
@@ -139,11 +139,11 @@ func applyColumns(file string, header []string, keep []int, byIndex map[int]dto.
 
 // rowProblems lists what is wrong with the cells of a row, for the columns that have a type chosen in a review. The
 // wording is that of the Single CSV import: "Column 'Quantity' [number]: Invalid number format '12.5' - ...".
-func rowProblems(rec []string, cols columnSet, header []string) []string {
+func rowProblems(rec []string, cols columnSet, header []string, refs *attachmentIndex) []string {
 	var out []string
 	for c := range cols.keys {
 		t := cols.types[c]
-		if t.problem == nil {
+		if t.problem == nil && t.refProblem == nil {
 			continue
 		}
 		cell := rec[c]
@@ -153,7 +153,14 @@ func rowProblems(rec []string, cols columnSet, header []string) []string {
 		if cell == "" {
 			continue
 		}
-		if p := t.problem(cell); p != "" {
+		p := ""
+		if t.problem != nil {
+			p = t.problem(cell)
+		}
+		if p == "" && t.refProblem != nil {
+			p = t.refProblem(cell, refs)
+		}
+		if p != "" {
 			out = append(out, fmt.Sprintf("Column '%s' [%s]: %s", cols.titles[c], t.uidt, p))
 		}
 	}
@@ -212,6 +219,8 @@ func columnTypeFor(uidt string) (columnType, bool) {
 		return numberColumn(uidt, parseRatingCell), true
 	case "boolean":
 		return booleanColumn(uidt), true
+	case "attachment":
+		return attachmentConfigColumn(), true
 	}
 	return columnType{}, false
 }
@@ -296,4 +305,23 @@ func symbolNumber(symbols string) func(cell string) (float64, string) {
 		}
 		return f, ""
 	}
+}
+
+// attachmentConfigColumn is the attachment type chosen in a review of a zip: the cell names files of the zip's attachments/
+// folder. A file that is not there makes the row left out, with the reason in the error log, instead of the file being
+// silently dropped from the cell.
+func attachmentConfigColumn() columnType {
+	col := attachmentColumnType()
+	col.refProblem = func(cell string, refs *attachmentIndex) string {
+		if refs == nil {
+			return fmt.Sprintf("'%s' is not a file in the attachments folder of the zip", cell)
+		}
+		for _, p := range splitCell(cell) {
+			if !refs.isFilePath(p) {
+				return fmt.Sprintf("'%s' is not a file in the attachments folder of the zip", p)
+			}
+		}
+		return ""
+	}
+	return col
 }

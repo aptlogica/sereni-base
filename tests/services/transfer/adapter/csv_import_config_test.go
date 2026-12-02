@@ -194,7 +194,7 @@ func TestCSVImportConfigRefusesWhatItCannotApply(t *testing.T) {
 		{"a file that is not uploaded", map[string]dto.CSVTableConfig{"zzz.csv": columns(dto.ColumnConfig{ColumnName: "x", UIDT: "text"})}, "zzz.csv"},
 		{"no column", map[string]dto.CSVTableConfig{"a.csv": columns()}, "choose at least one column"},
 		{"a column that is not in the file", map[string]dto.CSVTableConfig{"a.csv": columns(dto.ColumnConfig{ColumnName: "nope", UIDT: "text"})}, `no column "nope"`},
-		{"a type that is not supported", map[string]dto.CSVTableConfig{"a.csv": columns(dto.ColumnConfig{ColumnName: "x", UIDT: "attachment"})}, "not supported"},
+		{"a type that is not supported", map[string]dto.CSVTableConfig{"a.csv": columns(dto.ColumnConfig{ColumnName: "x", UIDT: "date"})}, "not supported"},
 		{"the same column twice", map[string]dto.CSVTableConfig{"a.csv": columns(dto.ColumnConfig{ColumnName: "x", UIDT: "text"}, dto.ColumnConfig{ColumnName: "x", UIDT: "text"})}, `no column "x"`},
 	}
 	for _, tc := range cases {
@@ -213,4 +213,45 @@ func TestCSVImportWithoutConfigIsUnchanged(t *testing.T) {
 	res, err = importCSVWithConfig(t, map[string]string{"a.csv": "x,y\n1,2\n"}, &dto.CSVImportConfig{})
 	require.NoError(t, err)
 	assert.Len(t, res.File.Schema.Tables[0].Fields, 2)
+}
+
+func TestCSVImportConfigAttachmentTypeImportsTheFilesOfTheZip(t *testing.T) {
+	res, err := importCSVWithConfig(t,
+		map[string]string{
+			"a.csv":                "name,file\nAna,attachments/a1_x.pdf\nBob,attachments/a2_y.png|attachments/a1_x.pdf\n",
+			"attachments/a1_x.pdf": "PDF",
+			"attachments/a2_y.png": "PNG",
+		},
+		tableOf(map[string]dto.CSVTableConfig{"a.csv": columns(
+			dto.ColumnConfig{ColumnName: "name", Title: "name", UIDT: "text"},
+			dto.ColumnConfig{ColumnName: "file", Title: "file", UIDT: "attachment"},
+		)}))
+	require.NoError(t, err)
+	tbl := res.File.Schema.Tables[0]
+	assert.Equal(t, "attachment", fieldByTitle(t, tbl, "file").UIDT)
+	rows := res.File.Data.Tables[tbl.Key].Rows
+	require.Len(t, rows, 2)
+	list, ok := rows[1].Values[fieldByTitle(t, tbl, "file").Key].([]interface{})
+	require.True(t, ok)
+	assert.Len(t, list, 2)
+	assert.Len(t, res.File.Data.Attachments, 2, "each file is listed once")
+	assert.Empty(t, res.Source.Rejected)
+}
+
+func TestCSVImportConfigAttachmentCellWithAFileThatIsNotInTheZipLeavesOutTheRowAndSaysWhy(t *testing.T) {
+	res, err := importCSVWithConfig(t,
+		map[string]string{
+			"a.csv":                "name,file\nAna,attachments/a1_x.pdf\nBob,attachments/missing.png\n",
+			"attachments/a1_x.pdf": "PDF",
+		},
+		tableOf(map[string]dto.CSVTableConfig{"a.csv": columns(
+			dto.ColumnConfig{ColumnName: "name", Title: "name", UIDT: "text"},
+			dto.ColumnConfig{ColumnName: "file", Title: "file", UIDT: "attachment"},
+		)}))
+	require.NoError(t, err)
+	tbl := res.File.Schema.Tables[0]
+	require.Len(t, res.File.Data.Tables[tbl.Key].Rows, 1)
+	require.Len(t, res.Source.Rejected, 1)
+	assert.Equal(t, 3, res.Source.Rejected[0].Line)
+	assert.Contains(t, res.Source.Rejected[0].Reason, "Column 'file' [attachment]: 'attachments/missing.png' is not a file in the attachments folder of the zip")
 }
