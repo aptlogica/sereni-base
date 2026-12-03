@@ -322,10 +322,21 @@ func (r *importRun) createAutomations() error {
 		return nil
 	}
 	if r.s.automations == nil {
-		r.warn("triggers and functions were not created: the automation service is not configured")
+		for _, t := range r.plan.file.Schema.Tables {
+			for _, f := range t.Functions {
+				r.leftOut(kindFunction, t.Title, f.Title, "the automation service is not configured")
+			}
+			for _, tr := range t.Triggers {
+				r.leftOut(kindTrigger, t.Title, tr.Title, "the automation service is not configured")
+			}
+		}
 		return nil
 	}
 	create := func(table dto.BaseExportTable, kind, title, event, text string) error {
+		label := kindTrigger
+		if kind == tenant.AutomationTypeFunction {
+			label = kindFunction
+		}
 		a, err := r.s.automations.Create(r.ctx, r.schema, dto.CreateAutomationRequest{
 			ModelID:   r.tables[table.Key].Model.ID.String(),
 			Title:     title,
@@ -335,7 +346,9 @@ func (r *importRun) createAutomations() error {
 			CreatedBy: r.userID,
 		})
 		if err != nil {
-			return fmt.Errorf("create %s %q on table %q: %w", kind, title, table.Title, err)
+			// the base is kept without it; a trigger that needs a function that failed fails too, and is listed as well
+			r.leftOutErr(label, table.Title, title, err)
+			return errLeftOut
 		}
 		r.automationIDs = append(r.automationIDs, a.ID.String())
 		return nil
@@ -343,6 +356,9 @@ func (r *importRun) createAutomations() error {
 	for _, t := range r.plan.file.Schema.Tables {
 		for _, f := range t.Functions {
 			if err := create(t, tenant.AutomationTypeFunction, f.Title, "", f.Context); err != nil {
+				if err == errLeftOut {
+					continue
+				}
 				return err
 			}
 			r.result.Functions++
@@ -351,6 +367,9 @@ func (r *importRun) createAutomations() error {
 	for _, t := range r.plan.file.Schema.Tables {
 		for _, tr := range t.Triggers {
 			if err := create(t, tenant.AutomationTypeTrigger, tr.Title, tr.Event, tr.Context); err != nil {
+				if err == errLeftOut {
+					continue
+				}
 				return err
 			}
 			r.result.Triggers++

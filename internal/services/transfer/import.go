@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -69,6 +70,10 @@ type importRun struct {
 	// and source says where each row came from, for the error log
 	skipFailed bool
 	skipped    []skippedRow
+	// leftOutItems are the views, keys, constraints, triggers and functions of the file that were not imported, and why
+	leftOutItems []leftOutItem
+	// cardOrders are the kanban views whose card order is written after the rows are imported
+	cardOrders []pendingCardOrder
 	source     *dto.ImportSource
 	// format and fileName are only written in the header of the error log
 	format, fileName string
@@ -83,6 +88,11 @@ type importRun struct {
 // ImportBase validates the file and creates it as a new base in the workspace. On any failure everything
 // created so far is removed again.
 func (s *baseTransferService) ImportBase(ctx context.Context, schemaName, workspaceID, userID string, file *dto.BaseExportFile, opts dto.ImportBaseOptions) (dto.ImportBaseResult, error) {
+	// what the review of the import chose is applied first, so the file that is checked and imported is the chosen one
+	file, left, err := ApplySelection(file, opts.Selection)
+	if err != nil {
+		return dto.ImportBaseResult{}, &dto.ImportValidationError{Problems: []string{err.Error()}}
+	}
 	plan, problems := buildPlan(file)
 	if len(problems) > 0 {
 		return dto.ImportBaseResult{}, &dto.ImportValidationError{Problems: problems}
@@ -105,8 +115,9 @@ func (s *baseTransferService) ImportBase(ctx context.Context, schemaName, worksp
 	}
 	run.countSchema(file)
 	run.describeData(file, opts)
+	run.logLeftOut(file, left)
 	if functions, triggers := countAutomations(file); functions+triggers > 0 && !opts.IncludeAutomations {
-		run.warn("%d trigger function(s) and %d trigger(s) in the file were not created: they run SQL, so they are only created when the request has include_automations=true (a form field or a URL parameter) and the user has the automations permission", functions, triggers)
+		run.leaveOutAutomations(file)
 	}
 
 	if err := run.execute(); err != nil {
@@ -115,6 +126,33 @@ func (s *baseTransferService) ImportBase(ctx context.Context, schemaName, worksp
 	}
 	run.finishReport()
 	return run.result, nil
+}
+
+// logLeftOut reports what was left out: an entry of the error log with its reason; the other notes stay warnings
+func (r *importRun) logLeftOut(file *dto.BaseExportFile, left []string) {
+	logged := map[string]bool{}
+	for _, it := range file.NotImported {
+		logged[it.Note()] = true
+		r.leftOut(it.Kind, it.Table, it.Name, it.Reason)
+	}
+	for _, note := range left {
+		if !logged[note] {
+			r.warn("%s", note)
+		}
+	}
+}
+
+// leaveOutAutomations logs the triggers and functions that are not created because automations are not imported
+func (r *importRun) leaveOutAutomations(file *dto.BaseExportFile) {
+	const why = "triggers and functions run SQL, so they are only created when \"Import triggers and functions\" is on (include_automations=true) and the user has the automations permission"
+	for _, t := range file.Schema.Tables {
+		for _, f := range t.Functions {
+			r.leftOut(kindFunction, t.Title, f.Title, why)
+		}
+		for _, tr := range t.Triggers {
+			r.leftOut(kindTrigger, t.Title, tr.Title, why)
+		}
+	}
 }
 
 // newImportRun sets up the state of an import of a file that passed validation
@@ -212,7 +250,7 @@ func (r *importRun) execute() error {
 	}
 	if r.includeData {
 		// The auto uuid fields were created as manual fields so the rows could keep their values; now they become auto
-		steps = append(steps, step{r.createRows, 70, "importing the rows"}, step{r.makeUUIDsAuto, 1, "restoring the auto uuid fields"}, step{r.linkRows, 8, "linking the rows"})
+		steps = append(steps, step{r.createRows, 70, "importing the rows"}, step{r.makeUUIDsAuto, 1, "restoring the auto uuid fields"}, step{r.linkRows, 8, "linking the rows"}, step{r.restoreCardOrder, 1, "restoring the order of the kanban cards"})
 		if r.systemColumns {
 			// last, because linking rows changes their modified time and user
 			steps = append(steps, step{r.restoreSystemColumns, 4, "restoring the system columns"})
@@ -632,36 +670,108 @@ func (r *importRun) createLookupFields() error {
 func (r *importRun) createViews() error {
 	now := time.Now().UTC()
 	for _, pv := range r.plan.views {
-		v := pv.view
-		v.Table = pv.table
-		meta := r.metaFor(v.Meta)
-		if hasUnresolved(meta) {
-			r.warn("view %q refers to a field that was not created; its settings may be incomplete", v.Title)
-		}
-		order := v.OrderIndex
-		model := r.tables[v.Table].Model
+		r.createView(pv, now)
+	}
+	return nil
+}
 
-		// The table's own default view is reused, so the new table does not get a second one
-		if def := r.defaultView[v.Table]; def != nil && v.Type == "grid" && v.Title == def.Title {
-			r.defaultView[v.Table] = nil
-			if _, err := r.s.tableService.UpdateView(r.ctx, r.schema, def.ID.String(), dto.ViewUpdate{
-				Meta: &meta, OrderIndex: &order, UpdatedBy: r.userID, UpdatedAt: now,
-			}); err != nil {
-				return fmt.Errorf("update view %q: %w", v.Title, err)
-			}
-			continue
+// viewMeta gives the meta of a view with its columns named by the new columns
+func (r *importRun) viewMeta(v dto.BaseExportView) map[string]interface{} {
+	// the columns of filters, sorts and groups are named by column_name, which the new columns got of their own
+	named := mapViewColumns(v.Meta, func(ref string) (string, bool) {
+		if !strings.HasPrefix(ref, dto.BaseExportRefPrefix) {
+			return "", false
 		}
-		if _, err := r.s.tableService.CreateView(r.ctx, r.schema, dto.CreateViewRequest{
-			ModelID:     model.ID,
-			BaseID:      r.baseID,
-			Title:       v.Title,
-			Description: v.Description,
-			Type:        v.Type,
-			Meta:        &meta,
-			OrderIndex:  &order,
-			CreatedBy:   r.userID,
+		if c, ok := r.columns[strings.TrimPrefix(ref, dto.BaseExportRefPrefix)]; ok && c.ColumnName != "" {
+			return c.ColumnName, true
+		}
+		return "", false
+	})
+	// a width is kept under both the id and the column_name of the new column, as the app may have saved either
+	named = mapColumnWidths(named, func(k string) []string {
+		if c, ok := r.columns[strings.TrimPrefix(k, dto.BaseExportRefPrefix)]; ok && strings.HasPrefix(k, dto.BaseExportRefPrefix) {
+			return []string{c.ID.String(), c.ColumnName}
+		}
+		return nil
+	})
+	return r.metaFor(named)
+}
+
+// createView creates one view of the plan, or updates the default view of its table when it is that one
+func (r *importRun) createView(pv planView, now time.Time) {
+	v := pv.view
+	v.Table = pv.table
+	meta := r.viewMeta(v)
+	// the order of the cards needs the new rows, so it is written after they exist (restoreCardOrder)
+	_, hasOrder := meta["cardOrder"]
+	orderMeta := meta
+	if hasOrder {
+		meta = copyMapWithout(meta, "cardOrder")
+	}
+	if hasUnresolved(meta) {
+		r.warn("view %q refers to a field that was not created; its settings may be incomplete", v.Title)
+	}
+	order := v.OrderIndex
+	model := r.tables[v.Table].Model
+
+	// The table's own default view is reused, so the new table does not get a second one
+	if def := r.defaultView[v.Table]; def != nil && v.Type == "grid" && v.Title == def.Title {
+		r.defaultView[v.Table] = nil
+		if _, err := r.s.tableService.UpdateView(r.ctx, r.schema, def.ID.String(), dto.ViewUpdate{
+			Meta: &meta, OrderIndex: &order, UpdatedBy: r.userID, UpdatedAt: now,
 		}); err != nil {
-			return fmt.Errorf("create view %q: %w", v.Title, err)
+			r.leftOutErr(kindView, r.tables[v.Table].Model.Title, v.Title, err)
+		} else if hasOrder {
+			r.cardOrders = append(r.cardOrders, pendingCardOrder{viewID: def.ID.String(), meta: orderMeta})
+		}
+		return
+	}
+	created, err := r.s.tableService.CreateView(r.ctx, r.schema, dto.CreateViewRequest{
+		ModelID:     model.ID,
+		BaseID:      r.baseID,
+		Title:       v.Title,
+		Description: v.Description,
+		Type:        v.Type,
+		Meta:        &meta,
+		OrderIndex:  &order,
+		CreatedBy:   r.userID,
+	})
+	if err != nil {
+		r.leftOutErr(kindView, r.tables[v.Table].Model.Title, v.Title, err)
+	} else if hasOrder {
+		r.cardOrders = append(r.cardOrders, pendingCardOrder{viewID: created.ID.String(), meta: orderMeta})
+	}
+}
+
+// pendingCardOrder is a kanban view whose card order is written once the rows exist
+type pendingCardOrder struct {
+	viewID string
+	meta   map[string]interface{}
+}
+
+func copyMapWithout(m map[string]interface{}, key string) map[string]interface{} {
+	out := make(map[string]interface{}, len(m))
+	for k, v := range m {
+		if k != key {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// restoreCardOrder writes the order of the cards of the kanban views: the file names the cards by _rid, the new rows have ids
+// of their own. A card whose row was not imported is left out of the order.
+func (r *importRun) restoreCardOrder() error {
+	now := time.Now().UTC()
+	for _, p := range r.cardOrders {
+		meta := mapCardOrder(p.meta, func(rid string) (string, bool) {
+			if ref, ok := r.rows[rid]; ok {
+				return strconv.Itoa(ref.id), true
+			}
+			return "", false
+		})
+		if _, err := r.s.tableService.UpdateView(r.ctx, r.schema, p.viewID, dto.ViewUpdate{Meta: &meta, UpdatedBy: r.userID, UpdatedAt: now}); err != nil {
+			r.warn("the order of the cards of a kanban view was not restored: %v", cleanReason(reasonOf(err)))
 		}
 	}
 	return nil
@@ -738,22 +848,9 @@ func (r *importRun) createRows() error {
 		for start := 0; start < len(rows); start += rowBatchSize {
 			end := min(start+rowBatchSize, len(rows))
 			// the rows of this batch that have values to insert, with the files uploaded for each
-			batch := make([]map[string]interface{}, 0, end-start)
-			batchRows := make([]dto.BaseExportRow, 0, end-start)
-			batchAssets := make([][]string, 0, end-start)
-			for _, row := range rows[start:end] {
-				uploadedBefore := len(r.assetIDs)
-				values, err := r.valuesByColumn(row)
-				if err != nil {
-					if r.skipFailed {
-						r.skipRow(t, row, err, append([]string(nil), r.assetIDs[uploadedBefore:]...))
-						continue
-					}
-					return fmt.Errorf("prepare rows of table %q: %w", t.Title, err)
-				}
-				batch = append(batch, values)
-				batchRows = append(batchRows, row)
-				batchAssets = append(batchAssets, append([]string(nil), r.assetIDs[uploadedBefore:]...))
+			batch, batchRows, batchAssets, err := r.prepareBatch(t, rows[start:end])
+			if err != nil {
+				return err
 			}
 			if err := r.insertBatch(creator, t, modelID, batch, batchRows, batchAssets); err != nil {
 				return err
@@ -763,6 +860,35 @@ func (r *importRun) createRows() error {
 		}
 	}
 	return nil
+}
+
+// prepareBatch makes the values of the rows of a batch. A value that does not fit the type the review gave a field: the row is
+// skipped, or the import stops
+func (r *importRun) prepareBatch(t dto.BaseExportTable, rows []dto.BaseExportRow) ([]map[string]interface{}, []dto.BaseExportRow, [][]string, error) {
+	batch := make([]map[string]interface{}, 0, len(rows))
+	batchRows := make([]dto.BaseExportRow, 0, len(rows))
+	batchAssets := make([][]string, 0, len(rows))
+	for _, row := range rows {
+		uploadedBefore := len(r.assetIDs)
+		var values map[string]interface{}
+		var err error
+		if msg := r.plan.file.ConvertErrors[t.Key][row.RID]; msg != "" {
+			err = errors.New(msg)
+		} else {
+			values, err = r.valuesByColumn(row)
+		}
+		if err != nil {
+			if r.skipFailed {
+				r.skipRow(t, row, err, append([]string(nil), r.assetIDs[uploadedBefore:]...))
+				continue
+			}
+			return nil, nil, nil, fmt.Errorf("prepare rows of table %q: %w", t.Title, err)
+		}
+		batch = append(batch, values)
+		batchRows = append(batchRows, row)
+		batchAssets = append(batchAssets, append([]string(nil), r.assetIDs[uploadedBefore:]...))
+	}
+	return batch, batchRows, batchAssets, nil
 }
 
 // insertBatch inserts the rows of a batch in one call. When the call fails and the import skips failed rows, the rows
@@ -880,7 +1006,7 @@ func (r *importRun) setPrimaryKeys() error {
 			continue
 		}
 		if r.s.primaryKeyService == nil {
-			r.warn("primary key of table %q was not set: the primary key service is not configured", t.Title)
+			r.leftOut(kindPrimaryKey, t.Title, "", "the primary key service is not configured, so the table keeps its default key")
 			continue
 		}
 		ids := make([]string, 0, len(t.PrimaryKey))
@@ -888,7 +1014,8 @@ func (r *importRun) setPrimaryKeys() error {
 			ids = append(ids, r.columns[key].ID.String())
 		}
 		if _, err := r.s.primaryKeyService.Update(r.ctx, r.schema, r.tables[t.Key].Model.ID.String(), dto.UpdatePrimaryKeyRequest{ColumnIDs: ids}); err != nil {
-			return fmt.Errorf("set primary key of table %q: %w", t.Title, err)
+			// the table keeps its default key; the base is still created
+			r.leftOutErr(kindPrimaryKey, t.Title, "", err)
 		}
 	}
 	return nil
@@ -921,7 +1048,9 @@ func (r *importRun) createTableConstraints(t dto.BaseExportTable) error {
 		return nil
 	}
 	if r.s.constraints == nil {
-		r.warn("constraints of table %q were not created: the constraint service is not configured", t.Title)
+		for _, c := range t.Constraints {
+			r.leftOut(constraintKind(c.Type), t.Title, c.Title, "the constraint service is not configured")
+		}
 		return nil
 	}
 	names := r.columnNames(t)
@@ -935,7 +1064,8 @@ func (r *importRun) createTableConstraints(t dto.BaseExportTable) error {
 			req.CheckInput = dto.CheckInput{Category: c.Category, Condition: detokenizeCondition(c.Condition, names)}
 		}
 		if _, err := r.s.constraints.Create(r.ctx, r.schema, req); err != nil {
-			return fmt.Errorf("create %s constraint %q on table %q: %w", c.Type, c.Title, t.Title, err)
+			// the rule is not created; the rows and the rest of the base are kept
+			r.leftOutErr(constraintKind(c.Type), t.Title, c.Title, err)
 		}
 	}
 	return nil

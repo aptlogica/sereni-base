@@ -7,6 +7,7 @@ package dto
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -26,6 +27,11 @@ type BaseExportFile struct {
 	// Skipped lists what export could not write (unsupported field types, files over the size limit, ...). It is
 	// only logged by the server: it is never written to the file and never returned to the caller.
 	Skipped []string `json:"-"`
+	// ConvertErrors says, by table key and then row _rid, why a row cannot be imported once a field changed its type in the
+	// review: a value of the file does not fit the new type. It is never written to or read from a file.
+	ConvertErrors map[string]map[string]string `json:"-"`
+	// NotImported lists what the review of the import left out (columns, constraints, triggers, functions) and why, for the error log
+	NotImported []NotImportedItem `json:"-"`
 }
 
 type BaseExportBase struct {
@@ -263,6 +269,9 @@ type ImportBaseOptions struct {
 	FileName string
 	// Config is what the review of a csv import chose (the columns of each file); nil imports every column
 	Config *CSVImportConfig
+	// Selection is what the review of a Sereni Base import chose (the tables and fields to import, and their titles); nil
+	// imports the whole file
+	Selection *SbaseImportConfig
 }
 
 // ImportSource says where the rows of an import came from, so a row that is refused can be named by its file and
@@ -317,6 +326,8 @@ type ImportBaseResult struct {
 	EmptyRows     int    `json:"empty_rows,omitempty"`
 	DuplicateRows int    `json:"duplicate_rows,omitempty"`
 	ErrorLog      string `json:"error_log,omitempty"`
+	// NotImported counts the views, keys, constraints, triggers, functions and columns that were left out; each is an entry of the error log
+	NotImported int `json:"not_imported,omitempty"`
 }
 
 // ImportValidationError lists everything wrong with a file, so the user can fix it in one pass
@@ -399,4 +410,21 @@ type ExportDependency struct {
 type ExportDependencies struct {
 	Tables       []ExportTableInfo  `json:"tables"`
 	Dependencies []ExportDependency `json:"dependencies"`
+}
+
+// Note says it in one line, for the notes the review shows
+func (i NotImportedItem) Note() string {
+	switch i.Kind {
+	case "Column":
+		return fmt.Sprintf("field %q of table %q was not imported: %s", i.Name, i.Table, i.Reason)
+	}
+	return fmt.Sprintf("%s %q of table %q was not imported: %s", strings.ToLower(i.Kind), i.Name, i.Table, i.Reason)
+}
+
+// NotImportedItem is something of a file that the import leaves out, with the reason
+type NotImportedItem struct {
+	Kind   string
+	Table  string
+	Name   string
+	Reason string
 }

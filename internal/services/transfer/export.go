@@ -442,27 +442,56 @@ func (s *baseTransferService) exportViews(ctx context.Context, schemaName string
 	alloc := newKeyAllocator()
 	out := make([]dto.BaseExportView, 0, len(views))
 	for _, v := range views {
-		view := dto.BaseExportView{
-			// Keys only need to be unique in the file; the table key makes them so
-			Key:        clipKey(alloc.next("v_"+t.key[2:]+"_", v.Title)),
-			Title:      v.Title,
-			Type:       v.Type,
-			OrderIndex: orderOf(v.OrderIndex),
-		}
-		if v.Description != nil {
-			view.Description = *v.Description
-		}
-		if v.Meta != nil {
-			view.Meta = rewriteMap(*v.Meta, idMap)
-			rewritten := rewriteMap(*v.Meta, idMap)
-			if len(skippedKeys) > 0 {
-				rewritten = cleanViewMeta(rewritten, skippedKeys)
-			}
-			view.Meta = rewritten
-		}
-		out = append(out, view)
+		out = append(out, exportView(t, v, alloc, idMap, skippedKeys))
 	}
 	return out, nil
+}
+
+// exportView makes the file entry of one view of a table
+func exportView(t *exportTable, v dto.ViewResponse, alloc *keyAllocator, idMap map[string]string, skippedKeys map[string]struct{}) dto.BaseExportView {
+	view := dto.BaseExportView{
+		// Keys only need to be unique in the file; the table key makes them so
+		Key:        clipKey(alloc.next("v_"+t.key[2:]+"_", v.Title)),
+		Title:      v.Title,
+		Type:       v.Type,
+		OrderIndex: orderOf(v.OrderIndex),
+	}
+	if v.Description != nil {
+		view.Description = *v.Description
+	}
+	if v.Meta != nil {
+		view.Meta = exportViewMeta(t, *v.Meta, idMap, skippedKeys)
+	}
+	return view
+}
+
+// columnFieldRef gives the "@key" of the field whose column_name is name
+func columnFieldRef(t *exportTable, name string) (string, bool) {
+	for _, c := range t.columns {
+		if c.ColumnName == name {
+			return dto.BaseExportRefPrefix + t.fieldKeys[c.ID.String()], true
+		}
+	}
+	return "", false
+}
+
+// exportViewMeta rewrites the meta of a view for the file
+func exportViewMeta(t *exportTable, meta map[string]interface{}, idMap map[string]string, skippedKeys map[string]struct{}) map[string]interface{} {
+	// the app names the columns of filters, sorts and groups by column_name: they go in the file as field keys
+	named := mapViewColumns(meta, func(name string) (string, bool) { return columnFieldRef(t, name) })
+	// widths saved under a column_name, and the cards of each kanban stack (by record id, which the rows get as _rid)
+	named = mapColumnWidths(named, func(k string) []string {
+		if ref, ok := columnFieldRef(t, k); ok {
+			return []string{ref}
+		}
+		return nil
+	})
+	named = mapCardOrder(named, func(id string) (string, bool) { return t.key + "_" + id, true })
+	rewritten := rewriteMap(named, idMap)
+	if len(skippedKeys) > 0 {
+		rewritten = cleanViewMeta(rewritten, skippedKeys)
+	}
+	return rewritten
 }
 
 func filterTableResponses(responses []dto.TableResponse, filters []string) []dto.TableResponse {
@@ -519,7 +548,7 @@ func cleanViewMeta(meta map[string]interface{}, skippedKeys map[string]struct{})
 // viewListKey is the item key that names a field, for the lists of a view's meta that hold fields
 func viewListKey(k string) (string, bool) {
 	switch k {
-	case "filters", "sorts", "groups":
+	case "filters", "sorts", "groups", "groupBy":
 		return "column", true
 	case "fieldConfig":
 		return "id", true

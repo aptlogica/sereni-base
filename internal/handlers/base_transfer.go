@@ -21,6 +21,7 @@ import (
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
+	transferservice "github.com/aptlogica/sereni-base/internal/services/transfer"
 	"github.com/aptlogica/sereni-base/internal/services/transfer/adapter"
 	csvformat "github.com/aptlogica/sereni-base/internal/services/transfer/adapter/csv"
 	"github.com/aptlogica/sereni-base/internal/services/transfer/adapter/jsonfmt"
@@ -41,7 +42,7 @@ const headerContentDisposition = "Content-Disposition"
 const errImportFileUnreadable = "the file could not be read"
 
 // maxBaseImportBytes caps an uploaded base file, and the JSON read out of a zip
-const maxBaseImportBytes = 100 << 20
+const maxBaseImportBytes = 25 << 20
 
 // BaseTransferHandler exports and imports bases. The core service builds and creates bases as a model; an adapter
 // (internal/services/transfer/adapter) turns the model into a file and back, so the handler writes no file format.
@@ -474,6 +475,10 @@ func (h *BaseTransferHandler) ImportBase(c *gin.Context) {
 	if !ok {
 		return
 	}
+	selection, ok := sbaseSelectionOf(c, importFormat)
+	if !ok {
+		return
+	}
 	includeData, includeAttachments, includeAutomations, includeSystemColumns, err := importFlags(c)
 	if err != nil {
 		response.SendError(c, responseConst.Error.InvalidPayload)
@@ -507,6 +512,12 @@ func (h *BaseTransferHandler) ImportBase(c *gin.Context) {
 		return
 	}
 
+	// a choice that cannot be done (a key that is not in the file, a table with no field left) is refused at once
+	if _, _, err := transferservice.ApplySelection(read.File, selection); err != nil {
+		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, err.Error())
+		return
+	}
+
 	schemaName, _ := c.Get("schema")
 	schema, _ := schemaName.(string)
 	userID, _ := c.Get("user_id")
@@ -525,8 +536,9 @@ func (h *BaseTransferHandler) ImportBase(c *gin.Context) {
 		IncludeAutomations:   includeAutomations,
 		IncludeSystemColumns: includeSystemColumns,
 		Format:               importFormat,
-		SkipFailedRows:       importFormat != sbase.Name,
+		SkipFailedRows:       importFormat != sbase.Name || (selection != nil && selection.SkipFailedRows),
 		Config:               config,
+		Selection:            selection,
 	}
 	// An import can take longer than the server's write timeout, so it runs as a background job: the file is kept and
 	// the response is 202 with the job to follow (GET /import-job/:id). The file was read above only to refuse a broken
@@ -554,6 +566,25 @@ func importFormatOf(c *gin.Context) (string, bool) {
 	}
 }
 
+// sbaseSelectionOf reads the optional config of a Sereni Base import: which tables and fields to import, and their titles
+// (by the keys of the file). Only a sbase import takes it. A config that is not valid JSON is refused (the response is sent
+// then); the keys it names are checked against the file by transferservice.ApplySelection.
+func sbaseSelectionOf(c *gin.Context, importFormat string) (*dto.SbaseImportConfig, bool) {
+	if importFormat != "" && importFormat != sbase.Name {
+		return nil, true
+	}
+	raw := strings.TrimSpace(c.PostForm("config"))
+	if raw == "" {
+		return nil, true
+	}
+	var cfg dto.SbaseImportConfig
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, "the import settings are not valid")
+		return nil, false
+	}
+	return &cfg, true
+}
+
 // importConfigOf reads the optional config of a csv, xlsx or json import: what the review chose for each file or sheet (the
 // columns to import, their titles and types, and how to clean the rows). Only those imports take it. A config that is not
 // valid JSON is refused (the response is sent then); which files and columns it names is checked by the adapter, which reads the files.
@@ -561,6 +592,9 @@ func importConfigOf(c *gin.Context, importFormat string) (*dto.CSVImportConfig, 
 	raw := strings.TrimSpace(c.PostForm("config"))
 	if raw == "" {
 		return nil, true
+	}
+	if importFormat == "" || importFormat == sbase.Name {
+		return nil, true // the settings of a Sereni Base import are read by sbaseSelectionOf
 	}
 	if importFormat != csvformat.Name && importFormat != xlsx.Name && importFormat != jsonfmt.Name {
 		response.SendErrorWithMessage(c, responseConst.Error.InvalidPayload, "settings are only supported for a csv, an xlsx or a json import")

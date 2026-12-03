@@ -273,11 +273,7 @@ func TestJSONImportRefusesWhatIsNotTheFormat(t *testing.T) {
 		})
 	}
 
-	_, err := importJSON(t, jsonZip(t, map[string]string{"base.sbase.json": `{}`}), "x.zip")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "import it with the sbase format")
-
-	_, err = importJSON(t, jsonZip(t, map[string]string{"readme.txt": "x"}), "x.zip")
+	_, err := importJSON(t, jsonZip(t, map[string]string{"readme.txt": "x"}), "x.zip")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no .json file")
 

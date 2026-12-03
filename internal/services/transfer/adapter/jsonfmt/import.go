@@ -21,7 +21,7 @@ import (
 	"github.com/aptlogica/sereni-base/internal/services/transfer/adapter/internal/ziputil"
 )
 
-// sbaseExtension is the extension of the other JSON format, which this one must not be mixed up with
+// sbaseExtension is the extension of the other JSON format, which a lone .json file must not be mixed up with
 const sbaseExtension = ".sbase.json"
 
 // Import reads an export of this format into a model: a zip (.zip) with one .json file per table and, optionally,
@@ -79,6 +79,10 @@ func (jsonAdapter) Import(_ context.Context, in io.Reader, size int64, opt adapt
 func importSingleFile(in io.Reader, opt adapter.ImportOptions, limit int64) (*adapter.ImportResult, error) {
 	filename := opt.Filename
 	name := path.Base(strings.ReplaceAll(filename, "\\", "/"))
+	// a lone .sbase.json is the other format; inside a zip, a file of that name is read as any other table
+	if strings.HasSuffix(strings.ToLower(name), sbaseExtension) {
+		return nil, errors.New("this is a Sereni Base file: import it with the sbase format")
+	}
 	sheet, err := readTableDoc(name, in, limit)
 	if err != nil {
 		return nil, err
@@ -174,9 +178,6 @@ func readTable(f *zip.File, limit int64) (csv.Sheet, error) {
 
 // readTableDoc reads the rows of one table from the content of a file called name
 func readTableDoc(name string, rc io.Reader, limit int64) (csv.Sheet, error) {
-	if strings.HasSuffix(strings.ToLower(name), sbaseExtension) {
-		return csv.Sheet{}, errors.New("this is a Sereni Base file: import it with the sbase format")
-	}
 	doc, err := io.ReadAll(io.LimitReader(rc, limit+1))
 	if err != nil || int64(len(doc)) > limit {
 		return csv.Sheet{}, fmt.Errorf("%s could not be read", name)

@@ -594,7 +594,7 @@ func TestOversizeAttachmentIsSkippedWithWarning(t *testing.T) {
 	item["size"] = int64(transfer.MaxAttachmentBytes + 1)
 
 	file, raw := exportZip(t, c, c.baseID)
-	if len(file.Data.Attachments) != 0 || !strings.Contains(strings.Join(file.Skipped, " "), "larger than 100 MB") {
+	if len(file.Data.Attachments) != 0 || !strings.Contains(strings.Join(file.Skipped, " "), "larger than 25 MB") {
 		t.Fatalf("attachments = %v, warnings = %v", file.Data.Attachments, file.Skipped)
 	}
 	if _, err := importZip(t, c, raw); err != nil {
@@ -1270,23 +1270,28 @@ func TestImportDoesNotCreateTriggersAndFunctionsUnlessAsked(t *testing.T) {
 	if len(c.db.automations[tableOf(c, res.BaseID, "Orders")]) != 0 {
 		t.Fatal("nothing may be created without include_automations")
 	}
-	if !strings.Contains(strings.Join(res.Warnings, " "), "include_automations") {
-		t.Fatalf("warnings = %v", res.Warnings)
+	if res.NotImported != 2 || len(res.Warnings) != 0 {
+		t.Fatalf("not imported = %d, warnings = %v", res.NotImported, res.Warnings)
+	}
+	for _, want := range []string{"Trigger function ", "Trigger ", "include_automations"} {
+		if !strings.Contains(res.ErrorLog, want) {
+			t.Fatalf("error log lacks %q:\n%s", want, res.ErrorLog)
+		}
 	}
 }
 
-func TestFailedTriggerRemovesTheFunctionsAndTheBase(t *testing.T) {
+func TestFailedTriggerIsLoggedAndTheBaseIsKept(t *testing.T) {
 	c := seedCRM(t)
 	file := exportAutomations(t, c, c.baseID)
-	bases, models, functions := len(c.db.bases), len(c.db.models), len(c.db.functions)
 	c.db.failTrigger = true // the function is created first, then the trigger fails
 
-	_, err := newService(c.db).svc.ImportBase(context.Background(), "s", workspace, "u", roundTrip(t, file), dto.ImportBaseOptions{IncludeData: true, IncludeAutomations: true})
-	if err == nil || !strings.Contains(err.Error(), "trigger failed") {
-		t.Fatalf("err = %v", err)
+	res, err := newService(c.db).svc.ImportBase(context.Background(), "s", workspace, "u", roundTrip(t, file), dto.ImportBaseOptions{IncludeData: true, IncludeAutomations: true})
+	must(t, err)
+	if res.Triggers != 0 {
+		t.Fatalf("triggers = %d", res.Triggers)
 	}
-	if len(c.db.bases) != bases || len(c.db.models) != models || len(c.db.functions) != functions {
-		t.Fatalf("left behind: %d bases (want %d), %d tables (want %d), functions %v", len(c.db.bases), bases, len(c.db.models), models, c.db.functions)
+	if !strings.Contains(res.ErrorLog, "NOT IMPORTED") || !strings.Contains(res.ErrorLog, "Trigger \"") || !strings.Contains(res.ErrorLog, "Reason:") {
+		t.Fatalf("error log:\n%s", res.ErrorLog)
 	}
 }
 
@@ -1977,4 +1982,68 @@ func TestExportLinksAsTextTurnsEveryLinkIntoText(t *testing.T) {
 	if problems := transfer.ValidateBaseFile(roundTrip(t, file)); len(problems) > 0 {
 		t.Fatalf("the export with links as text is not valid: %v", problems)
 	}
+}
+
+// The app names the columns of a view's filters, sorts and groups by column_name; the file holds the field key instead,
+// and the import writes the name the new column got.
+func TestViewColumnsAreKeptThroughExportAndImport(t *testing.T) {
+	c := seedCRM(t)
+	ctx := context.Background()
+	cols, err := c.db.GetColumnsByModelID(ctx, "s", c.customers)
+	must(t, err)
+	var nameCol dto.ColumnResponse
+	for _, col := range cols {
+		if col.Title == "Name" {
+			nameCol = col
+		}
+	}
+	model, err := uuid.Parse(c.customers)
+	must(t, err)
+	baseID, err := uuid.Parse(c.baseID)
+	must(t, err)
+	_, err = c.db.CreateView(ctx, "s", dto.CreateViewRequest{ModelID: model, BaseID: baseID, Title: "Grouped", Type: "grid", OrderIndex: ptr(9.0),
+		Meta: &map[string]interface{}{"groupBy": []interface{}{map[string]interface{}{"id": "g1", "column": nameCol.ColumnName, "direction": "asc"}}}})
+	must(t, err)
+
+	file := exportAutomations(t, c, c.baseID)
+	var fileMeta map[string]interface{}
+	for _, tb := range file.Schema.Tables {
+		for _, v := range tb.Views {
+			if v.Title == "Grouped" {
+				fileMeta = v.Meta
+			}
+		}
+	}
+	items, _ := fileMeta["groupBy"].([]interface{})
+	if len(items) != 1 {
+		t.Fatalf("groupBy = %v", fileMeta["groupBy"])
+	}
+	if col, _ := items[0].(map[string]interface{})["column"].(string); !strings.HasPrefix(col, "@") {
+		t.Fatalf("the file holds %q, want a field key", col)
+	}
+
+	res, err := newService(c.db).svc.ImportBase(ctx, "s", workspace, "u", roundTrip(t, file), dto.ImportBaseOptions{IncludeData: true})
+	must(t, err)
+	newModel := tableOf(c, res.BaseID, "Customers")
+	newCols, err := c.db.GetColumnsByModelID(ctx, "s", newModel)
+	must(t, err)
+	want := ""
+	for _, col := range newCols {
+		if col.Title == "Name" {
+			want = col.ColumnName
+		}
+	}
+	views, err := c.db.GetViewsByModelID(ctx, "s", newModel)
+	must(t, err)
+	for _, v := range views {
+		if v.Title != "Grouped" || v.Meta == nil {
+			continue
+		}
+		got, _ := (*v.Meta)["groupBy"].([]interface{})
+		if len(got) != 1 || got[0].(map[string]interface{})["column"] != want {
+			t.Fatalf("imported groupBy = %v, want column %q", got, want)
+		}
+		return
+	}
+	t.Fatal("the grouped view was not imported")
 }

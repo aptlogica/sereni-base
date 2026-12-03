@@ -103,6 +103,7 @@ func (r *importRun) finishReport() {
 			r.warn("%d row(s) were not imported because the database refused them; the error log says which and why", len(r.skipped))
 		}
 	}
+	r.result.NotImported = len(r.leftOutItems)
 	r.result.ErrorLog = r.errorLog()
 }
 
@@ -112,7 +113,7 @@ func (r *importRun) finishReport() {
 // rows alone are only counted, they are not an error.
 func (r *importRun) errorLog() string {
 	skipped := r.everySkipped()
-	if len(skipped) == 0 && len(r.result.Warnings) == 0 {
+	if len(skipped) == 0 && len(r.result.Warnings) == 0 && len(r.leftOutItems) == 0 {
 		return ""
 	}
 	var b strings.Builder
@@ -126,6 +127,11 @@ func (r *importRun) errorLog() string {
 	b.WriteString(fmt.Sprintf("Total Empty Rows: %d\n", r.result.EmptyRows))
 	b.WriteString(fmt.Sprintf("Total Duplicate Rows: %d\n", r.result.DuplicateRows))
 	b.WriteString(fmt.Sprintf("Tables: %d   Fields: %d   Rows imported: %d\n", r.result.Tables, r.result.Fields, r.result.Rows))
+	if len(r.leftOutItems) > 0 {
+		b.WriteString(fmt.Sprintf("Items not imported (errors): %d (%s)\n", len(r.leftOutItems), r.leftOutSummary()))
+	} else {
+		b.WriteString("Items not imported (errors): 0\n")
+	}
 	b.WriteString(fmt.Sprintf("Warnings: %d\n", len(r.result.Warnings)))
 	b.WriteString(strings.Repeat("-", 100) + "\n\n")
 
@@ -136,6 +142,8 @@ func (r *importRun) errorLog() string {
 		}
 		b.WriteString("\n")
 	}
+
+	r.writeLeftOut(&b)
 
 	if len(skipped) > 0 {
 		r.writeSkippedRows(&b, skipped)

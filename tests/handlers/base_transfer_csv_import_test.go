@@ -295,7 +295,6 @@ func TestImportJSONRefusesAZipThatIsNotTheFormat(t *testing.T) {
 		{map[string]string{"a.json": "hello"}, "a.json is not valid JSON"},
 		{map[string]string{"a.json": `"A"`}, "a.json must be an array of objects or one object"},
 		{map[string]string{"readme.txt": "x"}, "the zip has no .json file"},
-		{map[string]string{"base.sbase.json": `{}`}, "import it with the sbase format"},
 	} {
 		jobs, svc := &fakeJobs{}, &capturingTransfer{}
 		w := uploadFile(t, jobs, svc, map[string]string{"format": "json"}, "data.zip", jsonZip(t, tc.files))

@@ -267,3 +267,92 @@ func conditionKeys(condition string) []string {
 	}
 	return keys
 }
+
+// viewColumnLists are the lists of a view's meta whose items name a column in "column". The app saves the column_name there
+// (not the id), so the export turns it into the field's "@key" and the import turns it into the name the new column got.
+var viewColumnLists = map[string]struct{}{"filters": {}, "sorts": {}, "groups": {}, "groupBy": {}}
+
+// mapViewColumns returns a copy of meta in which the "column" of the items of filters, sorts and groups is changed by conv
+// (which says whether it knew the value)
+func mapViewColumns(meta map[string]interface{}, conv func(string) (string, bool)) map[string]interface{} {
+	if meta == nil {
+		return meta
+	}
+	out := normalizeMap(meta)
+	for k := range viewColumnLists {
+		if list, ok := out[k].([]interface{}); ok {
+			convertColumnItems(list, conv)
+		}
+	}
+	return out
+}
+
+// convertColumnItems changes the "column" of each item of a list of filters, sorts or groups by conv
+func convertColumnItems(list []interface{}, conv func(string) (string, bool)) {
+	for _, item := range list {
+		m, isMap := item.(map[string]interface{})
+		if !isMap {
+			continue
+		}
+		if name, isStr := m["column"].(string); isStr {
+			if to, known := conv(name); known {
+				m["column"] = to
+			}
+		}
+	}
+}
+
+// mapColumnWidths returns a copy of meta in which each key of columnWidths is replaced by the keys that expand gives for it
+// (a key it gives none for is kept). The app saves a width under the column's id or its column_name.
+func mapColumnWidths(meta map[string]interface{}, expand func(string) []string) map[string]interface{} {
+	if meta == nil {
+		return meta
+	}
+	out := normalizeMap(meta)
+	widths, ok := out["columnWidths"].(map[string]interface{})
+	if !ok {
+		return out
+	}
+	next := make(map[string]interface{}, len(widths))
+	for k, w := range widths {
+		keys := expand(k)
+		if len(keys) == 0 {
+			next[k] = w
+			continue
+		}
+		for _, nk := range keys {
+			next[nk] = w
+		}
+	}
+	out["columnWidths"] = next
+	return out
+}
+
+// mapCardOrder returns a copy of meta in which every id of cardOrder (the cards of each stack of a kanban view, by record id)
+// is changed by conv; an id conv does not know is left out
+func mapCardOrder(meta map[string]interface{}, conv func(string) (string, bool)) map[string]interface{} {
+	if meta == nil {
+		return meta
+	}
+	out := normalizeMap(meta)
+	stacks, ok := out["cardOrder"].(map[string]interface{})
+	if !ok {
+		return out
+	}
+	next := make(map[string]interface{}, len(stacks))
+	for stack, v := range stacks {
+		list, isList := v.([]interface{})
+		if !isList {
+			continue
+		}
+		kept := make([]interface{}, 0, len(list))
+		for _, id := range list {
+			if to, known := conv(cellKey(id)); known {
+				kept = append(kept, to)
+			}
+		}
+		next[stack] = kept
+	}
+	out["cardOrder"] = next
+	return out
+}

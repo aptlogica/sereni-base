@@ -23,9 +23,9 @@ import (
 
 const (
 	// MaxAttachmentBytes is the largest file an export packs and an import accepts
-	MaxAttachmentBytes = 100 << 20
+	MaxAttachmentBytes = 25 << 20
 	// DefaultMaxImportBytes caps the file an import reads when ImportOptions does not say
-	DefaultMaxImportBytes = 100 << 20
+	DefaultMaxImportBytes = 25 << 20
 )
 
 // Capabilities says what a format can hold; what it cannot hold is lost (and reported) when a base goes into it.

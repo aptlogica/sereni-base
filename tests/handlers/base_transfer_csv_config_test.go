@@ -74,7 +74,7 @@ func TestImportCSVRefusesAConfigItCannotUse(t *testing.T) {
 		name, format, config, want string
 	}{
 		{"not json", "csv", "{nope", "settings are not valid"},
-		{"another format", "sbase", reviewConfig, "only supported for a csv, an xlsx or a json import"},
+		{"a sbase config that is not json", "sbase", "{nope", "settings are not valid"},
 		{"a file that is not uploaded", "csv", `{"tables":{"other.csv":{"columns":[{"column_name":"id","uidt":"text"}]}}}`, "other.csv"},
 		{"a column that is not in the file", "csv", `{"tables":{"sources.csv":{"columns":[{"column_name":"zzz","uidt":"text"}]}}}`, "has no column"},
 		{"no column", "csv", `{"tables":{"sources.csv":{"columns":[]}}}`, "choose at least one column"},
