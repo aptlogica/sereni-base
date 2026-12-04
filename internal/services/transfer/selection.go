@@ -27,7 +27,7 @@ import (
 //
 // The titles are applied last. The second result says, in words for the user, what was removed because of something else.
 // The file given is not changed. An error says what the config asks for that cannot be done (a key that is not in the
-// file, a primary key left out, a table with no field left).
+// file, a table with no field left).
 func ApplySelection(file *dto.BaseExportFile, cfg *dto.SbaseImportConfig) (*dto.BaseExportFile, []string, error) {
 	if file == nil || cfg == nil || len(cfg.Tables) == 0 {
 		return file, nil, nil
@@ -148,9 +148,6 @@ func checkTableFields(t dto.BaseExportTable, tc dto.SbaseTableConfig) error {
 			if f.System {
 				return fmt.Errorf("field %q is a system column: use the system columns option to import it or not", f.Title)
 			}
-			if containsKey(t.PrimaryKey, fkey) {
-				return fmt.Errorf("field %q is the primary key of table %q and cannot be left out", f.Title, t.Title)
-			}
 		}
 	}
 	return nil
@@ -180,6 +177,24 @@ func (s *selection) leaveOut() {
 				s.remove(fkey, "")
 			}
 		}
+		s.failTableOfKey(t)
+	}
+}
+
+// failTableOfKey leaves out a table whose primary key has a field that is not imported: the key cannot be made, so the table
+// is not imported (as if it was left out), and it is listed in the error log of the import with the reason. What depends on
+// the table goes with it, as for any table that is left out.
+func (s *selection) failTableOfKey(t dto.BaseExportTable) {
+	for _, k := range t.PrimaryKey {
+		if !s.isRemoved(k) {
+			continue
+		}
+		s.remove(t.Key, "")
+		for _, f := range t.Fields {
+			s.remove(f.Key, "")
+		}
+		s.leave(kindTable, "", t.Title, fmt.Sprintf("its primary key column %q is not imported", s.titles[k]))
+		return
 	}
 }
 
@@ -272,7 +287,7 @@ func (s *selection) describe(r string) string {
 	return "the other end of this link"
 }
 
-// checkResult refuses a selection that leaves a table without fields, or the file without tables, or takes the primary key
+// checkResult refuses a selection that leaves a table without fields, or the file without tables
 func (s *selection) checkResult() error {
 	kept := 0
 	for _, t := range s.file.Schema.Tables {
@@ -290,7 +305,7 @@ func (s *selection) checkResult() error {
 	return nil
 }
 
-// checkKeptTable refuses a table that is imported with no field left, or without its primary key
+// checkKeptTable refuses a table that is imported with no field left
 func (s *selection) checkKeptTable(t dto.BaseExportTable) error {
 	fields := 0
 	for _, f := range t.Fields {
@@ -300,11 +315,6 @@ func (s *selection) checkKeptTable(t dto.BaseExportTable) error {
 	}
 	if fields == 0 {
 		return fmt.Errorf("table %q has no field left: include a field or leave the table out", t.Title)
-	}
-	for _, k := range t.PrimaryKey {
-		if s.isRemoved(k) {
-			return fmt.Errorf("field %q is the primary key of table %q and cannot be left out (%s)", s.titles[k], t.Title, firstNonEmpty(s.reasons[k], "it was left out"))
-		}
 	}
 	return nil
 }

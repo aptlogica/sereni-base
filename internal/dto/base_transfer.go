@@ -422,6 +422,8 @@ func (i NotImportedItem) Note() string {
 	switch i.Kind {
 	case "Column":
 		return fmt.Sprintf("field %q of table %q was not imported: %s", i.Name, i.Table, i.Reason)
+	case "Table":
+		return fmt.Sprintf("table %q was not imported: %s", i.Name, i.Reason)
 	}
 	return fmt.Sprintf("%s %q of table %q was not imported: %s", strings.ToLower(i.Kind), i.Name, i.Table, i.Reason)
 }

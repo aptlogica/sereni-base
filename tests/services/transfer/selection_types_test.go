@@ -256,3 +256,30 @@ func TestApplySelectionATypeChangeOfAFieldOnlyInTheLayoutKeepsTheView(t *testing
 		t.Fatalf("views %v, not imported %+v", titles, got.NotImported)
 	}
 }
+
+func TestApplySelectionLeavesOutTheTableOfAKeyFieldLeftOut(t *testing.T) {
+	file, _ := loadSelectionCases(t)
+	off := false
+	cfg := dto.SbaseImportConfig{Tables: map[string]dto.SbaseTableConfig{
+		"t_customers": {Fields: map[string]dto.SbaseFieldConfig{"f_name": {Include: &off}}},
+	}}
+	got, notes, err := transfer.ApplySelection(&file, &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tb := range got.Schema.Tables {
+		if tb.Key == "t_customers" {
+			t.Error("Customers was imported, but its primary key column is not")
+		}
+	}
+	found := false
+	for _, it := range got.NotImported {
+		found = found || (it.Kind == "Table" && it.Name == "Customers" && strings.Contains(it.Reason, "primary key"))
+	}
+	if !found {
+		t.Errorf("the table is not in the list the import logs as an error: %v", got.NotImported)
+	}
+	if !strings.Contains(strings.Join(notes, " | "), `table "Customers" was not imported`) {
+		t.Errorf("notes %v do not tell the table was left out", notes)
+	}
+}
