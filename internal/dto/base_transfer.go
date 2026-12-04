@@ -32,6 +32,10 @@ type BaseExportFile struct {
 	ConvertErrors map[string]map[string]string `json:"-"`
 	// NotImported lists what the review of the import left out (columns, constraints, triggers, functions) and why, for the error log
 	NotImported []NotImportedItem `json:"-"`
+	// EmptyRows and DuplicateRows count the rows the review's cleaning left out (remove empty rows, remove repeated rows); they
+	// go in the summary of the error log, as the counts of the CSV, Excel and JSON readers do
+	EmptyRows     int `json:"-"`
+	DuplicateRows int `json:"-"`
 }
 
 type BaseExportBase struct {
@@ -258,9 +262,8 @@ type ImportBaseOptions struct {
 	// Format is the file format of the upload: "sbase" (the default, also when empty), "csv" (a zip of .csv
 	// files, which becomes a new base with one table per file) or "xlsx" (a workbook, one table per sheet).
 	Format string
-	// SkipFailedRows imports the rows the database accepts and leaves out the ones it refuses, instead of failing the
-	// whole import on the first one. The rows left out are listed in ImportBaseResult.ErrorLog. Set for a csv or xlsx, which
-	// has no schema that could have promised the values would fit.
+	// SkipFailedRows is no longer read: an import always leaves out the rows the database refuses and lists them in
+	// ImportBaseResult.ErrorLog, whatever the format, instead of failing on the first one.
 	SkipFailedRows bool
 	// Source says where each row came from in the file (by _rid), for the error log of a skipped row; it is not part
 	// of the file format, so an adapter that has no line numbers leaves it nil.
@@ -328,6 +331,8 @@ type ImportBaseResult struct {
 	ErrorLog      string `json:"error_log,omitempty"`
 	// NotImported counts the views, keys, constraints, triggers, functions and columns that were left out; each is an entry of the error log
 	NotImported int `json:"not_imported,omitempty"`
+	// TimedOut is true when the time ran out: the base is kept as far as it was built, and the log says what was not reached
+	TimedOut bool `json:"timed_out,omitempty"`
 }
 
 // ImportValidationError lists everything wrong with a file, so the user can fix it in one pass

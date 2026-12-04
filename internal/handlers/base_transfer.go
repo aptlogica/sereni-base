@@ -536,7 +536,7 @@ func (h *BaseTransferHandler) ImportBase(c *gin.Context) {
 		IncludeAutomations:   includeAutomations,
 		IncludeSystemColumns: includeSystemColumns,
 		Format:               importFormat,
-		SkipFailedRows:       importFormat != sbase.Name || (selection != nil && selection.SkipFailedRows),
+		SkipFailedRows:       true,
 		Config:               config,
 		Selection:            selection,
 	}

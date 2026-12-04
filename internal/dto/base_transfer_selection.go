@@ -9,8 +9,8 @@ package dto
 // not named is imported as it is in the file.
 type SbaseImportConfig struct {
 	Tables map[string]SbaseTableConfig `json:"tables"`
-	// SkipFailedRows makes a row with a value that does not fit the type the review gave a field a skipped row (it goes to the
-	// error log) instead of stopping the import. The other formats always skip.
+	// SkipFailedRows is no longer read: every import skips a row it cannot import (it goes to the error log) instead of
+	// stopping. It is still accepted so an older client can send it.
 	SkipFailedRows bool `json:"skip_failed_rows,omitempty"`
 }
 

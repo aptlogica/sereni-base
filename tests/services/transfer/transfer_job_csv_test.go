@@ -163,7 +163,7 @@ func csvZip(t *testing.T, files map[string]string) []byte {
 // is the one the download endpoint serves
 func TestFailedImportJobSaysWhichStepFailedAndWhy(t *testing.T) {
 	db := newFakeDB()
-	db.failOnUIDT = "number"
+	db.failTable = map[string]bool{"Orders": true} // the only table: no table can be created, so nothing is kept
 	f := newJobFixture(t, transfer.TransferJobSettings{}, nil)
 	f.exporter.realImport = newService(db).svc
 
@@ -171,7 +171,7 @@ func TestFailedImportJobSaysWhichStepFailedAndWhy(t *testing.T) {
 	job := startImport(t, f, "user-1", "Shop.csv.zip", body, dto.ImportBaseOptions{IncludeData: true, Format: "csv", SkipFailedRows: true})
 	done := f.waitFor(t, job.ID, "user-1", failed)
 
-	want := `the import failed while creating the fields: create field "No" in table "Orders": boom; nothing was created`
+	want := `the import failed while creating the tables: no table could be created; nothing was created`
 	if done.Error != want {
 		t.Fatalf("error = %q, want %q", done.Error, want)
 	}
@@ -181,7 +181,9 @@ func TestFailedImportJobSaysWhichStepFailedAndWhy(t *testing.T) {
 	if err := json.Unmarshal(done.Result, &result); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"Format: CSV      File: Shop.csv.zip", "Result: failed (nothing was created)", "ERROR:\n" + want, "Step: creating the fields", `Reason: create field "No" in table "Orders": boom`} {
+	for _, line := range []string{"Format: CSV      File: Shop.csv.zip", "Result: failed (nothing was created)", "ERROR:\n" + want, "Step: creating the tables", "Reason: no table could be created",
+		// the errors recorded before the failure are in the log as well
+		"ERRORS (what could not be created, and why):", `[1] Table "Orders" was not created.`, `Reason: create table "Orders": table refused`} {
 		if !strings.Contains(result.ErrorLog, line) {
 			t.Fatalf("the log lacks %q:\n%s", line, result.ErrorLog)
 		}

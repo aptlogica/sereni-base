@@ -113,11 +113,11 @@ func TestImportWithoutAFormatIsStillSbase(t *testing.T) {
 	}
 }
 
-// a SereniBase import never skips rows: its file promised the values would fit
-func TestImportSbaseDoesNotSkipFailedRows(t *testing.T) {
+// every import leaves out the rows the database refuses and logs them, a Sereni Base import too
+func TestImportSbaseSkipsFailedRows(t *testing.T) {
 	jobs, svc := &fakeJobs{}, &capturingTransfer{}
 	w := importWithJobs(t, jobs, svc, nil, "crm.sbase.zip", importFileJSON)
-	if w.Code != http.StatusAccepted || jobs.imported.opts.SkipFailedRows || jobs.imported.opts.Source != nil {
+	if w.Code != http.StatusAccepted || !jobs.imported.opts.SkipFailedRows || jobs.imported.opts.Source != nil {
 		t.Fatalf("status %d, options %+v", w.Code, jobs.imported.opts)
 	}
 }

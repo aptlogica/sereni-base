@@ -64,6 +64,8 @@ type selection struct {
 	titles    map[string]string
 	// extraNotes are the notes about what is not a field: views, constraints, triggers and functions
 	extraNotes []string
+	// emptyRows and duplicateRows count the rows the cleaning left out
+	emptyRows, duplicateRows int
 	// items are what was left out and goes to the error log as an entry of its own
 	items []dto.NotImportedItem
 	// types is what the review chose for the types of the fields (see selection_types.go)
@@ -75,6 +77,7 @@ type selection struct {
 const (
 	kindColumn                = "Column"
 	reasonColumnNotImported   = "it uses the column %q, which is not imported"
+	reasonColumnTypeChanged   = "it uses the column %q, whose type changed from %s to %s, so its filters, sorts, groups or settings no longer work"
 	reasonUsesRemovedSomewhat = "it uses a table or column that is not imported"
 )
 
@@ -402,6 +405,7 @@ func (s *selection) build() *dto.BaseExportFile {
 	out.Schema.Views = s.keepTopViews(keptTables)
 	out.Data = s.buildData(keptTables, removedFields)
 	out.ConvertErrors = s.convertErrors
+	out.EmptyRows, out.DuplicateRows = s.emptyRows, s.duplicateRows
 	return &out
 }
 
@@ -414,6 +418,10 @@ func (s *selection) keepTopViews(keptTables map[string]struct{}) []dto.BaseExpor
 		}
 		if field, uses := s.viewUses(v.Meta); uses {
 			s.leave(kindView, s.titles[v.Table], v.Title, fmt.Sprintf(reasonColumnNotImported, field))
+			continue
+		}
+		if field, from, to, broken := s.viewBrokenByType(v.Meta); broken {
+			s.leave(kindView, s.titles[v.Table], v.Title, fmt.Sprintf(reasonColumnTypeChanged, field, typeLabel(from), typeLabel(to)))
 			continue
 		}
 		v.Meta = cleanViewMeta(v.Meta, s.removed)
@@ -467,6 +475,10 @@ func (s *selection) keepViews(t dto.BaseExportTable) []dto.BaseExportView {
 		// a view that works from a column that is not imported is not imported either
 		if field, uses := s.viewUses(v.Meta); uses {
 			s.leave(kindView, t.Title, v.Title, fmt.Sprintf(reasonColumnNotImported, field))
+			continue
+		}
+		if field, from, to, broken := s.viewBrokenByType(v.Meta); broken {
+			s.leave(kindView, t.Title, v.Title, fmt.Sprintf(reasonColumnTypeChanged, field, typeLabel(from), typeLabel(to)))
 			continue
 		}
 		cleaned := cleanViewMeta(v.Meta, s.removed)
@@ -638,9 +650,9 @@ func (s *selection) cleanRows(t dto.BaseExportTable, rows []dto.BaseExportRow, s
 		}
 		out = append(out, row)
 	}
-	if empty > 0 || dup > 0 {
-		s.extraNotes = append(s.extraNotes, fmt.Sprintf("table %q: %d empty row(s) and %d repeated row(s) were not imported", t.Title, empty, dup))
-	}
+	// they are only counted, as the flat formats count them: blank and repeated rows are not an error
+	s.emptyRows += empty
+	s.duplicateRows += dup
 	return out
 }
 

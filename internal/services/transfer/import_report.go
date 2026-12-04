@@ -7,6 +7,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,10 +15,8 @@ import (
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/services/transfer/adapter/sbase"
 )
-
-// maxLoggedRows is how many skipped rows the error log describes; the rest are only counted
-const maxLoggedRows = 1000
 
 // skippedRow is a row an import left out, and why
 type skippedRow struct {
@@ -54,6 +53,10 @@ func (r *importRun) everySkipped() []skippedRow {
 // leaves nothing behind
 func (r *importRun) skipRow(t dto.BaseExportTable, row dto.BaseExportRow, cause error, assetIDs []string) {
 	r.skipped = append(r.skipped, skippedRow{table: t, rid: row.RID, reason: reasonOf(cause), cells: row.Values})
+	if r.skippedAt == nil {
+		r.skippedAt = map[string]int{}
+	}
+	r.skippedAt[row.RID] = len(r.skipped)
 	if len(assetIDs) == 0 {
 		return
 	}
@@ -84,53 +87,74 @@ func reasonOf(err error) string {
 	return err.Error()
 }
 
-// finishReport counts what was left out and writes the error log. The counts are only for an import that skips
-// failed rows; the log is written for any import that left rows out or has warnings, and is empty otherwise.
+// finishReport counts what was left out and writes the error log. The log is written for any import that left rows
+// out, has warnings or has errors, and is empty otherwise.
 func (r *importRun) finishReport() {
-	if r.skipFailed {
-		rejected := len(r.rejectedRows())
-		r.result.SkippedRows = rejected + len(r.skipped)
-		// the rows the reader left out were never in the model, so only the database's are taken off the count
-		r.result.Rows -= len(r.skipped)
-		if r.source != nil {
-			r.result.EmptyRows = r.source.EmptyRows
-			r.result.DuplicateRows = r.source.DuplicateRows
-		}
-		if rejected > 0 {
-			r.warn("%d row(s) were not imported because a value did not fit the type chosen for its column; the error log says which and why", rejected)
-		}
-		if len(r.skipped) > 0 {
-			r.warn("%d row(s) were not imported because the database refused them; the error log says which and why", len(r.skipped))
+	r.recordDroppedValues()
+	// the figures are what was really created
+	r.result.Tables = len(r.tables)
+	r.result.Views = r.viewsCreated
+	r.result.Constraints = r.constraintsCreated
+	r.result.Fields = 0
+	for _, t := range r.plan.file.Schema.Tables {
+		for _, f := range t.Fields {
+			if _, made := r.columns[f.Key]; made && !f.System {
+				r.result.Fields++
+			}
 		}
 	}
-	r.result.NotImported = len(r.leftOutItems)
+	if r.includeData {
+		r.result.Rows = len(r.rows)
+	}
+	rejected := len(r.rejectedRows())
+	r.result.SkippedRows = rejected + len(r.skipped)
+	if r.source != nil {
+		r.result.EmptyRows = r.source.EmptyRows
+		r.result.DuplicateRows = r.source.DuplicateRows
+	} else {
+		// a Sereni Base file: the counts of the review's cleaning
+		r.result.EmptyRows = r.plan.file.EmptyRows
+		r.result.DuplicateRows = r.plan.file.DuplicateRows
+	}
+	if rejected > 0 {
+		r.warn("%d row(s) were not imported because a value did not fit the type chosen for its column; the error log says which and why", rejected)
+	}
+	if len(r.skipped) > 0 {
+		r.warn("%d row(s) were not imported because the database refused them; the error log says which and why", len(r.skipped))
+	}
+	r.result.NotImported = len(r.entries)
+	r.result.TimedOut = r.timedOut
 	r.result.ErrorLog = r.errorLog()
 }
 
-// errorLog is the text of the report: a header (format, file, base), a summary, the warnings, then each row that was
-// left out with its file, line, reason and cells, then the raw rows. The rows part has the form of the log of the
-// import of a table from a CSV. It is empty when no row was left out and there is no warning: blank and repeated
-// rows alone are only counted, they are not an error.
+// errorLog is the text of the report: a header (format, file, base), a summary, the warnings, the errors (what was not
+// created and why), then each row that was left out with its file, line, reason and cells, then the raw rows. The rows
+// part has the form of the log of the import of a table from a CSV. It is empty when nothing was left out and there is no
+// warning: blank and repeated rows alone are only counted, they are not an error. Nothing is cut: every entry is written.
 func (r *importRun) errorLog() string {
 	skipped := r.everySkipped()
-	if len(skipped) == 0 && len(r.result.Warnings) == 0 && len(r.leftOutItems) == 0 {
+	if len(skipped) == 0 && len(r.result.Warnings) == 0 && len(r.entries) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("Import Issues Report\n")
 	b.WriteString(fmt.Sprintf("Generated: %s\n", time.Now().Format(time.RFC3339)))
 	writeLogHeader(&b, r.format, r.fileName, r.result.Title)
-	b.WriteString("Result: completed with issues\n")
+	if r.timedOut {
+		b.WriteString("Result: completed with issues (the import timed out; the base is partial)\n")
+	} else {
+		b.WriteString("Result: completed with issues\n")
+	}
 	b.WriteString(strings.Repeat("=", 100) + "\n\n")
 	b.WriteString("SUMMARY:\n")
 	b.WriteString(fmt.Sprintf("Total Error Rows: %d\n", len(skipped)))
 	b.WriteString(fmt.Sprintf("Total Empty Rows: %d\n", r.result.EmptyRows))
 	b.WriteString(fmt.Sprintf("Total Duplicate Rows: %d\n", r.result.DuplicateRows))
 	b.WriteString(fmt.Sprintf("Tables: %d   Fields: %d   Rows imported: %d\n", r.result.Tables, r.result.Fields, r.result.Rows))
-	if len(r.leftOutItems) > 0 {
-		b.WriteString(fmt.Sprintf("Items not imported (errors): %d (%s)\n", len(r.leftOutItems), r.leftOutSummary()))
+	if len(r.entries) > 0 {
+		b.WriteString(fmt.Sprintf("Errors: %d (%s)\n", len(r.entries), r.entriesSummary()))
 	} else {
-		b.WriteString("Items not imported (errors): 0\n")
+		b.WriteString("Errors: 0\n")
 	}
 	b.WriteString(fmt.Sprintf("Warnings: %d\n", len(r.result.Warnings)))
 	b.WriteString(strings.Repeat("-", 100) + "\n\n")
@@ -143,68 +167,120 @@ func (r *importRun) errorLog() string {
 		b.WriteString("\n")
 	}
 
-	r.writeLeftOut(&b)
+	r.writeErrors(&b)
 
 	if len(skipped) > 0 {
 		r.writeSkippedRows(&b, skipped)
 	}
-	return capLog(b.String())
+	return b.String()
+}
+
+// entriesText is the ERRORS section alone, for the log of an import that failed after some errors were recorded
+func (r *importRun) entriesText() string {
+	var b strings.Builder
+	r.writeErrors(&b)
+	return b.String()
+}
+
+// sbaseFileName is the name of the file the rows of a Sereni Base import were read from: the base file of a zip, or the
+// uploaded file itself
+func (r *importRun) sbaseFileName() string {
+	if r.fileName == "" || strings.HasSuffix(strings.ToLower(r.fileName), ".zip") {
+		return sbase.BaseFileInZip
+	}
+	return r.fileName
+}
+
+// sourceOfSkipped says where a row that was left out was in its file. The CSV, Excel and JSON readers know it (file, line,
+// header and cells). A Sereni Base file has no lines, so its place is the position of the row in the rows of its table, and
+// the cells are the values of the fields of the table in their order: one cell for each field, empty ones included.
+func (r *importRun) sourceOfSkipped(s skippedRow) (src dto.ImportRowSource, positional bool) {
+	if s.src != nil {
+		return *s.src, false
+	}
+	if known, ok := rowSourceOf(r.source, s.rid); ok {
+		return known, false
+	}
+	src = dto.ImportRowSource{File: r.sbaseFileName(), Table: s.table.Title, Line: r.positionsOf(s.table.Key)[s.rid]}
+	for _, f := range sortedFields(s.table.Fields) {
+		if f.System {
+			continue
+		}
+		src.Headers = append(src.Headers, f.Title)
+		src.Cells = append(src.Cells, r.cellText(f, s.cells[f.Key]))
+	}
+	return src, true
+}
+
+// cellText is the value of a cell as text: a list (links, attachments, several choices) is its items joined with "; ", an
+// attachment is shown by its file name
+func (r *importRun) cellText(f dto.BaseExportField, v interface{}) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case []interface{}:
+		parts := make([]string, 0, len(x))
+		for _, item := range x {
+			parts = append(parts, r.cellText(f, item))
+		}
+		return strings.Join(parts, "; ")
+	case map[string]interface{}:
+		raw, err := json.Marshal(x)
+		if err != nil {
+			return fmt.Sprint(x)
+		}
+		return string(raw)
+	}
+	return fmt.Sprint(v)
 }
 
 // writeSkippedRows writes the rows that were left out, and then the same rows as they were in the files
 func (r *importRun) writeSkippedRows(b *strings.Builder, skipped []skippedRow) {
-	b.WriteString("ROWS NOT IMPORTED (a value did not fit its column type, or the database refused the row):\n\n")
-	logged := skipped
-	if len(logged) > maxLoggedRows {
-		logged = logged[:maxLoggedRows]
-	}
+	b.WriteString("ROW ERRORS (rows that could not be imported, and why):\n\n")
 	var raw strings.Builder
 	var lastHeader string
-	for i, s := range logged {
-		src, known := rowSourceOf(r.source, s.rid)
-		if s.src != nil {
-			src, known = *s.src, true
-		}
+	sbaseRows := false
+	for i, s := range skipped {
+		src, positional := r.sourceOfSkipped(s)
+		known := src.File != ""
 		where := fmt.Sprintf("table %q", s.table.Title)
 		cells := cellsOf(s)
 		if known {
-			where = fmt.Sprintf("%s, line %d (table %q)", src.File, src.Line, src.Table)
+			place := "line"
+			if positional {
+				place = "row"
+				sbaseRows = true
+			}
+			where = fmt.Sprintf("%s, %s %d (table %q)", src.File, place, src.Line, src.Table)
 			cells = src.Cells
 		}
-		b.WriteString(fmt.Sprintf("[Error %d] %s\n", i+1, where))
+		b.WriteString(fmt.Sprintf("[Row error %d] %s\n", i+1, where))
 		b.WriteString(fmt.Sprintf("Reason: %s\n", s.reason))
 		b.WriteString(fmt.Sprintf("Row Data: %s\n\n", strings.Join(cells, " | ")))
-		if known {
-			if header := src.File + "\n" + strings.Join(escapeCells(src.Headers), ","); header != lastHeader {
-				raw.WriteString("\n# " + src.File + "\n" + strings.Join(escapeCells(src.Headers), ",") + "\n")
+		if known && len(src.Headers) > 0 {
+			header := src.File + "\n" + src.Table + "\n" + strings.Join(escapeCells(src.Headers), ",")
+			if header != lastHeader {
+				name := src.File
+				if positional {
+					name = src.Table
+				}
+				raw.WriteString("\n# " + name + "\n" + strings.Join(escapeCells(src.Headers), ",") + "\n")
 				lastHeader = header
 			}
 			raw.WriteString(strings.Join(escapeCells(src.Cells), ",") + "\n")
 		}
 	}
-	if len(skipped) > len(logged) {
-		b.WriteString(fmt.Sprintf("... and %d more rows that are not listed.\n\n", len(skipped)-len(logged)))
-	}
 	if raw.Len() > 0 {
 		b.WriteString(strings.Repeat("-", 100) + "\n")
-		b.WriteString("RAW CSV DATA (the rows that were not imported, as they were in the files):\n")
+		if sbaseRows {
+			b.WriteString("RAW CSV DATA (the rows that were not imported; link and attachment cells are shown as text, so importing these rows from a CSV does not restore links or files):\n")
+		} else {
+			b.WriteString("RAW CSV DATA (the rows that were not imported, as they were in the files):\n")
+		}
 		b.WriteString(raw.String())
 	}
-}
-
-// maxLogBytes caps the text of a log; a log that is longer is cut and says so on its last line
-const maxLogBytes = 1 << 20
-
-// capLog cuts a log that is over maxLogBytes (on a line end) and adds a last line that says it was cut
-func capLog(text string) string {
-	if len(text) <= maxLogBytes {
-		return text
-	}
-	cut := text[:maxLogBytes]
-	if i := strings.LastIndex(cut, "\n"); i > 0 {
-		cut = cut[:i+1]
-	}
-	return cut + "... the log was cut here because it is too long.\n"
 }
 
 // formatLabel is the name of an import format in a log

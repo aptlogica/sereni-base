@@ -804,6 +804,11 @@ func (s *transferJobService) failImport(schemaName string, job tenant.TransferJo
 		var invalid *dto.ImportValidationError
 		var problems []string
 		var detail failureDetail
+		var entries string
+		var aborted *importAborted
+		if errors.As(cause, &aborted) {
+			entries = aborted.entries
+		}
 		switch {
 		case errors.As(cause, &fileErr):
 			// what is wrong with the file is meant for the user
@@ -819,7 +824,7 @@ func (s *transferJobService) failImport(schemaName string, job tenant.TransferJo
 			}
 		}
 		// the failed import keeps a log the user can download: what went wrong, and the problems when there are some
-		result := map[string]interface{}{"format": firstNonEmpty(format, "sbase"), "error_log": failedImportLog(format, job.FileName, fields["error"].(string), problems, detail)}
+		result := map[string]interface{}{"format": firstNonEmpty(format, "sbase"), "error_log": failedImportLog(format, job.FileName, fields["error"].(string), problems, detail, entries)}
 		if len(problems) > 0 {
 			result["problems"] = problems
 		}

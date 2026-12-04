@@ -177,13 +177,55 @@ func (s *selection) noteFormulas(t dto.BaseExportTable, st *typeState, changedKe
 	}
 }
 
-// noteTableUses tells the views, keys, triggers and functions of a table that use a field that changed type
-func (s *selection) noteTableUses(t dto.BaseExportTable, st *typeState, changedKeys []string) {
-	for _, v := range t.Views {
-		if refsAny(v.Meta, st.newType) {
-			s.extraNotes = append(s.extraNotes, fmt.Sprintf("view %q of table %q uses a field whose type changed: check its filters, sorts and groups", v.Title, t.Title))
+// typeFamilies group the field types whose values read the same, so that a change inside a family keeps what was built on
+// the field (a view that filters on it): the numbers, and the texts. A change from one family to another, or to or from any
+// other type, may break it.
+var typeFamilies = map[string]string{
+	"number": "numbers", "decimal": "numbers", "currency": "numbers", "percent": "numbers",
+	"text": "texts", "longText": "texts",
+}
+
+// sameTypeFamily says whether a field that changes from one type to the other keeps the meaning of its values
+func sameTypeFamily(from, to string) bool {
+	a, ok := typeFamilies[from]
+	b, ok2 := typeFamilies[to]
+	return ok && ok2 && a == b
+}
+
+// viewBrokenByType says whether a view works from a field whose type changed to one that does not read like the old one (a
+// filter, sort or group on it, the field a gantt, calendar or kanban view is built on). It gives the title of the first such
+// field (by title) and the old and the new type. Only the layout of a view (which fields are shown, their order and width) is
+// left alone: it cannot break.
+func (s *selection) viewBrokenByType(meta map[string]any) (title, from, to string, broken bool) {
+	if s.types == nil || len(s.types.newType) == 0 {
+		return "", "", "", false
+	}
+	refs := map[string]struct{}{}
+	for k, v := range meta {
+		if _, layout := layoutKeys[k]; !layout {
+			collectRefs(v, refs)
 		}
 	}
+	for r := range refs {
+		key := trimRef(r)
+		now, changed := s.types.newType[key]
+		if !changed {
+			continue
+		}
+		was := s.types.fields[key]
+		if sameTypeFamily(was.UIDT, now) {
+			continue
+		}
+		if !broken || was.Title < title {
+			title, from, to, broken = was.Title, was.UIDT, now, true
+		}
+	}
+	return title, from, to, broken
+}
+
+// noteTableUses tells the keys, triggers and functions of a table that use a field that changed type. A view is not told: it is
+// either still good (the new type reads like the old one) or it is left out and listed (see viewBrokenByType).
+func (s *selection) noteTableUses(t dto.BaseExportTable, st *typeState, changedKeys []string) {
 	for _, c := range t.Constraints {
 		if c.Condition == "" && anyKeyChanged(c.FieldKeys, st.newType) {
 			s.extraNotes = append(s.extraNotes, fmt.Sprintf("unique key %q of table %q uses a field whose type changed: check that its values are still unique", c.Title, t.Title))

@@ -163,12 +163,9 @@ func Load() (*Config, error) {
 	viper.BindEnv("database.max_idle_conns", "DATABASE_MAX_IDLE_CONNS")
 	viper.BindEnv("database.driver", "DATABASE_DRIVER")
 
-	// Export Config
-	viper.BindEnv("transfer.storage", "TRANSFER_STORAGE", "EXPORT_STORAGE")
-	viper.BindEnv("transfer.dir", "TRANSFER_DIR", "EXPORT_DIR")
-	viper.BindEnv("transfer.max_per_user", "TRANSFER_MAX_PER_USER", "EXPORT_MAX_PER_USER")
+	// Base export and import jobs
+	viper.BindEnv("transfer.max_per_user", "TRANSFER_MAX_PER_USER")
 	viper.BindEnv("transfer.ttl_minutes", "TRANSFER_TTL_MINUTES")
-	viper.BindEnv("transfer.download_url", "TRANSFER_DOWNLOAD_URL", "EXPORT_DOWNLOAD_URL")
 
 	// Auth Config
 	viper.BindEnv("auth.url", "AUTH_URL")

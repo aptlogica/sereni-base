@@ -337,6 +337,10 @@ func (r *importRun) createAutomations() error {
 		if kind == tenant.AutomationTypeFunction {
 			label = kindFunction
 		}
+		if p, skipped := r.tableSkipped(table.Key); skipped {
+			r.leftOutBecause(label, table.Title, title, tableCause(table.Title), p.entry)
+			return errLeftOut
+		}
 		a, err := r.s.automations.Create(r.ctx, r.schema, dto.CreateAutomationRequest{
 			ModelID:   r.tables[table.Key].Model.ID.String(),
 			Title:     title,
@@ -346,6 +350,9 @@ func (r *importRun) createAutomations() error {
 			CreatedBy: r.userID,
 		})
 		if err != nil {
+			if r.ctx.Err() != nil {
+				return err
+			}
 			// the base is kept without it; a trigger that needs a function that failed fails too, and is listed as well
 			r.leftOutErr(label, table.Title, title, err)
 			return errLeftOut

@@ -198,3 +198,61 @@ func TestFieldTypeSharedCases(t *testing.T) {
 		})
 	}
 }
+
+func viewTitles(f *dto.BaseExportFile, table string) []string {
+	var out []string
+	for _, tb := range f.Schema.Tables {
+		if tb.Key == table {
+			for _, v := range tb.Views {
+				out = append(out, v.Title)
+			}
+		}
+	}
+	return out
+}
+
+// A view that filters on a field whose type changed inside its family (number to decimal) is kept untouched
+func TestApplySelectionAViewSurvivesATypeChangeInsideItsFamily(t *testing.T) {
+	file, _ := loadSelectionCases(t)
+	got, notes, err := transfer.ApplySelection(&file, typeConfig("t_orders", map[string]dto.SbaseFieldConfig{"f_total": {UIDT: strPtr("decimal")}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid(t, got)
+	if titles := viewTitles(got, "t_orders"); len(titles) != 1 || titles[0] != "Big orders" {
+		t.Fatalf("the view must stay: %v", titles)
+	}
+	if len(got.NotImported) != 0 || strings.Contains(strings.Join(notes, "|"), "Big orders") {
+		t.Fatalf("nothing is left out or told about the view: %v, notes %v", got.NotImported, notes)
+	}
+}
+
+// A view that filters on a field whose type changed to another family is left out and listed with the field and the two types
+func TestApplySelectionAViewThatATypeChangeBreaksIsLeftOut(t *testing.T) {
+	file, _ := loadSelectionCases(t)
+	got, _, err := transfer.ApplySelection(&file, typeConfig("t_orders", map[string]dto.SbaseFieldConfig{"f_total": {UIDT: strPtr("text")}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid(t, got)
+	if titles := viewTitles(got, "t_orders"); len(titles) != 0 {
+		t.Fatalf("the view must be left out: %v", titles)
+	}
+	if len(got.NotImported) != 1 || got.NotImported[0].Kind != "View" || got.NotImported[0].Name != "Big orders" ||
+		!strings.Contains(got.NotImported[0].Reason, `the column "Total"`) || !strings.Contains(got.NotImported[0].Reason, "type changed from Number to Single line text") {
+		t.Fatalf("not imported: %+v", got.NotImported)
+	}
+}
+
+// A field that is only in the layout of a view (shown, order, width) can change to any type: the layout cannot break
+func TestApplySelectionATypeChangeOfAFieldOnlyInTheLayoutKeepsTheView(t *testing.T) {
+	file, _ := loadSelectionCases(t)
+	got, _, err := transfer.ApplySelection(&file, typeConfig("t_orders", map[string]dto.SbaseFieldConfig{"f_notes": {UIDT: strPtr("number")}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid(t, got)
+	if titles := viewTitles(got, "t_orders"); len(titles) != 1 || len(got.NotImported) != 0 {
+		t.Fatalf("views %v, not imported %+v", titles, got.NotImported)
+	}
+}

@@ -288,15 +288,18 @@ func TestImportStructureOnly(t *testing.T) {
 	}
 }
 
-func TestImportFailureRemovesEverything(t *testing.T) {
+// A cancelled import is a failure that removes everything it created (a part that fails on its own does not)
+func TestCancelledImportRemovesEverything(t *testing.T) {
 	c := seedCRM(t)
 	svc := newService(c.db)
 	file, _ := svc.svc.ExportBase(context.Background(), "s", c.baseID, dto.ExportBaseOptions{IncludeData: true})
 	bases, models := len(c.db.bases), len(c.db.models)
 
-	c.db.failOnUIDT = "lookup" // fails after tables, plain fields and links exist
-	_, err := svc.svc.ImportBase(context.Background(), "s", workspace, "u", roundTrip(t, file), dto.ImportBaseOptions{IncludeData: true})
-	if err == nil || !strings.Contains(err.Error(), "boom") {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c.db.onRows = cancel // the import is cancelled when it reaches the rows, after tables, fields and links exist
+	_, err := svc.svc.ImportBase(ctx, "s", workspace, "u", roundTrip(t, file), dto.ImportBaseOptions{IncludeData: true})
+	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(c.db.bases) != bases || len(c.db.models) != models {
@@ -534,10 +537,13 @@ func TestImportRejectsDamagedAndMissingFiles(t *testing.T) {
 	_, raw := exportZip(t, c, c.baseID)
 	bases, assets := len(c.db.bases), len(c.db.assets)
 
-	_, err := importZip(t, c, rewriteZip(t, raw, "attachments/a1_invoice.pdf", []byte("tampered")))
-	if err == nil || !strings.Contains(err.Error(), "checksum") {
-		t.Fatalf("damaged file: err = %v", err)
+	// a damaged file is left out of its row, which is kept, and the log says so
+	res, err := importZip(t, c, rewriteZip(t, raw, "attachments/a1_invoice.pdf", []byte("tampered")))
+	must(t, err)
+	if !strings.Contains(res.ErrorLog, "does not match its checksum") || !strings.Contains(res.ErrorLog, "The row was kept without the file.") {
+		t.Fatalf("damaged file: error log:\n%s", res.ErrorLog)
 	}
+	bases, assets = len(c.db.bases), len(c.db.assets) // what the import above kept
 	var invalid *dto.ImportValidationError
 	_, err = importZip(t, c, rewriteZip(t, raw, "attachments/a1_invoice.pdf", nil))
 	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "is not in the zip") {
@@ -548,7 +554,8 @@ func TestImportRejectsDamagedAndMissingFiles(t *testing.T) {
 	}
 }
 
-func TestInfectedAttachmentFailsImportAndCleansUp(t *testing.T) {
+// A file the antivirus rejects is not stored: it is left out of its row, which is kept, and the log says so
+func TestInfectedAttachmentIsLeftOutAndLogged(t *testing.T) {
 	c := seedCRM(t)
 	_, raw := exportZip(t, c, c.baseID)
 	bases, models, assets := len(c.db.bases), len(c.db.models), len(c.db.assets)
@@ -563,27 +570,32 @@ func TestInfectedAttachmentFailsImportAndCleansUp(t *testing.T) {
 	patched, _ := json.Marshal(file)
 	raw = rewriteZip(t, rewriteZip(t, raw, "attachments/a1_invoice.pdf", bad), "base.sbase.json", patched)
 
-	_, err := importZip(t, c, raw)
-	if err == nil || !strings.Contains(err.Error(), "infected") {
-		t.Fatalf("err = %v", err)
+	res, err := importZip(t, c, raw)
+	must(t, err)
+	if !strings.Contains(res.ErrorLog, "infected") || !strings.Contains(res.ErrorLog, "The row was kept without the file.") {
+		t.Fatalf("error log:\n%s", res.ErrorLog)
 	}
-	if len(c.db.bases) != bases || len(c.db.models) != models || len(c.db.assets) != assets {
-		t.Fatalf("left behind: %d bases, %d tables, %d assets", len(c.db.bases), len(c.db.models), len(c.db.assets))
+	// the base is kept with its cover image; the infected file is not stored
+	if len(c.db.bases) != bases+1 || len(c.db.models) != models+3 || len(c.db.assets) != assets+1 {
+		t.Fatalf("bases %d, tables %d, assets %d (the infected file must not be stored)", len(c.db.bases), len(c.db.models), len(c.db.assets))
 	}
 }
 
-func TestRollbackDeletesUploadedAttachments(t *testing.T) {
+// A row the database refuses is left out with the files uploaded for it
+func TestRefusedRowsDeleteTheirUploadedAttachments(t *testing.T) {
 	c := seedCRM(t)
 	_, raw := exportZip(t, c, c.baseID)
 	assets, files := len(c.db.assets), len(c.db.files)
 	c.db.failRows = true // fails when rows are inserted, after the attachment was uploaded
 
-	_, err := importZip(t, c, raw)
-	if err == nil || !strings.Contains(err.Error(), "rows failed") {
-		t.Fatalf("err = %v", err)
+	res, err := importZip(t, c, raw)
+	must(t, err)
+	if res.Rows != 0 || res.SkippedRows == 0 || !strings.Contains(res.ErrorLog, "rows failed") {
+		t.Fatalf("result = %+v\n%s", res, res.ErrorLog)
 	}
-	if len(c.db.assets) != assets || len(c.db.files) != files {
-		t.Fatalf("uploaded files were not removed: %d assets (want %d), %d files (want %d)", len(c.db.assets), assets, len(c.db.files), files)
+	// the base is kept with its cover image; the files uploaded for the refused rows are gone
+	if len(c.db.assets) != assets+1 || len(c.db.files) != files+1 {
+		t.Fatalf("uploaded files were not removed: %d assets (want %d), %d files (want %d)", len(c.db.assets), assets+1, len(c.db.files), files+1)
 	}
 }
 
@@ -786,12 +798,17 @@ func TestCoverThatCannotBeSetIsOnlyAWarning(t *testing.T) {
 	}
 }
 
-func TestRollbackRemovesCoverImage(t *testing.T) {
+func TestCancelRemovesCoverImageAndAttachments(t *testing.T) {
 	c := seedCRM(t)
 	_, raw := exportZip(t, c, c.baseID)
 	assets, files := len(c.db.assets), len(c.db.files)
-	c.db.failRows = true
-	if _, err := importZip(t, c, raw); err == nil {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c.db.onRows = cancel
+	zr := openZip(t, raw)
+	var file dto.BaseExportFile
+	must(t, json.Unmarshal(readZipFile(t, zr, "base.sbase.json"), &file))
+	if _, err := newService(c.db).svc.ImportBase(ctx, "s", workspace, "u", &file, dto.ImportBaseOptions{IncludeData: true, IncludeAttachments: true, Attachments: transfer.NewZipSource(zr)}); err == nil {
 		t.Fatal("expected the import to fail")
 	}
 	if len(c.db.assets) != assets || len(c.db.files) != files {
@@ -1290,7 +1307,7 @@ func TestFailedTriggerIsLoggedAndTheBaseIsKept(t *testing.T) {
 	if res.Triggers != 0 {
 		t.Fatalf("triggers = %d", res.Triggers)
 	}
-	if !strings.Contains(res.ErrorLog, "NOT IMPORTED") || !strings.Contains(res.ErrorLog, "Trigger \"") || !strings.Contains(res.ErrorLog, "Reason:") {
+	if !strings.Contains(res.ErrorLog, "ERRORS (what could not be created, and why)") || !strings.Contains(res.ErrorLog, "Trigger \"") || !strings.Contains(res.ErrorLog, "was not created.") || !strings.Contains(res.ErrorLog, "Reason:") {
 		t.Fatalf("error log:\n%s", res.ErrorLog)
 	}
 }

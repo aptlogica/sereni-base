@@ -16,9 +16,6 @@ import (
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 )
 
-// maxLoggedProblems is how many problems the log of a failed import lists; the rest are counted
-const maxLoggedProblems = 1000
-
 // importStepError says which step of the import failed ("creating the fields"). Its text is the one of the error it
 // wraps, and errors.Is and errors.As see through it, so nothing that looks at the error changes.
 type importStepError struct {
@@ -28,6 +25,16 @@ type importStepError struct {
 
 func (e *importStepError) Error() string { return e.err.Error() }
 func (e *importStepError) Unwrap() error { return e.err }
+
+// importAborted is an import that failed after it had recorded errors: it carries the ERRORS section of what was recorded,
+// so the log of the failed import lists it as well. Its text and its cause are those of the error it wraps.
+type importAborted struct {
+	err     error
+	entries string
+}
+
+func (e *importAborted) Error() string { return e.err.Error() }
+func (e *importAborted) Unwrap() error { return e.err }
 
 // failureDetail is what a failed import tells the user about its cause: the step that failed (when it is known) and the
 // reason, in words that name no server internals. Both are empty when nothing can be said without leaking them.
@@ -90,7 +97,7 @@ func cleanReason(text string) string {
 
 // failedImportLog is the text of the log of an import that failed: the header, what went wrong, and the problems the
 // file has when it was checked. Nothing was created, so there is no summary of rows.
-func failedImportLog(format, fileName, message string, problems []string, detail failureDetail) string {
+func failedImportLog(format, fileName, message string, problems []string, detail failureDetail, entries string) string {
 	var b strings.Builder
 	b.WriteString("Import Issues Report\n")
 	b.WriteString(fmt.Sprintf("Generated: %s\n", time.Now().Format(time.RFC3339)))
@@ -107,18 +114,14 @@ func failedImportLog(format, fileName, message string, problems []string, detail
 	b.WriteString("\n")
 	if len(problems) > 0 {
 		b.WriteString(fmt.Sprintf("PROBLEMS (%d):\n", len(problems)))
-		listed := problems
-		if len(listed) > maxLoggedProblems {
-			listed = listed[:maxLoggedProblems]
-		}
-		for i, p := range listed {
+		for i, p := range problems {
 			b.WriteString(fmt.Sprintf("%d. %s\n", i+1, p))
 		}
-		if len(problems) > len(listed) {
-			b.WriteString(fmt.Sprintf("... and %d more problems that are not listed.\n", len(problems)-len(listed)))
-		}
+		b.WriteString("\n")
 	}
-	return capLog(b.String())
+	// what was recorded before the failure: every error, so the log is complete even then
+	b.WriteString(entries)
+	return b.String()
 }
 
 // importLogFacts reads what a job's result says about its error log: whether there is one, how many rows were left

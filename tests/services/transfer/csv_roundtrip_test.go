@@ -139,19 +139,16 @@ func TestCSVImportSkipsTheRowsTheDatabaseRefusesAndLogsThem(t *testing.T) {
 	}
 }
 
-func TestCSVImportWithoutSkipFailedRowsFailsOnTheFirstRefusedRow(t *testing.T) {
+// A refused row never fails the import: it is left out and logged, whatever the options say
+func TestCSVImportAlwaysSkipsARefusedRow(t *testing.T) {
 	read := readCSV(t, map[string]string{"Orders.csv": "No,Note\n1,ok\n2,bad\n"}, "Shop.csv.zip")
 	db := newFakeDB()
 	db.refuseRow = refuseBad
 	svc := newService(db)
-	_, err := svc.svc.ImportBase(context.Background(), "s", workspace, "user-1", read.File, dto.ImportBaseOptions{IncludeData: true, Format: "csv"})
-	if err == nil {
-		t.Fatal("a refused row must fail an import that does not skip rows")
-	}
-	for _, rows := range db.rows {
-		if len(rows) > 0 {
-			t.Fatal("a failed import must leave nothing behind")
-		}
+	res, err := svc.svc.ImportBase(context.Background(), "s", workspace, "user-1", read.File, dto.ImportBaseOptions{IncludeData: true, Format: "csv", Source: read.Source})
+	must(t, err)
+	if res.Rows != 1 || res.SkippedRows != 1 || !strings.Contains(res.ErrorLog, "[Row error 1] Orders.csv, line 3") {
+		t.Fatalf("result = %+v\n%s", res, res.ErrorLog)
 	}
 }
 
@@ -186,7 +183,7 @@ func TestImportErrorLogHasAHeaderAndTheWarnings(t *testing.T) {
 	must(t, err)
 	for _, want := range []string{
 		"Import Issues Report", "Format: CSV      File: Shop.csv.zip", "Base: Shop", "Result: completed with issues",
-		"Total Error Rows: 1", "Warnings: 1", "WARNINGS:", "- 1 row(s) were not imported", "ROWS NOT IMPORTED",
+		"Total Error Rows: 1", "Warnings: 1", "WARNINGS:", "- 1 row(s) were not imported", "ROW ERRORS",
 	} {
 		if !strings.Contains(res.ErrorLog, want) {
 			t.Fatalf("the error log lacks %q:\n%s", want, res.ErrorLog)
@@ -198,7 +195,7 @@ func TestImportErrorLogHasAHeaderAndTheWarnings(t *testing.T) {
 	file, _ := exportZip(t, c, c.baseID)
 	res, err = newService(c.db).svc.ImportBase(context.Background(), "s", workspace, "u", roundTrip(t, file), dto.ImportBaseOptions{IncludeData: true, FileName: "crm.sbase.json"})
 	must(t, err)
-	if res.SkippedRows != 0 || !strings.Contains(res.ErrorLog, "WARNINGS:") || !strings.Contains(res.ErrorLog, "upload the .sbase.zip") || !strings.Contains(res.ErrorLog, "Format: Sereni Base      File: crm.sbase.json") || strings.Contains(res.ErrorLog, "ROWS NOT IMPORTED") {
+	if res.SkippedRows != 0 || !strings.Contains(res.ErrorLog, "WARNINGS:") || !strings.Contains(res.ErrorLog, "upload the .sbase.zip") || !strings.Contains(res.ErrorLog, "Format: Sereni Base      File: crm.sbase.json") || strings.Contains(res.ErrorLog, "ROW ERRORS") {
 		t.Fatalf("a warning gives a log without rows: %+v\n%s", res, res.ErrorLog)
 	}
 }
@@ -292,9 +289,9 @@ func TestCSVImportWithAReviewLogsARowWhoseValueDoesNotFitItsType(t *testing.T) {
 		t.Fatalf("rows %d, skipped %d: %+v", res.Rows, res.SkippedRows, res)
 	}
 	for _, want := range []string{
-		"Import Issues Report", "Total Error Rows: 2", "ROWS NOT IMPORTED",
-		"[Error 1] Orders.csv, line 3", "Reason: Column 'Quantity' [number]: Invalid number format '12.5' - integer field cannot contain decimal point", "Row Data: B | 12.5",
-		"[Error 2] Orders.csv, line 5", "Invalid number format 'x' - cannot parse as integer",
+		"Import Issues Report", "Total Error Rows: 2", "ROW ERRORS",
+		"[Row error 1] Orders.csv, line 3", "Reason: Column 'Quantity' [number]: Invalid number format '12.5' - integer field cannot contain decimal point", "Row Data: B | 12.5",
+		"[Row error 2] Orders.csv, line 5", "Invalid number format 'x' - cannot parse as integer",
 		"RAW CSV DATA", "# Orders.csv", "B,12.5", "D,x",
 		"2 row(s) were not imported because a value did not fit the type chosen for its column",
 	} {

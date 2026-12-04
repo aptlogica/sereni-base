@@ -14,68 +14,146 @@ import (
 
 // Kinds of what an import can leave out besides rows, as the error log names them
 const (
-	kindView       = "View"
-	kindPrimaryKey = "Primary key"
-	kindUniqueKey  = "Unique key"
-	kindCheck      = "Check constraint"
-	kindFunction   = "Trigger function"
-	kindTrigger    = "Trigger"
+	kindView        = "View"
+	kindPrimaryKey  = "Primary key"
+	kindUniqueKey   = "Unique key"
+	kindCheck       = "Check constraint"
+	kindFunction    = "Trigger function"
+	kindTrigger     = "Trigger"
+	kindTable       = "Table"
+	kindField       = "Field"
+	kindLinkField   = "Link field"
+	kindLookupField = "Lookup field"
+	kindFieldValues = "Field values"
+	kindLink        = "Link"
+	kindAttachment  = "Attachment"
+	kindStep        = "Step"
 )
 
-// leftOutItem is something of the file that was not imported (a view, a key, a constraint, a trigger or a function), and why.
-// It does not stop the import: the base is created without it, and the error log says what is missing and why.
-type leftOutItem struct {
-	kind, table, name, reason string
+// logEntry is one error of the log: the sentence that says what was not created (and, when it is because of another
+// part, which one, with the number of its entry) and, for a failure of its own, the cleaned reason
+type logEntry struct {
+	kind   string
+	text   string
+	reason string
 }
 
-// leftOut records an item that was not imported
-func (r *importRun) leftOut(kind, table, name, reason string) {
-	r.leftOutItems = append(r.leftOutItems, leftOutItem{kind: kind, table: table, name: name, reason: reason})
+// skippedPart is a table or a field the import could not create, with the number of the entry that says why. What
+// depends on it points to that number.
+type skippedPart struct {
+	entry int
+	title string
+	// table is the title of the table of a field
+	table string
 }
 
-// leftOutErr records an item that was not imported because creating it failed; the reason is the message of the error, cleaned
-// for the user (see describeFailure)
-func (r *importRun) leftOutErr(kind, table, name string, err error) {
+// record adds an entry to the error log and returns its number (counted from 1)
+func (r *importRun) record(kind, text, reason string) int {
+	r.entries = append(r.entries, logEntry{kind: kind, text: text, reason: reason})
+	return len(r.entries)
+}
+
+// leftOut records an item that was not created, with the reason it gives
+func (r *importRun) leftOut(kind, table, name, reason string) int {
+	return r.record(kind, notCreatedText(kind, table, name), reason)
+}
+
+// leftOutErr records an item that was not created because creating it failed; the reason is the message of the error,
+// cleaned for the user (see describeFailure)
+func (r *importRun) leftOutErr(kind, table, name string, err error) int {
 	reason := describeFailure(err).reason
 	if reason == "" {
 		reason = "it could not be created"
 	}
-	r.leftOut(kind, table, name, reason)
+	return r.leftOut(kind, table, name, reason)
 }
 
-// constraintKind is the name of a constraint of a file in the log
-func constraintKind(constraintType string) string {
-	if constraintType == "check" {
-		return kindCheck
+// leftOutBecause records an item that was not created because another part was not: cause says which part
+// ("the field \"Region\" was not created") and entry is the number of the entry that says why that part failed
+func (r *importRun) leftOutBecause(kind, table, name, cause string, entry int) int {
+	text := strings.TrimSuffix(notCreatedText(kind, table, name), ".") + " because " + cause + fmt.Sprintf(" (see error [%d]).", entry)
+	return r.record(kind, text, "")
+}
+
+// notCreatedText is the sentence for an item that was not created: `View "Open orders" of table "Customers" was not created.`
+func notCreatedText(kind, table, name string) string {
+	where := ""
+	if table != "" {
+		where = fmt.Sprintf(" of table %q", table)
 	}
-	return kindUniqueKey
+	switch kind {
+	case kindPrimaryKey:
+		return fmt.Sprintf("The primary key%s was not set.", where)
+	case "Column":
+		// a column the user's review left out
+		return fmt.Sprintf("Field %q%s was not imported.", name, where)
+	}
+	subject := kind
+	if name != "" {
+		subject += fmt.Sprintf(" %q", name)
+	}
+	return subject + where + " was not created."
 }
 
-// writeLeftOut writes the items that were not imported, one entry each, with where they were and why they are missing
-func (r *importRun) writeLeftOut(b *strings.Builder) {
-	if len(r.leftOutItems) == 0 {
+// tableCause is the cause text for a table that was not created
+func tableCause(title string) string { return fmt.Sprintf("the table %q was not created", title) }
+
+// fieldCause is the cause text for a field that was not created
+func fieldCause(p skippedPart) string {
+	return fmt.Sprintf("the field %q of table %q was not created", p.title, p.table)
+}
+
+// tableSkipped says whether a table of the file was not created, and the part that tells why
+func (r *importRun) tableSkipped(key string) (skippedPart, bool) {
+	p, ok := r.skippedTables[key]
+	return p, ok
+}
+
+// fieldSkipped says whether a field of the file was not created, and the part that tells why
+func (r *importRun) fieldSkipped(key string) (skippedPart, bool) {
+	p, ok := r.skippedFields[key]
+	return p, ok
+}
+
+// skippedRef finds out whether a "@key" of a meta (a table or a field) names a part that was not created, and gives the
+// words and the entry number for a message
+func (r *importRun) skippedRef(ref string) (cause string, entry int, ok bool) {
+	key := strings.TrimPrefix(ref, "@")
+	if p, hit := r.skippedFields[key]; hit {
+		return fieldCause(p), p.entry, true
+	}
+	if p, hit := r.skippedTables[key]; hit {
+		return tableCause(p.title), p.entry, true
+	}
+	// a relation is named by its key; it was not made when its source link field was not
+	if src, isRelation := r.plan.relSource[key]; isRelation {
+		if p, hit := r.skippedFields[src]; hit {
+			return fieldCause(p), p.entry, true
+		}
+	}
+	return "", 0, false
+}
+
+// writeErrors writes the entries of the log: one sentence each, with the reason when the part failed on its own
+func (r *importRun) writeErrors(b *strings.Builder) {
+	if len(r.entries) == 0 {
 		return
 	}
-	b.WriteString("NOT IMPORTED (views, keys, constraints, triggers and functions that were left out, and why):\n\n")
-	for i, it := range r.leftOutItems {
-		name := ""
-		if it.name != "" {
-			name = fmt.Sprintf(" %q", it.name)
+	b.WriteString("ERRORS (what could not be created, and why):\n\n")
+	for i, e := range r.entries {
+		b.WriteString(fmt.Sprintf("[%d] %s\n", i+1, e.text))
+		if e.reason != "" {
+			b.WriteString(fmt.Sprintf("Reason: %s\n", e.reason))
 		}
-		where := ""
-		if it.table != "" {
-			where = fmt.Sprintf(" in table %q", it.table)
-		}
-		b.WriteString(fmt.Sprintf("[%d] %s%s%s\n", i+1, it.kind, name, where))
-		b.WriteString(fmt.Sprintf("Reason: %s\n\n", it.reason))
+		b.WriteString("\n")
 	}
 }
 
-// leftOutSummary says of which kinds the items left out are ("2 views, 1 unique key")
-func (r *importRun) leftOutSummary() string {
+// entriesSummary says of which kinds the entries are ("2 views, 1 unique key")
+func (r *importRun) entriesSummary() string {
 	counts := map[string]int{}
-	for _, it := range r.leftOutItems {
-		counts[it.kind]++
+	for _, e := range r.entries {
+		counts[e.kind]++
 	}
 	kinds := make([]string, 0, len(counts))
 	for k := range counts {
@@ -86,7 +164,7 @@ func (r *importRun) leftOutSummary() string {
 	for _, k := range kinds {
 		n := counts[k]
 		label := strings.ToLower(k)
-		if n > 1 {
+		if n > 1 && !strings.HasSuffix(label, "s") {
 			label += "s"
 		}
 		parts = append(parts, fmt.Sprintf("%d %s", n, label))
@@ -94,5 +172,13 @@ func (r *importRun) leftOutSummary() string {
 	return strings.Join(parts, ", ")
 }
 
-// errLeftOut tells the caller that an item was recorded as not imported, so the import goes on with the next one
-var errLeftOut = errors.New("item not imported")
+// constraintKind is the name of a constraint of a file in the log
+func constraintKind(constraintType string) string {
+	if constraintType == "check" {
+		return kindCheck
+	}
+	return kindUniqueKey
+}
+
+// errLeftOut tells the caller that an item was recorded as not created, so the import goes on with the next one
+var errLeftOut = errors.New("item not created")

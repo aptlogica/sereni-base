@@ -40,6 +40,11 @@ type fakeDB struct {
 	failOnUIDT string
 	// failRows makes row insertion fail, after attachments were uploaded
 	failRows bool
+	// failTable and failField make creating the table or the field with this title fail
+	failTable map[string]bool
+	failField map[string]bool
+	// onRows runs before rows are inserted, for a test that stops the import in the middle
+	onRows func()
 	// refuseRow makes the database refuse a row, like a value that does not fit its column; the call fails as a whole
 	refuseRow func(values map[string]interface{}) error
 
@@ -125,6 +130,9 @@ func (f *fakeDB) DeleteBase(_ context.Context, _ string, id string) error {
 // --- table service ---
 
 func (f *fakeDB) CreateTableWithDefaultsImport(_ context.Context, req dto.CreateTableRequest, _ string) (dto.TableResponse, error) {
+	if f.failTable[req.Title] {
+		return dto.TableResponse{}, errors.New("table refused")
+	}
 	baseID := uuid.MustParse(req.BaseID)
 	f.seq++
 	m := &dto.ModelResponse{ID: uuid.New(), BaseID: baseID, Title: req.Title, Description: req.Description, OrderIndex: ptr(req.OrderIndex),
@@ -216,6 +224,9 @@ func (f *fakeDB) addColumn(req dto.AddColumnRequest, title string, meta map[stri
 func (f *fakeDB) AddColumn(_ context.Context, _ string, req dto.AddColumnRequest) (dto.ColumnResponse, error) {
 	if f.failOnUIDT != "" && req.UIDT == f.failOnUIDT {
 		return dto.ColumnResponse{}, errors.New("boom")
+	}
+	if f.failField[req.Title] {
+		return dto.ColumnResponse{}, errors.New("field refused")
 	}
 	meta := req.Meta
 	if meta == nil {
@@ -324,7 +335,13 @@ func (f *fakeDB) columnByID(id string) (dto.ColumnResponse, bool) {
 }
 
 // CreateRowsWithValues stores values by column name; link cells are not accepted here, like in the real service.
-func (f *fakeDB) CreateRowsWithValues(_ context.Context, _ string, modelID string, rowsInput []map[string]interface{}, _ string, _ string) ([]dto.RecordResponse, error) {
+func (f *fakeDB) CreateRowsWithValues(ctx context.Context, _ string, modelID string, rowsInput []map[string]interface{}, _ string, _ string) ([]dto.RecordResponse, error) {
+	if f.onRows != nil {
+		f.onRows()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if f.failRows {
 		return nil, errors.New("rows failed")
 	}
