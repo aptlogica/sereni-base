@@ -26,4 +26,4 @@ vendor/
 tests/*/**/*.txt
 tests/*/**/*.json
 clamav-db/
-services/
+/services/
