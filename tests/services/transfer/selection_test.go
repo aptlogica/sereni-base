@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -13,7 +12,7 @@ import (
 	transfer "github.com/aptlogica/sereni-base/internal/services/transfer"
 )
 
-// The cases of testdata/sbase_selection.json are shared with the review of the web app (sbaseSelection), which must
+// The cases of sbaseSelectionJSON (sbase_shared_cases_test.go) are shared with the review of the web app (sbaseSelection), which must
 // give the same result.
 type selectionCase struct {
 	Name      string                         `json:"name"`
@@ -31,10 +30,7 @@ type selectionCase struct {
 
 func loadSelectionCases(t *testing.T) (dto.BaseExportFile, []selectionCase) {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/sbase_selection.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := []byte(sbaseSelectionJSON)
 	var doc struct {
 		File  dto.BaseExportFile `json:"file"`
 		Cases []selectionCase    `json:"cases"`

@@ -2,7 +2,6 @@ package transfer_test
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
@@ -143,13 +142,10 @@ func TestApplySelectionRefusesATypeThatIsNotOffered(t *testing.T) {
 	}
 }
 
-// The cases of testdata/sbase_field_types.json are shared with the review of the web app (sbaseFieldType), which must give the
+// The cases of sbaseFieldTypesJSON (sbase_shared_cases_test.go) are shared with the review of the web app (sbaseFieldType), which must give the
 // same result: a one-field table is imported with the field given another type.
 func TestFieldTypeSharedCases(t *testing.T) {
-	raw, err := os.ReadFile("testdata/sbase_field_types.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := []byte(sbaseFieldTypesJSON)
 	var doc struct {
 		Cases []struct {
 			Name  string      `json:"name"`
