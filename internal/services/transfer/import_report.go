@@ -248,28 +248,14 @@ func (r *importRun) writeSkippedRows(b *strings.Builder, skipped []skippedRow) {
 		where := fmt.Sprintf("table %q", s.table.Title)
 		cells := cellsOf(s)
 		if known {
-			place := "line"
-			if positional {
-				place = "row"
-				sbaseRows = true
-			}
-			where = fmt.Sprintf("%s, %s %d (table %q)", src.File, place, src.Line, src.Table)
-			cells = src.Cells
+			where, cells = auxSkippedPlace(src, positional)
+			sbaseRows = sbaseRows || positional
 		}
 		b.WriteString(fmt.Sprintf("[Row error %d] %s\n", i+1, where))
 		b.WriteString(fmt.Sprintf("Reason: %s\n", s.reason))
 		b.WriteString(fmt.Sprintf("Row Data: %s\n\n", strings.Join(cells, " | ")))
 		if known && len(src.Headers) > 0 {
-			header := src.File + "\n" + src.Table + "\n" + strings.Join(escapeCells(src.Headers), ",")
-			if header != lastHeader {
-				name := src.File
-				if positional {
-					name = src.Table
-				}
-				raw.WriteString("\n# " + name + "\n" + strings.Join(escapeCells(src.Headers), ",") + "\n")
-				lastHeader = header
-			}
-			raw.WriteString(strings.Join(escapeCells(src.Cells), ",") + "\n")
+			auxWriteRawRow(&raw, &lastHeader, src, positional)
 		}
 	}
 	if raw.Len() > 0 {
@@ -281,6 +267,29 @@ func (r *importRun) writeSkippedRows(b *strings.Builder, skipped []skippedRow) {
 		}
 		b.WriteString(raw.String())
 	}
+}
+
+// auxSkippedPlace describes where a skipped row was in its file, and the cells it had there.
+func auxSkippedPlace(src dto.ImportRowSource, positional bool) (string, []string) {
+	place := "line"
+	if positional {
+		place = "row"
+	}
+	return fmt.Sprintf("%s, %s %d (table %q)", src.File, place, src.Line, src.Table), src.Cells
+}
+
+// auxWriteRawRow adds a skipped row to the raw data, with its header when the file or table changed.
+func auxWriteRawRow(raw *strings.Builder, lastHeader *string, src dto.ImportRowSource, positional bool) {
+	header := src.File + "\n" + src.Table + "\n" + strings.Join(escapeCells(src.Headers), ",")
+	if header != *lastHeader {
+		name := src.File
+		if positional {
+			name = src.Table
+		}
+		raw.WriteString("\n# " + name + "\n" + strings.Join(escapeCells(src.Headers), ",") + "\n")
+		*lastHeader = header
+	}
+	raw.WriteString(strings.Join(escapeCells(src.Cells), ",") + "\n")
 }
 
 // formatLabel is the name of an import format in a log

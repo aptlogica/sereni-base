@@ -185,14 +185,7 @@ func TestSchemaPropertiesAreInTheOrderTheExportWrites(t *testing.T) {
 			t.Errorf("%s: schema %v, code writes %v", name, props, want)
 		}
 		// a required list follows the same order as the properties
-		var wantRequired []string
-		for _, p := range props {
-			for _, r := range doc.Defs[name].Required {
-				if p == r {
-					wantRequired = append(wantRequired, p)
-				}
-			}
-		}
+		wantRequired := txRequiredInOrder(props, doc.Defs[name].Required)
 		if !reflect.DeepEqual(doc.Defs[name].Required, wantRequired) {
 			t.Errorf("%s: required %v is not in property order %v", name, doc.Defs[name].Required, wantRequired)
 		}
@@ -213,57 +206,18 @@ func TestQuickGuideTreeFollowsTheOrderOfTheFile(t *testing.T) {
 	}
 	tree := text[start : start+end]
 
-	// slice returns the part of the tree between two markers
-	slice := func(from, to string) string {
-		i := strings.Index(tree, from)
-		if i < 0 {
-			t.Fatalf("%q is not in the tree", from)
-		}
-		rest := tree[i:]
-		if to == "" {
-			return rest
-		}
-		j := strings.Index(rest[len(from):], to)
-		if j < 0 {
-			t.Fatalf("%q is not in the tree after %q", to, from)
-		}
-		return rest[:len(from)+j]
-	}
-	// firstSeen lists the names in the order they first appear as "name ★" or "name ○"
-	firstSeen := func(part string, names []string) []string {
-		type hit struct {
-			name string
-			at   int
-		}
-		var hits []hit
-		for _, n := range names {
-			loc := regexp.MustCompile(`\b` + regexp.QuoteMeta(n) + ` [★○]`).FindStringIndex(part)
-			if loc == nil {
-				t.Errorf("%q is not in this part of the tree:\n%s", n, part)
-				continue
-			}
-			hits = append(hits, hit{n, loc[0]})
-		}
-		sort.Slice(hits, func(i, j int) bool { return hits[i].at < hits[j].at })
-		out := make([]string, len(hits))
-		for i, h := range hits {
-			out[i] = h.name
-		}
-		return out
-	}
-
 	cases := []struct {
 		label string
 		part  string
 		names []string
 	}{
-		{"base", slice("base ★", "schema ★"), jsonFieldsInOrderWithout(dto.BaseExportBase{}, "type")},
-		{"table", slice("tables ★ [ ]", "data ★"), jsonFieldsInOrder(dto.BaseExportTable{})},
-		{"field", slice("fields ★ [ ]", "views ○"), jsonFieldsInOrder(dto.BaseExportField{})},
-		{"view", slice("views ○ [ ]", "primary_key ○"), jsonFieldsInOrderWithout(dto.BaseExportView{}, "table")},
-		{"data", slice("data ★", ""), jsonFieldsInOrder(dto.BaseExportData{})},
-		{"attachment", slice("attachments ○ [ ]", ""), jsonFieldsInOrder(dto.BaseExportAttachment{})},
-		{"cover", slice("cover ○", "schema ★"), jsonFieldsInOrder(dto.BaseExportCover{})},
+		{"base", txTreeSlice(t, tree, "base ★", "schema ★"), jsonFieldsInOrderWithout(dto.BaseExportBase{}, "type")},
+		{"table", txTreeSlice(t, tree, "tables ★ [ ]", "data ★"), jsonFieldsInOrder(dto.BaseExportTable{})},
+		{"field", txTreeSlice(t, tree, "fields ★ [ ]", "views ○"), jsonFieldsInOrder(dto.BaseExportField{})},
+		{"view", txTreeSlice(t, tree, "views ○ [ ]", "primary_key ○"), jsonFieldsInOrderWithout(dto.BaseExportView{}, "table")},
+		{"data", txTreeSlice(t, tree, "data ★", ""), jsonFieldsInOrder(dto.BaseExportData{})},
+		{"attachment", txTreeSlice(t, tree, "attachments ○ [ ]", ""), jsonFieldsInOrder(dto.BaseExportAttachment{})},
+		{"cover", txTreeSlice(t, tree, "cover ○", "schema ★"), jsonFieldsInOrder(dto.BaseExportCover{})},
 	}
 	for _, c := range cases {
 		names := c.names
@@ -277,10 +231,64 @@ func TestQuickGuideTreeFollowsTheOrderOfTheFile(t *testing.T) {
 			// the list of a table starts at its own properties, not at the ones of its fields
 			names = []string{"key", "title", "description", "order_index", "fields", "views", "primary_key", "constraints", "functions", "triggers"}
 		}
-		if got := firstSeen(c.part, names); !reflect.DeepEqual(got, names) {
+		if got := txFirstSeen(t, c.part, names); !reflect.DeepEqual(got, names) {
 			t.Errorf("%s: the tree lists %v, the file writes %v", c.label, got, names)
 		}
 	}
+}
+
+func txRequiredInOrder(props, required []string) []string {
+	var want []string
+	for _, p := range props {
+		for _, r := range required {
+			if p == r {
+				want = append(want, p)
+			}
+		}
+	}
+	return want
+}
+
+// txTreeSlice returns the part of the tree between two markers
+func txTreeSlice(t *testing.T, tree, from, to string) string {
+	t.Helper()
+	i := strings.Index(tree, from)
+	if i < 0 {
+		t.Fatalf("%q is not in the tree", from)
+	}
+	rest := tree[i:]
+	if to == "" {
+		return rest
+	}
+	j := strings.Index(rest[len(from):], to)
+	if j < 0 {
+		t.Fatalf("%q is not in the tree after %q", to, from)
+	}
+	return rest[:len(from)+j]
+}
+
+// txFirstSeen lists the names in the order they first appear as "name ★" or "name ○"
+func txFirstSeen(t *testing.T, part string, names []string) []string {
+	t.Helper()
+	type hit struct {
+		name string
+		at   int
+	}
+	var hits []hit
+	for _, n := range names {
+		loc := regexp.MustCompile(`\b` + regexp.QuoteMeta(n) + ` [★○]`).FindStringIndex(part)
+		if loc == nil {
+			t.Errorf("%q is not in this part of the tree:\n%s", n, part)
+			continue
+		}
+		hits = append(hits, hit{n, loc[0]})
+	}
+	sort.Slice(hits, func(i, j int) bool { return hits[i].at < hits[j].at })
+	out := make([]string, len(hits))
+	for i, h := range hits {
+		out[i] = h.name
+	}
+	return out
 }
 
 func jsonFieldsInOrderWithout(v interface{}, skip string) []string {

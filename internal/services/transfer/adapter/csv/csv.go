@@ -105,16 +105,8 @@ func (csvAdapter) Export(ctx context.Context, m *dto.BaseExportFile, opt adapter
 	// pack the files first, so the files that were skipped are known when the cells are written
 	paths := map[string]string{} // attachment ref -> path in the zip
 	if hasFiles {
-		for _, a := range m.Data.Attachments {
-			path := cellSafe(a.Path, joiner)
-			if _, _, err := ziputil.PackFile(ctx, zw, opt.OpenFile, a.Filename, path, a.StoragePath); err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				m.Skipped = append(m.Skipped, fmt.Sprintf("attachment %s not exported: %v", a.Filename, err))
-				continue
-			}
-			paths[a.Ref] = path
+		if err := csvxPackAttachments(ctx, zw, m, opt, joiner, paths); err != nil {
+			return err
 		}
 	}
 
@@ -129,6 +121,22 @@ func (csvAdapter) Export(ctx context.Context, m *dto.BaseExportFile, opt adapter
 		}
 	}
 	return zw.Close()
+}
+
+// csvxPackAttachments packs every attachment file into the zip, and records the ones that were skipped
+func csvxPackAttachments(ctx context.Context, zw *zip.Writer, m *dto.BaseExportFile, opt adapter.ExportOptions, joiner string, paths map[string]string) error {
+	for _, a := range m.Data.Attachments {
+		path := cellSafe(a.Path, joiner)
+		if _, _, err := ziputil.PackFile(ctx, zw, opt.OpenFile, a.Filename, path, a.StoragePath); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			m.Skipped = append(m.Skipped, fmt.Sprintf("attachment %s not exported: %v", a.Filename, err))
+			continue
+		}
+		paths[a.Ref] = path
+	}
+	return nil
 }
 
 // writeTable writes the header (the titles of the fields, system fields left out) and one record per row

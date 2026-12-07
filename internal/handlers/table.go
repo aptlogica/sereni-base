@@ -346,7 +346,7 @@ func (h *TableHandler) GetColumnEmptyCount(c *gin.Context) {
 	schemaName, _ := schemaNameVal.(string)
 
 	counter, ok := h.tableManagementService.(interface {
-		CountEmptyCells(ctx context.Context, schemaName string, columnID string) (dto.EmptyCountResponse, error)
+		CountEmptyCells(ctx context.Context, schemaName, columnID string) (dto.EmptyCountResponse, error)
 	})
 	if !ok {
 		response.CheckAndSendError(c, fmt.Errorf("table service does not support CountEmptyCells"))
@@ -774,7 +774,7 @@ func (h *TableHandler) CreateRow(c *gin.Context) {
 
 	if len(req.Rows) > 0 {
 		bulkInsertService, ok := h.tableManagementService.(interface {
-			CreateRowsWithValues(ctx context.Context, schemaName string, modelID string, rowsInput []map[string]interface{}, createdBy string, updatedBy string) ([]dto.RecordResponse, error)
+			CreateRowsWithValues(ctx context.Context, schemaName, modelID string, rowsInput []map[string]interface{}, createdBy, updatedBy string) ([]dto.RecordResponse, error)
 		})
 		if !ok {
 			response.CheckAndSendError(c, fmt.Errorf("table service does not support CreateRowsWithValues"))
@@ -844,7 +844,7 @@ func (h *TableHandler) UpdateRow(c *gin.Context) {
 
 	// All fields in one statement: the record is either fully updated or left as it was
 	if rowUpdater, ok := h.tableManagementService.(interface {
-		UpdateRowValues(ctx context.Context, schemaName string, modelID string, rowID int, values map[string]interface{}, updatedBy string) (dto.RecordResponse, error)
+		UpdateRowValues(ctx context.Context, schemaName, modelID string, rowID int, values map[string]interface{}, updatedBy string) (dto.RecordResponse, error)
 	}); ok {
 		record, err := rowUpdater.UpdateRowValues(c, schemaName, req.ModelID, req.RowId, req.Values, req.UpdatedBy)
 		if err != nil {
@@ -1163,7 +1163,7 @@ func (h *TableHandler) InsertRowData(c *gin.Context) {
 
 // rowUpserter is implemented by table services that can create or update a record in one statement
 type rowUpserter interface {
-	UpsertRowValues(ctx context.Context, schemaName string, modelID string, rowID int, values map[string]interface{}, user string) (dto.RecordResponse, error)
+	UpsertRowValues(ctx context.Context, schemaName, modelID string, rowID int, values map[string]interface{}, user string) (dto.RecordResponse, error)
 }
 
 // upsertRowData writes all the values of the request to one record and sends the result

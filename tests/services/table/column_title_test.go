@@ -12,7 +12,7 @@ import (
 )
 
 func TestValidateColumnTitle(t *testing.T) {
-	max := services.MaxColumnTitleLength // 47
+	limit := services.MaxColumnTitleLength // 47
 
 	tests := []struct {
 		name    string
@@ -22,12 +22,12 @@ func TestValidateColumnTitle(t *testing.T) {
 		{"normal title", "First Name", ""},
 		{"empty", "", "Column title is required"},
 		{"only spaces", "   ", "Column title is required"},
-		{"exactly the limit", strings.Repeat("a", max), ""},
-		{"one over the limit", strings.Repeat("a", max+1), "too long"},
+		{"exactly the limit", strings.Repeat("a", limit), ""},
+		{"one over the limit", strings.Repeat("a", limit+1), "too long"},
 		{"spaces count", strings.Repeat("a ", 30), "too long"},
-		{"symbols do not count", strings.Repeat("a", max) + strings.Repeat("!", 100), ""},
-		{"digit first adds table_", "1" + strings.Repeat("a", max-1), "too long"},
-		{"digit first within the limit", "1" + strings.Repeat("a", max-7), ""},
+		{"symbols do not count", strings.Repeat("a", limit) + strings.Repeat("!", 100), ""},
+		{"digit first adds table_", "1" + strings.Repeat("a", limit-1), "too long"},
+		{"digit first within the limit", "1" + strings.Repeat("a", limit-7), ""},
 	}
 
 	for _, tt := range tests {

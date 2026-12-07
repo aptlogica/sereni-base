@@ -595,31 +595,39 @@ func (r *importRun) addColumn(table dto.BaseExportTable, f dto.BaseExportField, 
 func (r *importRun) createPlainFields() error {
 	for _, t := range r.plan.file.Schema.Tables {
 		for _, f := range sortedFields(t.Fields) {
-			if f.System || f.UIDT == uidtLinks || f.UIDT == uidtLookup {
-				continue
-			}
-			if r.skipForTable(kindField, t, f) {
-				continue
-			}
-			meta := r.metaFor(f.Meta)
-			// The app refuses a written value for an auto uuid field, so with data the field is created as a manual
-			// one, the rows keep the uuids of the file, and makeUUIDsAuto then makes it auto again
-			auto := r.includeData && f.UIDT == constant.UIDTUUID && isAutoUUID(meta)
-			created := meta
-			if auto {
-				meta = manualUUIDMeta(meta)
-			}
-			if _, err := r.addColumn(t, f, meta); err != nil {
-				if r.ctx.Err() != nil {
-					return err
-				}
-				r.failField(kindField, t, f, err)
-				continue
-			}
-			if auto {
-				r.autoUUIDs = append(r.autoUUIDs, pendingAutoUUID{key: f.Key, meta: created})
+			if err := r.impCreatePlainField(t, f); err != nil {
+				return err
 			}
 		}
+	}
+	return nil
+}
+
+// impCreatePlainField creates one field that is neither a link nor a lookup; one that cannot be made is an entry of the log
+func (r *importRun) impCreatePlainField(t dto.BaseExportTable, f dto.BaseExportField) error {
+	if f.System || f.UIDT == uidtLinks || f.UIDT == uidtLookup {
+		return nil
+	}
+	if r.skipForTable(kindField, t, f) {
+		return nil
+	}
+	meta := r.metaFor(f.Meta)
+	// The app refuses a written value for an auto uuid field, so with data the field is created as a manual
+	// one, the rows keep the uuids of the file, and makeUUIDsAuto then makes it auto again
+	auto := r.includeData && f.UIDT == constant.UIDTUUID && isAutoUUID(meta)
+	created := meta
+	if auto {
+		meta = manualUUIDMeta(meta)
+	}
+	if _, err := r.addColumn(t, f, meta); err != nil {
+		if r.ctx.Err() != nil {
+			return err
+		}
+		r.failField(kindField, t, f, err)
+		return nil
+	}
+	if auto {
+		r.autoUUIDs = append(r.autoUUIDs, pendingAutoUUID{key: f.Key, meta: created})
 	}
 	return nil
 }
@@ -708,39 +716,48 @@ func (r *importRun) linkMeta(f dto.BaseExportField, partner *dto.BaseExportField
 func (r *importRun) createLinkFields() error {
 	for _, t := range r.plan.file.Schema.Tables {
 		for _, f := range sortedFields(t.Fields) {
-			if f.System || f.UIDT != uidtLinks || idString(f.Meta["entity_role"]) != entityRoleSource {
-				continue
-			}
-			rel := strings.TrimPrefix(idString(f.Meta["relation_id"]), dto.BaseExportRefPrefix)
-			var partner *dto.BaseExportField
-			if key, ok := r.plan.relTarget[rel]; ok {
-				p := r.plan.fields[key]
-				partner = &p
-			}
-			if r.skipLink(t, f, partner) {
-				continue
-			}
-			col, err := r.addColumn(t, f, r.linkMeta(f, partner))
-			if err != nil {
-				if r.ctx.Err() != nil {
-					return err
-				}
-				r.failField(kindLinkField, t, f, err)
-				r.skipPartner(partner, f, r.skippedFields[f.Key].entry)
-				continue
-			}
-			relationID := idString(col.Meta["relation_id"])
-			r.ids[dto.BaseExportRefPrefix+rel] = relationID
-			if partner != nil {
-				if err := r.bindPartner(col, *partner, relationID); err != nil {
-					if r.ctx.Err() != nil {
-						return err
-					}
-					n := r.leftOutErr(kindLinkField, r.tableTitleOf(r.plan.fieldTable[partner.Key]), partner.Title, err)
-					r.skippedFields[partner.Key] = skippedPart{entry: n, title: partner.Title, table: r.tableTitleOf(r.plan.fieldTable[partner.Key])}
-				}
+			if err := r.impCreateLinkField(t, f); err != nil {
+				return err
 			}
 		}
+	}
+	return nil
+}
+
+// impCreateLinkField creates the source side of one link; one that cannot be made is an entry of the log
+func (r *importRun) impCreateLinkField(t dto.BaseExportTable, f dto.BaseExportField) error {
+	if f.System || f.UIDT != uidtLinks || idString(f.Meta["entity_role"]) != entityRoleSource {
+		return nil
+	}
+	rel := strings.TrimPrefix(idString(f.Meta["relation_id"]), dto.BaseExportRefPrefix)
+	var partner *dto.BaseExportField
+	if key, ok := r.plan.relTarget[rel]; ok {
+		p := r.plan.fields[key]
+		partner = &p
+	}
+	if r.skipLink(t, f, partner) {
+		return nil
+	}
+	col, err := r.addColumn(t, f, r.linkMeta(f, partner))
+	if err != nil {
+		if r.ctx.Err() != nil {
+			return err
+		}
+		r.failField(kindLinkField, t, f, err)
+		r.skipPartner(partner, f, r.skippedFields[f.Key].entry)
+		return nil
+	}
+	relationID := idString(col.Meta["relation_id"])
+	r.ids[dto.BaseExportRefPrefix+rel] = relationID
+	if partner == nil {
+		return nil
+	}
+	if err := r.bindPartner(col, *partner, relationID); err != nil {
+		if r.ctx.Err() != nil {
+			return err
+		}
+		n := r.leftOutErr(kindLinkField, r.tableTitleOf(r.plan.fieldTable[partner.Key]), partner.Title, err)
+		r.skippedFields[partner.Key] = skippedPart{entry: n, title: partner.Title, table: r.tableTitleOf(r.plan.fieldTable[partner.Key])}
 	}
 	return nil
 }
@@ -802,52 +819,74 @@ func (r *importRun) bindPartner(source dto.ColumnResponse, partner dto.BaseExpor
 	return nil
 }
 
+// impPendingLookup is a lookup field that waits for the fields it reads
+type impPendingLookup struct {
+	table dto.BaseExportTable
+	field dto.BaseExportField
+}
+
 func (r *importRun) createLookupFields() error {
-	type pendingLookup struct {
-		table dto.BaseExportTable
-		field dto.BaseExportField
-	}
-	var pending []pendingLookup
-	for _, t := range r.plan.file.Schema.Tables {
-		for _, f := range sortedFields(t.Fields) {
-			if !f.System && f.UIDT == uidtLookup {
-				pending = append(pending, pendingLookup{t, f})
-			}
-		}
-	}
+	pending := r.impPendingLookups()
 	// Each pass creates the lookups whose references already exist (the validation has already refused a lookup that reads a lookup)
 	for len(pending) > 0 {
-		var rest []pendingLookup
-		for _, p := range pending {
-			if r.skipForTable(kindLookupField, p.table, p.field) {
-				continue
-			}
-			if r.skipLookupOfMissing(p.table, p.field) {
-				continue
-			}
-			meta := r.metaFor(p.field.Meta)
-			if hasUnresolved(meta) {
-				rest = append(rest, p)
-				continue
-			}
-			if _, err := r.addColumn(p.table, p.field, meta); err != nil {
-				if r.ctx.Err() != nil {
-					return err
-				}
-				r.failField(kindLookupField, p.table, p.field, err)
-			}
+		rest, err := r.impLookupPass(pending)
+		if err != nil {
+			return err
 		}
 		if len(rest) == len(pending) {
 			// what these read is never created: each is left out and logged, the import goes on
-			for _, p := range rest {
-				n := r.leftOut(kindLookupField, p.table.Title, p.field.Title, "it reads a field that was never created")
-				r.skippedFields[p.field.Key] = skippedPart{entry: n, title: p.field.Title, table: p.table.Title}
-			}
+			r.impSkipUnreadableLookups(rest)
 			return nil
 		}
 		pending = rest
 	}
 	return nil
+}
+
+// impPendingLookups lists the lookup fields of the file
+func (r *importRun) impPendingLookups() []impPendingLookup {
+	var pending []impPendingLookup
+	for _, t := range r.plan.file.Schema.Tables {
+		for _, f := range sortedFields(t.Fields) {
+			if !f.System && f.UIDT == uidtLookup {
+				pending = append(pending, impPendingLookup{t, f})
+			}
+		}
+	}
+	return pending
+}
+
+// impSkipUnreadableLookups leaves out the lookups that read a field that was never created
+func (r *importRun) impSkipUnreadableLookups(rest []impPendingLookup) {
+	for _, p := range rest {
+		n := r.leftOut(kindLookupField, p.table.Title, p.field.Title, "it reads a field that was never created")
+		r.skippedFields[p.field.Key] = skippedPart{entry: n, title: p.field.Title, table: p.table.Title}
+	}
+}
+
+// impLookupPass creates the lookups whose references exist and returns the ones that still wait
+func (r *importRun) impLookupPass(pending []impPendingLookup) ([]impPendingLookup, error) {
+	var rest []impPendingLookup
+	for _, p := range pending {
+		if r.skipForTable(kindLookupField, p.table, p.field) {
+			continue
+		}
+		if r.skipLookupOfMissing(p.table, p.field) {
+			continue
+		}
+		meta := r.metaFor(p.field.Meta)
+		if hasUnresolved(meta) {
+			rest = append(rest, p)
+			continue
+		}
+		if _, err := r.addColumn(p.table, p.field, meta); err != nil {
+			if r.ctx.Err() != nil {
+				return nil, err
+			}
+			r.failField(kindLookupField, p.table, p.field, err)
+		}
+	}
+	return rest, nil
 }
 
 // skipLookupOfMissing leaves a lookup out when a field or link it reads was not created, and says which one
@@ -911,6 +950,20 @@ func (r *importRun) skipView(pv planView) bool {
 		r.leftOutBecause(kindView, title, v.Title, tableCause(p.title), p.entry)
 		return true
 	}
+	firstRef, uses := r.impViewSkippedUses(v)
+	if firstRef == "" {
+		return false
+	}
+	cause, entry, _ := r.skippedRef(firstRef)
+	// "the field "Region" of table "Customers" was not created" becomes "..., which was not created" after the use
+	what := strings.TrimSuffix(cause, " was not created")
+	use := impViewUseSentence(uses)
+	r.leftOutBecause(kindView, title, v.Title, use+" "+what+", which was not created", entry)
+	return true
+}
+
+// impViewSkippedUses finds the first field of a view that was not created, and the uses the view makes of it
+func (r *importRun) impViewSkippedUses(v dto.BaseExportView) (string, []string) {
 	keys := make([]string, 0, len(v.Meta))
 	for k := range v.Meta {
 		keys = append(keys, k)
@@ -926,43 +979,44 @@ func (r *importRun) skipView(pv planView) bool {
 			names = append(names, ref)
 		}
 		sort.Strings(names)
-		for _, ref := range names {
-			if _, _, ok := r.skippedRef(ref); !ok {
-				continue
+		firstRef, uses = r.impAddViewUse(k, names, firstRef, uses)
+	}
+	return firstRef, uses
+}
+
+// impAddViewUse adds the use a key of a view's meta makes of the first field that was not created, when it uses one
+func (r *importRun) impAddViewUse(k string, names []string, firstRef string, uses []string) (string, []string) {
+	for _, ref := range names {
+		if _, _, ok := r.skippedRef(ref); !ok {
+			continue
+		}
+		if firstRef == "" {
+			firstRef = ref
+		}
+		if ref == firstRef {
+			label := viewUseLabel(k)
+			if len(uses) == 0 || uses[len(uses)-1] != label {
+				uses = append(uses, label)
 			}
-			if firstRef == "" {
-				firstRef = ref
-			}
-			if ref == firstRef {
-				label := viewUseLabel(k)
-				if len(uses) == 0 || uses[len(uses)-1] != label {
-					uses = append(uses, label)
-				}
-				break
-			}
+			break
 		}
 	}
-	if firstRef == "" {
-		return false
-	}
-	cause, entry, _ := r.skippedRef(firstRef)
-	// "the field "Region" of table "Customers" was not created" becomes "..., which was not created" after the use
-	what := strings.TrimSuffix(cause, " was not created")
-	var use string
+	return firstRef, uses
+}
+
+// impViewUseSentence words the uses of a view ("its filter uses", "its sort and group use")
+func impViewUseSentence(uses []string) string {
 	if len(uses) == 1 {
-		use = "its " + uses[0] + " uses"
 		if uses[0] == "settings" || uses[0] == "columns" {
-			use = "its " + uses[0] + " use" // plural
+			return "its " + uses[0] + " use" // plural
 		}
-	} else {
-		parts := make([]string, len(uses))
-		for i, u := range uses {
-			parts[i] = "its " + u
-		}
-		use = strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1] + " use"
+		return "its " + uses[0] + " uses"
 	}
-	r.leftOutBecause(kindView, title, v.Title, use+" "+what+", which was not created", entry)
-	return true
+	parts := make([]string, len(uses))
+	for i, u := range uses {
+		parts[i] = "its " + u
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1] + " use"
 }
 
 // viewMeta gives the meta of a view with its columns named by the new columns
@@ -1007,20 +1061,7 @@ func (r *importRun) createView(pv planView, now time.Time) error {
 	// The table's own default view is reused, so the new table does not get a second one
 	if def := r.defaultView[v.Table]; def != nil && v.Type == "grid" && v.Title == def.Title {
 		r.defaultView[v.Table] = nil
-		if _, err := r.s.tableService.UpdateView(r.ctx, r.schema, def.ID.String(), dto.ViewUpdate{
-			Meta: &meta, OrderIndex: &order, UpdatedBy: r.userID, UpdatedAt: now,
-		}); err != nil {
-			if r.ctx.Err() != nil {
-				return err
-			}
-			r.leftOutErr(kindView, r.tables[v.Table].Model.Title, v.Title, err)
-		} else {
-			r.viewsCreated++
-			if hasOrder {
-				r.cardOrders = append(r.cardOrders, pendingCardOrder{viewID: def.ID.String(), meta: orderMeta})
-			}
-		}
-		return nil
+		return r.impUpdateDefaultView(def.ID.String(), v, meta, order, now, hasOrder, orderMeta)
 	}
 	created, err := r.s.tableService.CreateView(r.ctx, r.schema, dto.CreateViewRequest{
 		ModelID:     model.ID,
@@ -1042,6 +1083,24 @@ func (r *importRun) createView(pv planView, now time.Time) error {
 	r.viewsCreated++
 	if hasOrder {
 		r.cardOrders = append(r.cardOrders, pendingCardOrder{viewID: created.ID.String(), meta: orderMeta})
+	}
+	return nil
+}
+
+// impUpdateDefaultView writes the view of the file onto the default view of its table
+func (r *importRun) impUpdateDefaultView(viewID string, v dto.BaseExportView, meta map[string]interface{}, order float64, now time.Time, hasOrder bool, orderMeta map[string]interface{}) error {
+	if _, err := r.s.tableService.UpdateView(r.ctx, r.schema, viewID, dto.ViewUpdate{
+		Meta: &meta, OrderIndex: &order, UpdatedBy: r.userID, UpdatedAt: now,
+	}); err != nil {
+		if r.ctx.Err() != nil {
+			return err
+		}
+		r.leftOutErr(kindView, r.tables[v.Table].Model.Title, v.Title, err)
+		return nil
+	}
+	r.viewsCreated++
+	if hasOrder {
+		r.cardOrders = append(r.cardOrders, pendingCardOrder{viewID: viewID, meta: orderMeta})
 	}
 	return nil
 }
@@ -1087,17 +1146,11 @@ func (r *importRun) valuesByColumn(row dto.BaseExportRow) (map[string]interface{
 	for key, val := range row.Values {
 		f := r.plan.fields[key]
 		if f.System {
-			// only the id is given when the row is created; the times and users are restored once the rows are linked
-			if r.systemColumns && f.ColumnName == "id" {
-				out[constant.SystemValueKeyPrefix+"id"] = int(numericID(val))
-			}
+			r.impSystemRowValue(out, f, val)
 			continue
 		}
 		if _, skipped := r.skippedFields[key]; skipped {
-			// the field was not created: its value is dropped, and counted for the log
-			if val != nil && f.UIDT != uidtLinks {
-				r.droppedValues[key]++
-			}
+			r.impCountDroppedValue(key, f, val)
 			continue
 		}
 		col, created := r.columns[key]
@@ -1113,6 +1166,22 @@ func (r *importRun) valuesByColumn(row dto.BaseExportRow) (map[string]interface{
 		}
 	}
 	return out, nil
+}
+
+// impSystemRowValue gives the system value of a row that is written when it is created
+func (r *importRun) impSystemRowValue(out map[string]interface{}, f dto.BaseExportField, val interface{}) {
+	// only the id is given when the row is created; the times and users are restored once the rows are linked
+	if r.systemColumns && f.ColumnName == "id" {
+		out[constant.SystemValueKeyPrefix+"id"] = int(numericID(val))
+	}
+}
+
+// impCountDroppedValue counts a value of a field that was not created
+func (r *importRun) impCountDroppedValue(key string, f dto.BaseExportField, val interface{}) {
+	// the field was not created: its value is dropped, and counted for the log
+	if val != nil && f.UIDT != uidtLinks {
+		r.droppedValues[key]++
+	}
 }
 
 // columnValue gives the value to write for a field of a row; ok is false when the field has nothing to write
@@ -1347,27 +1416,35 @@ func (r *importRun) linkRowCells(t dto.BaseExportTable, modelID string, fields [
 			continue
 		}
 		for _, item := range cell {
-			rid, _ := item.(string)
-			to, linked := r.rows[rid]
-			if !linked {
-				r.linkNotMade(t, f, row.RID, rid, "")
-				continue
-			}
-			_, err := r.s.tableService.UpdateRawDataForLinks(r.ctx, r.schema, dto.UpdateRowDataLinksRequest{
-				ModelID:     modelID,
-				ColumnId:    r.columns[f.Key].ID.String(),
-				SourceRowId: from.id,
-				TargetRowId: to.id,
-				Action:      linkAction,
-				UpdatedBy:   r.userID,
-			})
-			if err != nil {
-				if r.ctx.Err() != nil {
-					return err
-				}
-				r.linkNotMade(t, f, row.RID, rid, cleanReason(reasonOf(err)))
+			if err := r.impLinkCellItem(t, modelID, f, row.RID, from, item); err != nil {
+				return err
 			}
 		}
+	}
+	return nil
+}
+
+// impLinkCellItem writes one link of a link cell; a link that cannot be made is an entry of the log
+func (r *importRun) impLinkCellItem(t dto.BaseExportTable, modelID string, f dto.BaseExportField, fromRID string, from rowRef, item interface{}) error {
+	rid, _ := item.(string)
+	to, linked := r.rows[rid]
+	if !linked {
+		r.linkNotMade(t, f, fromRID, rid, "")
+		return nil
+	}
+	_, err := r.s.tableService.UpdateRawDataForLinks(r.ctx, r.schema, dto.UpdateRowDataLinksRequest{
+		ModelID:     modelID,
+		ColumnId:    r.columns[f.Key].ID.String(),
+		SourceRowId: from.id,
+		TargetRowId: to.id,
+		Action:      linkAction,
+		UpdatedBy:   r.userID,
+	})
+	if err != nil {
+		if r.ctx.Err() != nil {
+			return err
+		}
+		r.linkNotMade(t, f, fromRID, rid, cleanReason(reasonOf(err)))
 	}
 	return nil
 }
@@ -1442,40 +1519,52 @@ func checkAttachmentFiles(file *dto.BaseExportFile, opts dto.ImportBaseOptions) 
 // setPrimaryKeys gives tables their custom key. It runs before links are created.
 func (r *importRun) setPrimaryKeys() error {
 	for _, t := range r.plan.file.Schema.Tables {
-		if len(t.PrimaryKey) == 0 {
-			continue
-		}
-		if p, skipped := r.tableSkipped(t.Key); skipped {
-			r.leftOutBecause(kindPrimaryKey, t.Title, "", tableCause(t.Title), p.entry)
-			continue
-		}
-		if r.s.primaryKeyService == nil {
-			r.leftOut(kindPrimaryKey, t.Title, "", "the primary key service is not configured, so the table keeps its default key")
-			continue
-		}
-		ids := make([]string, 0, len(t.PrimaryKey))
-		missing := false
-		for _, key := range t.PrimaryKey {
-			if p, skipped := r.skippedFields[key]; skipped {
-				// the table keeps its default key
-				r.leftOutBecause(kindPrimaryKey, t.Title, "", fieldCause(p), p.entry)
-				missing = true
-				break
-			}
-			ids = append(ids, r.columns[key].ID.String())
-		}
-		if missing {
-			continue
-		}
-		if _, err := r.s.primaryKeyService.Update(r.ctx, r.schema, r.tables[t.Key].Model.ID.String(), dto.UpdatePrimaryKeyRequest{ColumnIDs: ids}); err != nil {
-			if r.ctx.Err() != nil {
-				return err
-			}
-			// the table keeps its default key; the base is still created
-			r.leftOutErr(kindPrimaryKey, t.Title, "", err)
+		if err := r.impSetTablePrimaryKey(t); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// impSetTablePrimaryKey gives one table its custom key, or logs why it keeps its default one
+func (r *importRun) impSetTablePrimaryKey(t dto.BaseExportTable) error {
+	if len(t.PrimaryKey) == 0 {
+		return nil
+	}
+	if p, skipped := r.tableSkipped(t.Key); skipped {
+		r.leftOutBecause(kindPrimaryKey, t.Title, "", tableCause(t.Title), p.entry)
+		return nil
+	}
+	if r.s.primaryKeyService == nil {
+		r.leftOut(kindPrimaryKey, t.Title, "", "the primary key service is not configured, so the table keeps its default key")
+		return nil
+	}
+	ids, ok := r.impPrimaryKeyColumnIDs(t)
+	if !ok {
+		return nil
+	}
+	if _, err := r.s.primaryKeyService.Update(r.ctx, r.schema, r.tables[t.Key].Model.ID.String(), dto.UpdatePrimaryKeyRequest{ColumnIDs: ids}); err != nil {
+		if r.ctx.Err() != nil {
+			return err
+		}
+		// the table keeps its default key; the base is still created
+		r.leftOutErr(kindPrimaryKey, t.Title, "", err)
+	}
+	return nil
+}
+
+// impPrimaryKeyColumnIDs gives the ids of the columns of the key of a table; ok is false (and it is logged) when one was not created
+func (r *importRun) impPrimaryKeyColumnIDs(t dto.BaseExportTable) ([]string, bool) {
+	ids := make([]string, 0, len(t.PrimaryKey))
+	for _, key := range t.PrimaryKey {
+		if p, skipped := r.skippedFields[key]; skipped {
+			// the table keeps its default key
+			r.leftOutBecause(kindPrimaryKey, t.Title, "", fieldCause(p), p.entry)
+			return nil, false
+		}
+		ids = append(ids, r.columns[key].ID.String())
+	}
+	return ids, true
 }
 
 // columnNames maps field keys to the column names of the new fields, to rebuild check conditions.
@@ -1519,27 +1608,35 @@ func (r *importRun) createTableConstraints(t dto.BaseExportTable) error {
 	names := r.columnNames(t)
 	modelID := r.tables[t.Key].Model.ID.String()
 	for _, c := range t.Constraints {
-		if p, missing := r.constraintNeedsSkipped(c); missing {
-			r.leftOutBecause(constraintKind(c.Type), t.Title, c.Title, fieldCause(p), p.entry)
-			continue
+		if err := r.impCreateConstraint(t, c, modelID, names); err != nil {
+			return err
 		}
-		req := dto.CreateTableConstraintRequest{ModelID: modelID, Type: c.Type, Title: c.Title, CreatedBy: r.userID}
-		for _, key := range c.FieldKeys {
-			req.ColumnIDs = append(req.ColumnIDs, r.columns[key].ID.String())
-		}
-		if c.Type == "check" {
-			req.CheckInput = dto.CheckInput{Category: c.Category, Condition: detokenizeCondition(c.Condition, names)}
-		}
-		if _, err := r.s.constraints.Create(r.ctx, r.schema, req); err != nil {
-			if r.ctx.Err() != nil {
-				return err
-			}
-			// the rule is not created; the rows and the rest of the base are kept
-			r.leftOutErr(constraintKind(c.Type), t.Title, c.Title, err)
-			continue
-		}
-		r.constraintsCreated++
 	}
+	return nil
+}
+
+// impCreateConstraint creates one constraint of a table; one that cannot be made is an entry of the log
+func (r *importRun) impCreateConstraint(t dto.BaseExportTable, c dto.BaseExportConstraint, modelID string, names map[string]string) error {
+	if p, missing := r.constraintNeedsSkipped(c); missing {
+		r.leftOutBecause(constraintKind(c.Type), t.Title, c.Title, fieldCause(p), p.entry)
+		return nil
+	}
+	req := dto.CreateTableConstraintRequest{ModelID: modelID, Type: c.Type, Title: c.Title, CreatedBy: r.userID}
+	for _, key := range c.FieldKeys {
+		req.ColumnIDs = append(req.ColumnIDs, r.columns[key].ID.String())
+	}
+	if c.Type == "check" {
+		req.CheckInput = dto.CheckInput{Category: c.Category, Condition: detokenizeCondition(c.Condition, names)}
+	}
+	if _, err := r.s.constraints.Create(r.ctx, r.schema, req); err != nil {
+		if r.ctx.Err() != nil {
+			return err
+		}
+		// the rule is not created; the rows and the rest of the base are kept
+		r.leftOutErr(constraintKind(c.Type), t.Title, c.Title, err)
+		return nil
+	}
+	r.constraintsCreated++
 	return nil
 }
 
@@ -1585,17 +1682,26 @@ func (r *importRun) restoreSystemColumns() error {
 			if !imported {
 				continue // a row that was left out has nothing to restore
 			}
-			values := r.sourceValues(row)
-			if len(values) > 0 {
-				if err := restorer.RestoreRowSystemValues(r.ctx, r.schema, modelID, ref.id, values); err != nil {
-					if r.ctx.Err() != nil {
-						return err
-					}
-					r.warn("the source columns of %s of table %q were not restored: %s", r.rowLabel(t.Key, row.RID), t.Title, cleanReason(reasonOf(err)))
-				}
+			if err := r.impRestoreRowValues(restorer, t, modelID, row, ref.id); err != nil {
+				return err
 			}
 			reportFraction(r.ctx, r.progressFrom, r.progressTo, done, total)
 		}
+	}
+	return nil
+}
+
+// impRestoreRowValues writes the source columns of one imported row; a failure is a warning unless the time ran out
+func (r *importRun) impRestoreRowValues(restorer systemRestorer, t dto.BaseExportTable, modelID string, row dto.BaseExportRow, rowID int) error {
+	values := r.sourceValues(row)
+	if len(values) == 0 {
+		return nil
+	}
+	if err := restorer.RestoreRowSystemValues(r.ctx, r.schema, modelID, rowID, values); err != nil {
+		if r.ctx.Err() != nil {
+			return err
+		}
+		r.warn("the source columns of %s of table %q were not restored: %s", r.rowLabel(t.Key, row.RID), t.Title, cleanReason(reasonOf(err)))
 	}
 	return nil
 }

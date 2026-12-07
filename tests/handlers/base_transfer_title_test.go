@@ -105,7 +105,7 @@ func TestImportBaseReadsTitleFormField(t *testing.T) {
 	}
 }
 
-func (c *capturingTransfer) ExportBase(_ context.Context, _ string, _ string, opts dto.ExportBaseOptions) (*dto.BaseExportFile, error) {
+func (c *capturingTransfer) ExportBase(_ context.Context, _, _ string, opts dto.ExportBaseOptions) (*dto.BaseExportFile, error) {
 	c.exported = opts
 	return c.file, nil
 }

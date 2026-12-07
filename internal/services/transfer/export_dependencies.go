@@ -34,17 +34,26 @@ func (s *baseTransferService) ExportDependencies(ctx context.Context, schemaName
 	byID := map[string]*exportTable{}
 	for _, t := range tables {
 		byID[t.model.ID.String()] = t
-		info := dto.ExportTableInfo{ID: t.model.ID.String(), Title: t.model.Title, Fields: []dto.ExportFieldInfo{}}
-		for _, c := range t.columns {
-			if isFilterableField(c) {
-				info.Fields = append(info.Fields, dto.ExportFieldInfo{ID: c.ID.String(), Title: c.Title, UIDT: c.UIDT, Options: filterOptions(c)})
-			}
-		}
-		out.Tables = append(out.Tables, info)
+		out.Tables = append(out.Tables, auxTableInfo(t))
 	}
+	add := auxDependencyAdder(out)
 
+	// the table each link field points at, to follow the lookups and rollups built on it
+	linkTarget := auxLinkTargets(tables, byID, add)
+	auxAddLookupDependencies(tables, linkTarget, add)
+
+	if includeAutomations && s.automations != nil {
+		if err := s.auxAddAutomationDependencies(ctx, schemaName, tables, add); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// auxDependencyAdder returns a function that adds a dependency to out once, ignoring a table that needs itself.
+func auxDependencyAdder(out *dto.ExportDependencies) func(from, to *exportTable, kind, item string) {
 	seen := map[string]struct{}{}
-	add := func(from, to *exportTable, kind, item string) {
+	return func(from, to *exportTable, kind, item string) {
 		if from == nil || to == nil || from == to {
 			return
 		}
@@ -62,19 +71,38 @@ func (s *baseTransferService) ExportDependencies(ctx context.Context, schemaName
 			Item:           item,
 		})
 	}
+}
 
-	// the table each link field points at, to follow the lookups and rollups built on it
+// auxTableInfo describes a table and its filterable fields.
+func auxTableInfo(t *exportTable) dto.ExportTableInfo {
+	info := dto.ExportTableInfo{ID: t.model.ID.String(), Title: t.model.Title, Fields: []dto.ExportFieldInfo{}}
+	for _, c := range t.columns {
+		if isFilterableField(c) {
+			info.Fields = append(info.Fields, dto.ExportFieldInfo{ID: c.ID.String(), Title: c.Title, UIDT: c.UIDT, Options: filterOptions(c)})
+		}
+	}
+	return info
+}
+
+// auxLinkTargets maps every link field to the table it points at and records the link dependencies.
+func auxLinkTargets(tables []*exportTable, byID map[string]*exportTable, add func(from, to *exportTable, kind, item string)) map[string]*exportTable {
 	linkTarget := map[string]*exportTable{}
 	for _, t := range tables {
 		for _, c := range t.columns {
-			if c.UIDT == uidtLinks {
-				if target := byID[idString(nestedString(c.Meta, "relation", "with"))]; target != nil {
-					linkTarget[c.ID.String()] = target
-					add(t, target, dto.ExportDependencyLink, c.Title)
-				}
+			if c.UIDT != uidtLinks {
+				continue
+			}
+			if target := byID[idString(nestedString(c.Meta, "relation", "with"))]; target != nil {
+				linkTarget[c.ID.String()] = target
+				add(t, target, dto.ExportDependencyLink, c.Title)
 			}
 		}
 	}
+	return linkTarget
+}
+
+// auxAddLookupDependencies records the lookups and rollups read through a link to another table.
+func auxAddLookupDependencies(tables []*exportTable, linkTarget map[string]*exportTable, add func(from, to *exportTable, kind, item string)) {
 	for _, t := range tables {
 		for _, c := range t.columns {
 			if c.UIDT != uidtLookup && c.UIDT != "rollup" {
@@ -85,24 +113,30 @@ func (s *baseTransferService) ExportDependencies(ctx context.Context, schemaName
 			}
 		}
 	}
+}
 
-	if includeAutomations && s.automations != nil {
-		for _, t := range tables {
-			list, err := s.automations.List(ctx, schemaName, t.model.ID.String())
-			if err != nil {
-				return nil, err
-			}
-			for _, a := range list {
-				if a.Type != tenant.AutomationTypeTrigger && a.Type != tenant.AutomationTypeFunction {
-					continue
-				}
-				for _, other := range tables {
-					if other != t && containsWord(a.Context, other.model.Alias) {
-						add(t, other, dto.ExportDependencyTrigger, a.Title)
-					}
-				}
-			}
+// auxAddTableUses records the other tables whose alias the SQL of an automation uses.
+func auxAddTableUses(t *exportTable, a tenant.Automation, tables []*exportTable, add func(from, to *exportTable, kind, item string)) {
+	for _, other := range tables {
+		if other != t && containsWord(a.Context, other.model.Alias) {
+			add(t, other, dto.ExportDependencyTrigger, a.Title)
 		}
 	}
-	return out, nil
+}
+
+// auxAddAutomationDependencies records the triggers and functions whose SQL uses another table.
+func (s *baseTransferService) auxAddAutomationDependencies(ctx context.Context, schemaName string, tables []*exportTable, add func(from, to *exportTable, kind, item string)) error {
+	for _, t := range tables {
+		list, err := s.automations.List(ctx, schemaName, t.model.ID.String())
+		if err != nil {
+			return err
+		}
+		for _, a := range list {
+			if a.Type != tenant.AutomationTypeTrigger && a.Type != tenant.AutomationTypeFunction {
+				continue
+			}
+			auxAddTableUses(t, a, tables, add)
+		}
+	}
+	return nil
 }

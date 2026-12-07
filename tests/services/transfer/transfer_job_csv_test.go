@@ -216,25 +216,26 @@ func TestFailedImportJobKeepsInternalsOutOfTheLog(t *testing.T) {
 	}
 }
 
-// The list of a workspace says the format of each job: an export from the name of its file, an import from the format it was
-// asked for; an import that fails keeps it, and the list does not carry the text of a log
-func TestWorkspaceJobsListSaysTheFormatAndLeavesTheLogOut(t *testing.T) {
-	f := newJobFixture(t, transfer.TransferJobSettings{}, nil)
-	lister := f.svc.(interface {
-		ListWorkspaceJobs(context.Context, string, string, string) ([]dto.TransferJobResponse, error)
-	})
-	list := func() map[string]dto.TransferJobResponse {
-		jobs, err := lister.ListWorkspaceJobs(context.Background(), constant.MasterDatabase, "ws-1", "user-1")
-		if err != nil {
-			t.Fatal(err)
-		}
-		out := map[string]dto.TransferJobResponse{}
-		for _, j := range jobs {
-			out[j.ID] = j
-		}
-		return out
-	}
+type txJobLister interface {
+	ListWorkspaceJobs(context.Context, string, string, string) ([]dto.TransferJobResponse, error)
+}
 
+func txJobsByID(t *testing.T, lister txJobLister) map[string]dto.TransferJobResponse {
+	t.Helper()
+	jobs, err := lister.ListWorkspaceJobs(context.Background(), constant.MasterDatabase, "ws-1", "user-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]dto.TransferJobResponse{}
+	for _, j := range jobs {
+		out[j.ID] = j
+	}
+	return out
+}
+
+// txStartAllExports starts an export in every format, waits for each, and returns the format each job id must list.
+func txStartAllExports(t *testing.T, f *jobFixture) map[string]string {
+	t.Helper()
 	exports := map[string]string{}
 	for format, want := range map[string]string{"csv": "csv", "json": "json", "xlsx": "xlsx", "sbase": "sbase"} {
 		job, err := f.svc.StartExport(context.Background(), constant.MasterDatabase, "base-1", "user-1", dto.ExportBaseOptions{IncludeData: true, Format: format, LinksAsText: format != "sbase"})
@@ -247,6 +248,17 @@ func TestWorkspaceJobsListSaysTheFormatAndLeavesTheLogOut(t *testing.T) {
 			t.Fatalf("%s: the job says %q", format, job.Format)
 		}
 	}
+	return exports
+}
+
+// The list of a workspace says the format of each job: an export from the name of its file, an import from the format it was
+// asked for; an import that fails keeps it, and the list does not carry the text of a log
+func TestWorkspaceJobsListSaysTheFormatAndLeavesTheLogOut(t *testing.T) {
+	f := newJobFixture(t, transfer.TransferJobSettings{}, nil)
+	lister := f.svc.(txJobLister)
+	list := func() map[string]dto.TransferJobResponse { return txJobsByID(t, lister) }
+
+	exports := txStartAllExports(t, f)
 	for id, want := range exports {
 		got := list()[id]
 		if got.Format != want || got.Type != "export" || got.WorkspaceID != "ws-1" {

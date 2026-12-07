@@ -233,15 +233,7 @@ func TestRoundTripExportImportExport(t *testing.T) {
 
 	res, err := svc.svc.ImportBase(ctx, "s", workspace, "user-1", roundTrip(t, first), dto.ImportBaseOptions{IncludeData: true})
 	must(t, err)
-	if res.BaseID == "" || res.BaseID == c.baseID {
-		t.Fatalf("import must create a new base, got %q", res.BaseID)
-	}
-	if res.Title != "CRM (2)" {
-		t.Fatalf("title = %q, want a unique title", res.Title)
-	}
-	if res.Tables != 3 || res.Rows != 5 || res.Views != 4 {
-		t.Fatalf("result = %+v", res)
-	}
+	ttCheckRoundTripResult(t, c, res)
 
 	second, err := svc.svc.ExportBase(ctx, "s", res.BaseID, dto.ExportBaseOptions{IncludeData: true})
 	must(t, err)
@@ -253,18 +245,32 @@ func TestRoundTripExportImportExport(t *testing.T) {
 	if len(c.db.rows[c.customers]) != 2 {
 		t.Fatal("original rows changed")
 	}
-	var newOrders string
-	for id, m := range c.db.models {
-		if m.BaseID.String() == res.BaseID && m.Title == "Orders" {
-			newOrders = id
-		}
+	newOrders := tableOf(c, res.BaseID, "Orders")
+	ttCheckLookupsPointAtNewBase(t, c, newOrders, res.BaseID)
+}
+
+func ttCheckRoundTripResult(t *testing.T, c *crm, res dto.ImportBaseResult) {
+	t.Helper()
+	if res.BaseID == "" || res.BaseID == c.baseID {
+		t.Fatalf("import must create a new base, got %q", res.BaseID)
 	}
+	if res.Title != "CRM (2)" {
+		t.Fatalf("title = %q, want a unique title", res.Title)
+	}
+	if res.Tables != 3 || res.Rows != 5 || res.Views != 4 {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func ttCheckLookupsPointAtNewBase(t *testing.T, c *crm, newOrders, baseID string) {
+	t.Helper()
 	for _, col := range c.db.columns[newOrders] {
-		if col.UIDT == "lookup" {
-			target, ok := c.db.columnByID(col.Meta["lookup_column_id"].(string))
-			if !ok || target.BaseID.String() != res.BaseID || target.Title != "Name" {
-				t.Fatalf("lookup points at %+v, want the Name field of the new base", target)
-			}
+		if col.UIDT != "lookup" {
+			continue
+		}
+		target, ok := c.db.columnByID(col.Meta["lookup_column_id"].(string))
+		if !ok || target.BaseID.String() != baseID || target.Title != "Name" {
+			t.Fatalf("lookup points at %+v, want the Name field of the new base", target)
 		}
 	}
 }
@@ -646,17 +652,27 @@ func TestExportWritesPrimaryKeyConstraintsFormulaAndCover(t *testing.T) {
 		t.Fatalf("condition still holds a column name: %s", check.Condition)
 	}
 	// formula text is copied as it is: it names fields by title
-	for _, f := range orders.Fields {
-		if f.UIDT == "formula" && f.Meta["formula"] != "MULTIPLY({Amount},1.18)" {
-			t.Fatalf("formula meta = %v", f.Meta)
-		}
-	}
+	ttCheckFormulaTextUnchanged(t, orders)
 	// link cells to a table with a custom key are read by that key, not by id
 	row := file.Data.Tables["t_orders"].Rows[0]
 	if cell, _ := row.Values["f_customer"].([]string); len(cell) != 1 || cell[0] != "t_customers_1" {
 		t.Fatalf("link to a custom-key table = %#v", row.Values["f_customer"])
 	}
 
+	ttCheckExportedCover(t, file, raw)
+}
+
+func ttCheckFormulaTextUnchanged(t *testing.T, orders dto.BaseExportTable) {
+	t.Helper()
+	for _, f := range orders.Fields {
+		if f.UIDT == "formula" && f.Meta["formula"] != "MULTIPLY({Amount},1.18)" {
+			t.Fatalf("formula meta = %v", f.Meta)
+		}
+	}
+}
+
+func ttCheckExportedCover(t *testing.T, file *dto.BaseExportFile, raw []byte) {
+	t.Helper()
 	cover := file.Base.Cover
 	if cover == nil || cover.Filename != "cover.png" || cover.Path != "attachments/cover_cover.png" {
 		t.Fatalf("cover = %+v", cover)
@@ -679,18 +695,15 @@ func TestImportRestoresPrimaryKeyConstraintsFormulaAndCover(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 
-	var newCustomers, newOrders string
-	for id, m := range c.db.models {
-		if m.BaseID.String() != res.BaseID {
-			continue
-		}
-		switch m.Title {
-		case "Customers":
-			newCustomers = id
-		case "Orders":
-			newOrders = id
-		}
-	}
+	newCustomers, newOrders := tableOf(c, res.BaseID, "Customers"), tableOf(c, res.BaseID, "Orders")
+	ttCheckImportedPrimaryKey(t, c, newCustomers)
+	ttCheckImportedConstraints(t, c, newCustomers, newOrders)
+	ttCheckImportedFormula(t, c, newOrders)
+	ttCheckImportedCover(t, c, res)
+}
+
+func ttCheckImportedPrimaryKey(t *testing.T, c *crm, newCustomers string) {
+	t.Helper()
 	// primary key: the new Code field, set although the table later got links
 	pk := c.db.pk[newCustomers]
 	if len(pk) != 1 {
@@ -699,6 +712,10 @@ func TestImportRestoresPrimaryKeyConstraintsFormulaAndCover(t *testing.T) {
 	if col, _ := c.db.columnByID(pk[0]); col.Title != "Code" || col.ModelID.String() != newCustomers {
 		t.Fatalf("primary key column = %+v", col)
 	}
+}
+
+func ttCheckImportedConstraints(t *testing.T, c *crm, newCustomers, newOrders string) {
+	t.Helper()
 	// constraints use the new base's own column names
 	amount := c.db.colByTitle(newOrders, "Amount").ColumnName
 	oldAmount := c.db.colByTitle(c.orders, "Amount").ColumnName
@@ -713,6 +730,10 @@ func TestImportRestoresPrimaryKeyConstraintsFormulaAndCover(t *testing.T) {
 	if col, _ := c.db.columnByID(unique[0].columnIDs[0]); col.Title != "Name" || col.ModelID.String() != newCustomers {
 		t.Fatalf("unique column = %+v", col)
 	}
+}
+
+func ttCheckImportedFormula(t *testing.T, c *crm, newOrders string) {
+	t.Helper()
 	// formula keeps its text and its value
 	var formula dto.ColumnResponse
 	for _, col := range c.db.columns[newOrders] {
@@ -726,6 +747,10 @@ func TestImportRestoresPrimaryKeyConstraintsFormulaAndCover(t *testing.T) {
 	if got := c.db.rows[newOrders][0][formula.ColumnName]; got != "142.19" {
 		t.Fatalf("formula value = %v", got)
 	}
+}
+
+func ttCheckImportedCover(t *testing.T, c *crm, res dto.ImportBaseResult) {
+	t.Helper()
 	// cover image
 	newBase := c.db.bases[res.BaseID]
 	if newBase.Image == "" || newBase.Image == c.db.bases[c.baseID].Image {
@@ -1105,47 +1130,64 @@ func TestFieldsCarryTheDatabaseTypeButImportIgnoresIt(t *testing.T) {
 
 	// the exporter writes the type the field had in the database
 	want := map[string]string{"Name": "TEXT", "Amount": "NUMERIC", "Status": "TEXT", "Orders": "JSONB", "Files": "JSONB[]", "Labels": "TEXT[]", "Customer name": "lookup", "Id": "BIGSERIAL"}
-	seen := 0
-	for _, tb := range file.Schema.Tables {
-		for _, f := range tb.Fields {
-			if dt, ok := want[f.Title]; ok {
-				seen++
-				if f.DT != dt {
-					t.Errorf("field %s (%s): dt = %q, want %q", f.Title, f.UIDT, f.DT, dt)
-				}
-			}
-		}
-	}
+	seen := ttCountFieldsWithExpectedDT(t, file, want)
 	if seen < len(want) {
 		t.Fatalf("only %d of the expected fields were found", seen)
 	}
 
 	// import does not read it: a wrong or made-up dt changes nothing, because the app derives it from uidt
 	wrong := roundTrip(t, file)
-	for i := range wrong.Schema.Tables {
-		for j := range wrong.Schema.Tables[i].Fields {
-			wrong.Schema.Tables[i].Fields[j].DT = "BOGUS"
-		}
-	}
+	ttSetEveryDT(wrong, "BOGUS")
 	if problems := transfer.ValidateBaseFile(wrong); len(problems) > 0 {
 		t.Fatalf("a dt value must not be validated: %v", problems)
 	}
 	res, err := svc.svc.ImportBase(ctx, "s", workspace, "u", wrong, dto.ImportBaseOptions{IncludeData: true})
 	must(t, err)
-	for id, m := range c.db.models {
-		if m.BaseID.String() != res.BaseID {
-			continue
-		}
-		for _, col := range c.db.columns[id] {
-			if col.DT == "BOGUS" {
-				t.Fatalf("field %s took the dt from the file", col.Title)
-			}
-		}
-	}
+	ttCheckNoColumnTookDT(t, c, res.BaseID, "BOGUS")
 	again, err := svc.svc.ExportBase(ctx, "s", res.BaseID, dto.ExportBaseOptions{IncludeData: true})
 	must(t, err)
 	if a, b := normalized(t, file), normalized(t, again); a != b {
 		t.Fatalf("the copy differs from the original: %s", firstDifference(a, b))
+	}
+}
+
+func ttCountFieldsWithExpectedDT(t *testing.T, file *dto.BaseExportFile, want map[string]string) int {
+	t.Helper()
+	seen := 0
+	for _, tb := range file.Schema.Tables {
+		for _, f := range tb.Fields {
+			dt, ok := want[f.Title]
+			if !ok {
+				continue
+			}
+			seen++
+			if f.DT != dt {
+				t.Errorf("field %s (%s): dt = %q, want %q", f.Title, f.UIDT, f.DT, dt)
+			}
+		}
+	}
+	return seen
+}
+
+func ttSetEveryDT(file *dto.BaseExportFile, dt string) {
+	for i := range file.Schema.Tables {
+		for j := range file.Schema.Tables[i].Fields {
+			file.Schema.Tables[i].Fields[j].DT = dt
+		}
+	}
+}
+
+func ttCheckNoColumnTookDT(t *testing.T, c *crm, baseID, dt string) {
+	t.Helper()
+	for id, m := range c.db.models {
+		if m.BaseID.String() != baseID {
+			continue
+		}
+		for _, col := range c.db.columns[id] {
+			if col.DT == dt {
+				t.Fatalf("field %s took the dt from the file", col.Title)
+			}
+		}
 	}
 }
 
@@ -1154,6 +1196,24 @@ func exportAutomations(t *testing.T, c *crm, baseID string) *dto.BaseExportFile 
 	file, err := newService(c.db).svc.ExportBase(context.Background(), "s", baseID, dto.ExportBaseOptions{IncludeData: true, IncludeAutomations: true})
 	must(t, err)
 	return file
+}
+
+func ttCheckPlaceholders(t *testing.T, fnContext, trContext string) {
+	t.Helper()
+	for _, part := range []string{"{schema}", "{fn_round_amount}", "{f_amount}", "{t_orders}"} {
+		if !strings.Contains(fnContext, part) && !strings.Contains(trContext, part) {
+			t.Errorf("no %s in the SQL:\n%s\n%s", part, fnContext, trContext)
+		}
+	}
+}
+
+func ttCheckNoLeftovers(t *testing.T, text string, leftovers []string) {
+	t.Helper()
+	for _, leftover := range leftovers {
+		if strings.Contains(text, leftover) {
+			t.Errorf("the SQL still holds %q:\n%s", leftover, text)
+		}
+	}
 }
 
 func TestExportWritesTriggersAndFunctionsWithPlaceholders(t *testing.T) {
@@ -1172,19 +1232,11 @@ func TestExportWritesTriggersAndFunctionsWithPlaceholders(t *testing.T) {
 	}
 
 	// names that differ in a copy are written as placeholders
-	for _, part := range []string{"{schema}", "{fn_round_amount}", "{f_amount}", "{t_orders}"} {
-		if !strings.Contains(fn.Context, part) && !strings.Contains(tr.Context, part) {
-			t.Errorf("no %s in the SQL:\n%s\n%s", part, fn.Context, tr.Context)
-		}
-	}
+	ttCheckPlaceholders(t, fn.Context, tr.Context)
 	realAlias := c.db.models[c.orders].Alias
 	realAmount := c.db.colByTitle(c.orders, "Amount").ColumnName
 	for _, text := range []string{fn.Context, tr.Context} {
-		for _, real := range []string{realAlias, realAmount, `"s".`, "round_amount()"} {
-			if strings.Contains(text, real) {
-				t.Errorf("the SQL still holds %q:\n%s", real, text)
-			}
-		}
+		ttCheckNoLeftovers(t, text, []string{realAlias, realAmount, `"s".`, "round_amount()"})
 	}
 	if !strings.Contains(tr.Context, "{fn_round_amount}()") {
 		t.Errorf("the trigger must call the function by its placeholder:\n%s", tr.Context)
@@ -1228,6 +1280,33 @@ func tableOf(c *crm, baseID, title string) string {
 	return ""
 }
 
+func ttCheckCopyFunctionName(t *testing.T, c *crm, name string) {
+	t.Helper()
+	if !regexp.MustCompile(`^round_amount_[0-9a-f]{8}$`).MatchString(name) || !c.db.functions[name] {
+		t.Fatalf("the copy's trigger calls %q", name)
+	}
+	if calledFunction(t, c, c.orders) != "round_amount" {
+		t.Fatal("the original's trigger must still call the original's function")
+	}
+}
+
+func ttCheckRebuiltSQL(t *testing.T, c *crm, newOrders string) {
+	t.Helper()
+	newAlias := c.db.models[newOrders].Alias
+	newAmount := c.db.colByTitle(newOrders, "Amount").ColumnName
+	for _, a := range c.db.automations[newOrders] {
+		if a.Type == "trigger" && !strings.Contains(a.Context, `"`+newAlias+`"`) {
+			t.Errorf("trigger is not on the new table %s:\n%s", newAlias, a.Context)
+		}
+		if a.Type == "function" && (!strings.Contains(a.Context, "NEW."+newAmount) || strings.Contains(a.Context, c.db.colByTitle(c.orders, "Amount").ColumnName)) {
+			t.Errorf("function does not use the new column %s:\n%s", newAmount, a.Context)
+		}
+		if strings.ContainsAny(a.Context, "{}") {
+			t.Errorf("placeholder left:\n%s", a.Context)
+		}
+	}
+}
+
 func TestImportGivesEachCopyItsOwnFunctionAndRebuildsTheSQL(t *testing.T) {
 	c := seedCRM(t)
 	file := exportAutomations(t, c, c.baseID)
@@ -1244,27 +1323,10 @@ func TestImportGivesEachCopyItsOwnFunctionAndRebuildsTheSQL(t *testing.T) {
 	}
 	newOrders := tableOf(c, res.BaseID, "Orders")
 	name := calledFunction(t, c, newOrders)
-	if !regexp.MustCompile(`^round_amount_[0-9a-f]{8}$`).MatchString(name) || !c.db.functions[name] {
-		t.Fatalf("the copy's trigger calls %q", name)
-	}
-	if calledFunction(t, c, c.orders) != "round_amount" {
-		t.Fatal("the original's trigger must still call the original's function")
-	}
+	ttCheckCopyFunctionName(t, c, name)
 
 	// the SQL was rebuilt with the copy's own table and column names
-	newAlias := c.db.models[newOrders].Alias
-	newAmount := c.db.colByTitle(newOrders, "Amount").ColumnName
-	for _, a := range c.db.automations[newOrders] {
-		if a.Type == "trigger" && !strings.Contains(a.Context, `"`+newAlias+`"`) {
-			t.Errorf("trigger is not on the new table %s:\n%s", newAlias, a.Context)
-		}
-		if a.Type == "function" && (!strings.Contains(a.Context, "NEW."+newAmount) || strings.Contains(a.Context, c.db.colByTitle(c.orders, "Amount").ColumnName)) {
-			t.Errorf("function does not use the new column %s:\n%s", newAmount, a.Context)
-		}
-		if strings.ContainsAny(a.Context, "{}") {
-			t.Errorf("placeholder left:\n%s", a.Context)
-		}
-	}
+	ttCheckRebuiltSQL(t, c, newOrders)
 
 	// importing the copy again does not pile up suffixes
 	again := exportAutomations(t, c, res.BaseID)
@@ -1679,7 +1741,7 @@ func TestExportRowFilter(t *testing.T) {
 	if got := file.Data.RowCounts["t_orders"]; got != 1 || rowsOf(file, "t_orders") != 1 {
 		t.Fatalf("expected 1 order, got %v", file.Data.RowCounts)
 	}
-	if got := file.Data.RowCounts["t_customers"]; got != 2 {
+	if file.Data.RowCounts["t_customers"] != 2 {
 		t.Fatalf("a table with no filter keeps all its rows, got %v", file.Data.RowCounts)
 	}
 	// Acme was linked to both orders; the link to the order that was filtered out is dropped
@@ -1961,6 +2023,27 @@ func TestSourceTimesGivenAsTextWithoutZone(t *testing.T) {
 
 // With LinksAsText (a format that cannot hold links, csv) every link is text, also one to a table that is exported,
 // and so is the lookup built on it. Without it the same export keeps the links.
+func ttUserFieldTypes(file *dto.BaseExportFile) map[string]string {
+	out := map[string]string{}
+	for _, tbl := range file.Schema.Tables {
+		for _, f := range tbl.Fields {
+			if !f.System {
+				out[tbl.Title+"."+f.Title] = f.UIDT
+			}
+		}
+	}
+	return out
+}
+
+func ttCheckNoLinkTypes(t *testing.T, text map[string]string) {
+	t.Helper()
+	for name, uidt := range text {
+		if uidt == "links" || uidt == "lookup" || uidt == "rollup" {
+			t.Fatalf("%s is still %s: every link, lookup and rollup must be text", name, uidt)
+		}
+	}
+}
+
 func TestExportLinksAsTextTurnsEveryLinkIntoText(t *testing.T) {
 	c := seedCRM(t)
 	svc := newService(c.db)
@@ -1968,15 +2051,7 @@ func TestExportLinksAsTextTurnsEveryLinkIntoText(t *testing.T) {
 	types := func(opts dto.ExportBaseOptions) (map[string]string, *dto.BaseExportFile) {
 		file, err := svc.svc.ExportBase(ctx, "s", c.baseID, opts)
 		must(t, err)
-		out := map[string]string{}
-		for _, tbl := range file.Schema.Tables {
-			for _, f := range tbl.Fields {
-				if !f.System {
-					out[tbl.Title+"."+f.Title] = f.UIDT
-				}
-			}
-		}
-		return out, file
+		return ttUserFieldTypes(file), file
 	}
 
 	plain, _ := types(dto.ExportBaseOptions{IncludeData: true})
@@ -1985,11 +2060,7 @@ func TestExportLinksAsTextTurnsEveryLinkIntoText(t *testing.T) {
 	}
 
 	text, file := types(dto.ExportBaseOptions{IncludeData: true, LinksAsText: true})
-	for name, uidt := range text {
-		if uidt == "links" || uidt == "lookup" || uidt == "rollup" {
-			t.Fatalf("%s is still %s: every link, lookup and rollup must be text", name, uidt)
-		}
-	}
+	ttCheckNoLinkTypes(t, text)
 	if text["Orders.Customer"] != "longText" || text["Orders.Customer name"] != "longText" {
 		t.Fatalf("the link and the lookup on it must be long text: %v", text)
 	}
@@ -2006,14 +2077,7 @@ func TestExportLinksAsTextTurnsEveryLinkIntoText(t *testing.T) {
 func TestViewColumnsAreKeptThroughExportAndImport(t *testing.T) {
 	c := seedCRM(t)
 	ctx := context.Background()
-	cols, err := c.db.GetColumnsByModelID(ctx, "s", c.customers)
-	must(t, err)
-	var nameCol dto.ColumnResponse
-	for _, col := range cols {
-		if col.Title == "Name" {
-			nameCol = col
-		}
-	}
+	nameCol := ttNameColumn(t, c, c.customers)
 	model, err := uuid.Parse(c.customers)
 	must(t, err)
 	baseID, err := uuid.Parse(c.baseID)
@@ -2023,14 +2087,7 @@ func TestViewColumnsAreKeptThroughExportAndImport(t *testing.T) {
 	must(t, err)
 
 	file := exportAutomations(t, c, c.baseID)
-	var fileMeta map[string]interface{}
-	for _, tb := range file.Schema.Tables {
-		for _, v := range tb.Views {
-			if v.Title == "Grouped" {
-				fileMeta = v.Meta
-			}
-		}
-	}
+	fileMeta := ttGroupedViewMeta(file)
 	items, _ := fileMeta["groupBy"].([]interface{})
 	if len(items) != 1 {
 		t.Fatalf("groupBy = %v", fileMeta["groupBy"])
@@ -2042,14 +2099,7 @@ func TestViewColumnsAreKeptThroughExportAndImport(t *testing.T) {
 	res, err := newService(c.db).svc.ImportBase(ctx, "s", workspace, "u", roundTrip(t, file), dto.ImportBaseOptions{IncludeData: true})
 	must(t, err)
 	newModel := tableOf(c, res.BaseID, "Customers")
-	newCols, err := c.db.GetColumnsByModelID(ctx, "s", newModel)
-	must(t, err)
-	want := ""
-	for _, col := range newCols {
-		if col.Title == "Name" {
-			want = col.ColumnName
-		}
-	}
+	want := ttNameColumn(t, c, newModel).ColumnName
 	views, err := c.db.GetViewsByModelID(ctx, "s", newModel)
 	must(t, err)
 	for _, v := range views {
@@ -2063,4 +2113,30 @@ func TestViewColumnsAreKeptThroughExportAndImport(t *testing.T) {
 		return
 	}
 	t.Fatal("the grouped view was not imported")
+}
+
+// ttNameColumn is the last column titled Name of the table (a zero column when there is none).
+func ttNameColumn(t *testing.T, c *crm, modelID string) dto.ColumnResponse {
+	t.Helper()
+	cols, err := c.db.GetColumnsByModelID(context.Background(), "s", modelID)
+	must(t, err)
+	var nameCol dto.ColumnResponse
+	for _, col := range cols {
+		if col.Title == "Name" {
+			nameCol = col
+		}
+	}
+	return nameCol
+}
+
+func ttGroupedViewMeta(file *dto.BaseExportFile) map[string]interface{} {
+	var fileMeta map[string]interface{}
+	for _, tb := range file.Schema.Tables {
+		for _, v := range tb.Views {
+			if v.Title == "Grouped" {
+				fileMeta = v.Meta
+			}
+		}
+	}
+	return fileMeta
 }

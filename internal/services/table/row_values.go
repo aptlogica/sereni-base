@@ -24,7 +24,7 @@ import (
 // as it was.
 func (s tableManagementService) UpdateRowValues(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	modelID string,
 	rowID int,
 	values map[string]interface{},
@@ -68,7 +68,7 @@ func (s tableManagementService) UpdateRowValues(
 // record. Used by POST /row/data/insert.
 func (s tableManagementService) UpsertRowValues(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	modelID string,
 	rowID int,
 	values map[string]interface{},
@@ -130,7 +130,7 @@ func (s tableManagementService) insertRowValues(
 	schemaName string,
 	model tenant.Model,
 	values map[string]interface{},
-	createdBy string,
+	createdBy,
 	updatedBy string,
 ) (dto.RecordResponse, error) {
 	// values of system columns (the import restores the id) are not cells: they are set by column name
@@ -197,12 +197,7 @@ func splitSystemValues(values map[string]interface{}) (cells, system map[string]
 		if name, ok := strings.CutPrefix(key, constant.SystemValueKeyPrefix); ok {
 			if system == nil {
 				system = map[string]interface{}{}
-				cells = make(map[string]interface{}, len(values)-1)
-				for k, v := range values {
-					if !strings.HasPrefix(k, constant.SystemValueKeyPrefix) {
-						cells[k] = v
-					}
-				}
+				cells = rvCellsWithoutSystem(values)
 			}
 			system[name] = value
 		}
@@ -211,6 +206,17 @@ func splitSystemValues(values map[string]interface{}) (cells, system map[string]
 		return values, nil
 	}
 	return cells, system
+}
+
+// rvCellsWithoutSystem copies the values that are not system values
+func rvCellsWithoutSystem(values map[string]interface{}) map[string]interface{} {
+	cells := make(map[string]interface{}, len(values)-1)
+	for k, v := range values {
+		if !strings.HasPrefix(k, constant.SystemValueKeyPrefix) {
+			cells[k] = v
+		}
+	}
+	return cells
 }
 
 // restorableSystemColumns are the system columns RestoreRowSystemValues may write

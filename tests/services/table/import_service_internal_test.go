@@ -31,11 +31,11 @@ type importServiceTestAPI interface {
 	ConvertValue(val string, typeName string) interface{}
 	ConvertDateToISO(val string) string
 	FindUniqueName(proposedName string, existingNames []string, maxLength int) string
-	GetUniqueTableName(ctx context.Context, schemaName string, baseID string, proposedName string, lg *zerolog.Logger) (string, error)
-	GetUniqueBaseName(ctx context.Context, schemaName string, workspaceID string, proposedName string, lg *zerolog.Logger) (string, error)
+	GetUniqueTableName(ctx context.Context, schemaName, baseID, proposedName string, lg *zerolog.Logger) (string, error)
+	GetUniqueBaseName(ctx context.Context, schemaName, workspaceID, proposedName string, lg *zerolog.Logger) (string, error)
 	EnsureBase(ctx context.Context, schemaName string, req *dto.CreateTableRequest, lg *zerolog.Logger, tableTitle string) error
 	EnsureBaseWithConfig(ctx context.Context, schemaName string, req *dto.ImportWithConfigRequest, lg *zerolog.Logger, tableTitle string) error
-	CleanupBaseIfNeeded(ctx context.Context, schemaName string, baseID string, createdBase bool, lg *zerolog.Logger)
+	CleanupBaseIfNeeded(ctx context.Context, schemaName, baseID string, createdBase bool, lg *zerolog.Logger)
 	CleanData(rows [][]string, settings dto.ImportSettings) [][]string
 	IsRowEmpty(row []string) bool
 	RemoveEmptyRows(rows [][]string) [][]string
@@ -51,15 +51,15 @@ type importServiceTestAPI interface {
 	BuildAllValidationErrorsBlock(errorMessages []string) string
 	BuildEmptyRowsHumanSection(emptyRowsWithLineNumbers map[int][]string) string
 	BuildDuplicateRowsHumanSection(duplicateRowsWithLineNumbers map[int][]string) string
-	BuildRawCSVSection(headers []string, errorRows [][]string, emptyRowsWithLineNumbers map[int][]string, duplicateRowsWithLineNumbers map[int][]string) string
-	SaveErrorRows(headers []string, errorRows [][]string, errorMessages []string, emptyRowsWithLineNumbers map[int][]string, duplicateRowsWithLineNumbers map[int][]string, lg *zerolog.Logger) (string, error)
+	BuildRawCSVSection(headers []string, errorRows [][]string, emptyRowsWithLineNumbers, duplicateRowsWithLineNumbers map[int][]string) string
+	SaveErrorRows(headers []string, errorRows [][]string, errorMessages []string, emptyRowsWithLineNumbers, duplicateRowsWithLineNumbers map[int][]string, lg *zerolog.Logger) (string, error)
 	GetDefaultValue(cfg *dto.ColumnConfig) string
-	ValidateNumberField(cellVal string, columnName string, meta map[string]interface{}) []string
-	ValidateDecimalField(cellVal string, columnName string, meta map[string]interface{}) []string
+	ValidateNumberField(cellVal, columnName string, meta map[string]interface{}) []string
+	ValidateDecimalField(cellVal, columnName string, meta map[string]interface{}) []string
 	ValidateBooleanField(cellVal string, columnName string) []string
 	ValidateEmailField(cellVal string, columnName string) []string
 	ValidateJSONField(cellVal string, columnName string) []string
-	ValidateTextField(cellVal string, columnName string, fieldType string, meta map[string]interface{}) []string
+	ValidateTextField(cellVal, columnName, fieldType string, meta map[string]interface{}) []string
 	BuildRecordsWithConfigAndErrors(params dto.BuildRecordsWithConfigAndErrorsParams, lg *zerolog.Logger) ([]map[string]interface{}, [][]string, []string)
 	ProcessDataCell(header string, cfg dto.ColumnConfig, colResp dto.ColumnResponse, cellVal string) (string, interface{}, []string, bool)
 	AvoidSystemColumnTitle(title string, existing []dto.ColumnResponse) string
@@ -107,22 +107,22 @@ func (s importTableServiceStub) CreateTableWithDefaults(ctx context.Context, tab
 func (s importTableServiceStub) UpdateTable(ctx context.Context, id string, tableData dto.UpdateTableRequest, schemaName string) (dto.TableResponse, error) {
 	return dto.TableResponse{}, nil
 }
-func (s importTableServiceStub) GetTableByID(ctx context.Context, id string, schemaName string) (dto.TableResponse, error) {
+func (s importTableServiceStub) GetTableByID(ctx context.Context, id, schemaName string) (dto.TableResponse, error) {
 	return dto.TableResponse{}, nil
 }
 func (s importTableServiceStub) GetAllTables(ctx context.Context, schemaName string) ([]dto.TableResponse, error) {
 	return nil, nil
 }
-func (s importTableServiceStub) GetModelByBaseID(ctx context.Context, schemaName string, baseID string) ([]dto.TableResponse, error) {
+func (s importTableServiceStub) GetModelByBaseID(ctx context.Context, schemaName, baseID string) ([]dto.TableResponse, error) {
 	if s.getModelByBaseID != nil {
 		return s.getModelByBaseID(ctx, schemaName, baseID)
 	}
 	return nil, nil
 }
-func (s importTableServiceStub) GetModelByWorkspaceID(ctx context.Context, schemaName string, workspaceID string) ([]dto.TableResponse, error) {
+func (s importTableServiceStub) GetModelByWorkspaceID(ctx context.Context, schemaName, workspaceID string) ([]dto.TableResponse, error) {
 	return nil, nil
 }
-func (s importTableServiceStub) DeleteTable(ctx context.Context, schemaName string, modelID string) error {
+func (s importTableServiceStub) DeleteTable(ctx context.Context, schemaName, modelID string) error {
 	if s.deleteTable != nil {
 		return s.deleteTable(ctx, schemaName, modelID)
 	}
@@ -131,19 +131,19 @@ func (s importTableServiceStub) DeleteTable(ctx context.Context, schemaName stri
 func (s importTableServiceStub) AddColumn(ctx context.Context, schemaName string, columnData dto.AddColumnRequest) (dto.ColumnResponse, error) {
 	return dto.ColumnResponse{}, nil
 }
-func (s importTableServiceStub) GetColumnById(ctx context.Context, schemaName string, id string) (dto.ColumnResponse, error) {
+func (s importTableServiceStub) GetColumnById(ctx context.Context, schemaName, id string) (dto.ColumnResponse, error) {
 	return dto.ColumnResponse{}, nil
 }
 func (s importTableServiceStub) GetAllColumns(ctx context.Context, schemaName string) ([]dto.ColumnResponse, error) {
 	return nil, nil
 }
-func (s importTableServiceStub) GetColumnsByModelID(ctx context.Context, schemaName string, modelID string) ([]dto.ColumnResponse, error) {
+func (s importTableServiceStub) GetColumnsByModelID(ctx context.Context, schemaName, modelID string) ([]dto.ColumnResponse, error) {
 	return nil, nil
 }
-func (s importTableServiceStub) UpdateColumn(ctx context.Context, schemaName string, id string, req dto.ColumnUpdate) (dto.ColumnResponse, error) {
+func (s importTableServiceStub) UpdateColumn(ctx context.Context, schemaName, id string, req dto.ColumnUpdate) (dto.ColumnResponse, error) {
 	return dto.ColumnResponse{}, nil
 }
-func (s importTableServiceStub) DeleteColumn(ctx context.Context, schemaName string, id string) error {
+func (s importTableServiceStub) DeleteColumn(ctx context.Context, schemaName, id string) error {
 	return nil
 }
 func (s importTableServiceStub) ReorderColumn(ctx context.Context, schemaName string, req dto.ReorderColumnRequest) ([]dto.ColumnResponse, error) {
@@ -152,31 +152,31 @@ func (s importTableServiceStub) ReorderColumn(ctx context.Context, schemaName st
 func (s importTableServiceStub) CreateView(ctx context.Context, schemaName string, viewData dto.CreateViewRequest) (dto.ViewResponse, error) {
 	return dto.ViewResponse{}, nil
 }
-func (s importTableServiceStub) GetViewByID(ctx context.Context, schemaName string, id string) (dto.ViewResponse, error) {
+func (s importTableServiceStub) GetViewByID(ctx context.Context, schemaName, id string) (dto.ViewResponse, error) {
 	return dto.ViewResponse{}, nil
 }
 func (s importTableServiceStub) GetAllViews(ctx context.Context, schemaName string) ([]dto.ViewResponse, error) {
 	return nil, nil
 }
-func (s importTableServiceStub) GetViewsByModelID(ctx context.Context, schemaName string, modelID string) ([]dto.ViewResponse, error) {
+func (s importTableServiceStub) GetViewsByModelID(ctx context.Context, schemaName, modelID string) ([]dto.ViewResponse, error) {
 	return nil, nil
 }
-func (s importTableServiceStub) UpdateView(ctx context.Context, schemaName string, id string, req dto.ViewUpdate) (dto.ViewResponse, error) {
+func (s importTableServiceStub) UpdateView(ctx context.Context, schemaName, id string, req dto.ViewUpdate) (dto.ViewResponse, error) {
 	return dto.ViewResponse{}, nil
 }
-func (s importTableServiceStub) DeleteView(ctx context.Context, schemaName string, id string) error {
+func (s importTableServiceStub) DeleteView(ctx context.Context, schemaName, id string) error {
 	return nil
 }
 func (s importTableServiceStub) CreateRow(ctx context.Context, schemaName string, req dto.CreateRowRequest) (dto.RecordResponse, error) {
 	return dto.RecordResponse{}, nil
 }
-func (s importTableServiceStub) CreateRowWithRecords(ctx context.Context, schemaName string, modelAlias string, record map[string]interface{}) (dto.RecordResponse, error) {
+func (s importTableServiceStub) CreateRowWithRecords(ctx context.Context, schemaName, modelAlias string, record map[string]interface{}) (dto.RecordResponse, error) {
 	return dto.RecordResponse{}, nil
 }
-func (s importTableServiceStub) CreateRowsWithRecordsBulk(ctx context.Context, schemaName string, modelAlias string, records []map[string]interface{}) ([]dto.RecordResponse, error) {
+func (s importTableServiceStub) CreateRowsWithRecordsBulk(ctx context.Context, schemaName, modelAlias string, records []map[string]interface{}) ([]dto.RecordResponse, error) {
 	return nil, nil
 }
-func (s importTableServiceStub) GetAllRecords(ctx context.Context, schemaName string, modelID string) (dto.RecordsResponse, error) {
+func (s importTableServiceStub) GetAllRecords(ctx context.Context, schemaName, modelID string) (dto.RecordsResponse, error) {
 	return dto.RecordsResponse{}, nil
 }
 func (s importTableServiceStub) InsertRowData(ctx context.Context, schemaName string, req dto.InsertRowDataRequest) (dto.RecordResponse, error) {
@@ -200,10 +200,10 @@ func (s importTableServiceStub) BulkDeleteRows(ctx context.Context, schemaName s
 func (s importTableServiceStub) RemoveAttachments(ctx context.Context, schemaName string, req dto.RemoveAttachmentsRequest) (dto.RecordResponse, error) {
 	return dto.RecordResponse{}, nil
 }
-func (s importTableServiceStub) BulkUpdateColumns(ctx context.Context, schemaName string, modelID string, columnID string, updates []dto.UpdateColumnsRequest) error {
+func (s importTableServiceStub) BulkUpdateColumns(ctx context.Context, schemaName, modelID, columnID string, updates []dto.UpdateColumnsRequest) error {
 	return nil
 }
-func (s importTableServiceStub) ResetColumnValues(ctx context.Context, schemaName string, modelID string, columnID string) error {
+func (s importTableServiceStub) ResetColumnValues(ctx context.Context, schemaName, modelID, columnID string) error {
 	return nil
 }
 func (s importTableServiceStub) ColumnSplit(ctx context.Context, schemaName string, req dto.ColumnSplitRequest) (dto.ColumnSplitResponse, error) {
@@ -233,10 +233,10 @@ func (s importTableServiceStub) RemoveSpecialCharacters(ctx context.Context, sch
 func (s importTableServiceStub) TrimWhitespace(ctx context.Context, schemaName string, req dto.TrimWhitespaceRequest) (dto.TrimWhitespaceResponse, error) {
 	return dto.TrimWhitespaceResponse{}, nil
 }
-func (s importTableServiceStub) ValidateColumnsAllowed(ctx context.Context, schemaName string, modelID string, columnIDs []string) error {
+func (s importTableServiceStub) ValidateColumnsAllowed(ctx context.Context, schemaName, modelID string, columnIDs []string) error {
 	return nil
 }
-func (s importTableServiceStub) ValidateColumnAllowedForSplit(ctx context.Context, schemaName string, modelID string, columnID string) error {
+func (s importTableServiceStub) ValidateColumnAllowedForSplit(ctx context.Context, schemaName, modelID, columnID string) error {
 	return nil
 }
 func (s importTableServiceStub) FuzzyDuplicates(ctx context.Context, schemaName string, req dto.FuzzyDuplicatesRequest) (dto.FuzzyDuplicatesResponse, error) {
@@ -249,49 +249,49 @@ type importBaseServiceStub struct {
 	deleteBase             func(ctx context.Context, schemaName string, id string) error
 }
 
-func (s importBaseServiceStub) CreateBase(ctx context.Context, req dto.CreateBaseRequest, schemaName string, userID string) (tenant.Base, error) {
+func (s importBaseServiceStub) CreateBase(ctx context.Context, req dto.CreateBaseRequest, schemaName, userID string) (tenant.Base, error) {
 	return tenant.Base{}, nil
 }
-func (s importBaseServiceStub) CreateBaseWithoutTable(ctx context.Context, req dto.CreateBaseRequest, schemaName string, userID string) (tenant.Base, error) {
+func (s importBaseServiceStub) CreateBaseWithoutTable(ctx context.Context, req dto.CreateBaseRequest, schemaName, userID string) (tenant.Base, error) {
 	if s.createBaseWithoutTable != nil {
 		return s.createBaseWithoutTable(ctx, req, schemaName, userID)
 	}
 	return tenant.Base{}, nil
 }
-func (s importBaseServiceStub) CreateBaseWithImage(ctx context.Context, req dto.CreateBaseRequest, schemaName string, userID string, fileHeader *multipart.FileHeader) (tenant.Base, error) {
+func (s importBaseServiceStub) CreateBaseWithImage(ctx context.Context, req dto.CreateBaseRequest, schemaName, userID string, fileHeader *multipart.FileHeader) (tenant.Base, error) {
 	return tenant.Base{}, nil
 }
-func (s importBaseServiceStub) GetBaseByID(ctx context.Context, schemaName string, id string) (tenant.Base, error) {
+func (s importBaseServiceStub) GetBaseByID(ctx context.Context, schemaName, id string) (tenant.Base, error) {
 	return tenant.Base{}, nil
 }
 func (s importBaseServiceStub) GetAllBasesWithAccess(ctx context.Context, schemaName string, workspaceMemberData *tenant.WorkspaceMember) ([]tenant.Base, error) {
 	return nil, nil
 }
-func (s importBaseServiceStub) UpdateBase(ctx context.Context, schemaName string, id string, req dto.BaseUpdate, userID string, fileHeader *multipart.FileHeader, removeImage string) (tenant.Base, error) {
+func (s importBaseServiceStub) UpdateBase(ctx context.Context, schemaName, id string, req dto.BaseUpdate, userID string, fileHeader *multipart.FileHeader, removeImage string) (tenant.Base, error) {
 	return tenant.Base{}, nil
 }
-func (s importBaseServiceStub) DeleteBase(ctx context.Context, schemaName string, id string) error {
+func (s importBaseServiceStub) DeleteBase(ctx context.Context, schemaName, id string) error {
 	if s.deleteBase != nil {
 		return s.deleteBase(ctx, schemaName, id)
 	}
 	return nil
 }
-func (s importBaseServiceStub) GetTablesByBaseId(ctx context.Context, schemaName string, baseID string) ([]dto.TableResponse, error) {
+func (s importBaseServiceStub) GetTablesByBaseId(ctx context.Context, schemaName, baseID string) ([]dto.TableResponse, error) {
 	return nil, nil
 }
-func (s importBaseServiceStub) GetBasesByWorkspace(ctx context.Context, schemaName string, workspaceID string) ([]tenant.Base, error) {
+func (s importBaseServiceStub) GetBasesByWorkspace(ctx context.Context, schemaName, workspaceID string) ([]tenant.Base, error) {
 	if s.getBasesByWorkspace != nil {
 		return s.getBasesByWorkspace(ctx, schemaName, workspaceID)
 	}
 	return nil, nil
 }
-func (s importBaseServiceStub) AddBaseImage(ctx context.Context, schema string, baseID string, fileHeader *multipart.FileHeader, userID string) (tenant.Base, error) {
+func (s importBaseServiceStub) AddBaseImage(ctx context.Context, schema, baseID string, fileHeader *multipart.FileHeader, userID string) (tenant.Base, error) {
 	return tenant.Base{}, nil
 }
-func (s importBaseServiceStub) RemoveBaseImage(ctx context.Context, schema string, baseID string, userID string) (tenant.Base, error) {
+func (s importBaseServiceStub) RemoveBaseImage(ctx context.Context, schema, baseID, userID string) (tenant.Base, error) {
 	return tenant.Base{}, nil
 }
-func (s importBaseServiceStub) RemoveUserFromBase(ctx context.Context, schemaName string, baseID string, userID string) error {
+func (s importBaseServiceStub) RemoveUserFromBase(ctx context.Context, schemaName, baseID, userID string) error {
 	return nil
 }
 
@@ -411,19 +411,19 @@ func TestImportServiceUniqueNameAndBaseHelpers(t *testing.T) {
 
 	svc := newImportServiceForTest(t,
 		importTableServiceStub{
-			getModelByBaseID: func(ctx context.Context, schemaName string, baseID string) ([]dto.TableResponse, error) {
+			getModelByBaseID: func(ctx context.Context, schemaName, baseID string) ([]dto.TableResponse, error) {
 				return []dto.TableResponse{{Model: dto.ModelResponse{Title: "Existing"}}}, nil
 			},
 		},
 		importBaseServiceStub{
-			getBasesByWorkspace: func(ctx context.Context, schemaName string, workspaceID string) ([]tenant.Base, error) {
+			getBasesByWorkspace: func(ctx context.Context, schemaName, workspaceID string) ([]tenant.Base, error) {
 				return []tenant.Base{{Title: "Table"}}, nil
 			},
-			createBaseWithoutTable: func(ctx context.Context, req dto.CreateBaseRequest, schemaName string, userID string) (tenant.Base, error) {
+			createBaseWithoutTable: func(ctx context.Context, req dto.CreateBaseRequest, schemaName, userID string) (tenant.Base, error) {
 				assert.Contains(t, []string{"Imported_base", "Table 1"}, req.Title)
 				return tenant.Base{ID: createdBaseID}, nil
 			},
-			deleteBase: func(ctx context.Context, schemaName string, id string) error {
+			deleteBase: func(ctx context.Context, schemaName, id string) error {
 				deleteCalls++
 				return errors.New("delete failed")
 			},
@@ -463,15 +463,15 @@ func TestImportServiceUniqueNameErrorBranches(t *testing.T) {
 
 	svc := newImportServiceForTest(t,
 		importTableServiceStub{
-			getModelByBaseID: func(ctx context.Context, schemaName string, baseID string) ([]dto.TableResponse, error) {
+			getModelByBaseID: func(ctx context.Context, schemaName, baseID string) ([]dto.TableResponse, error) {
 				return nil, errors.New("tables failed")
 			},
 		},
 		importBaseServiceStub{
-			getBasesByWorkspace: func(ctx context.Context, schemaName string, workspaceID string) ([]tenant.Base, error) {
+			getBasesByWorkspace: func(ctx context.Context, schemaName, workspaceID string) ([]tenant.Base, error) {
 				return nil, errors.New("bases failed")
 			},
-			createBaseWithoutTable: func(ctx context.Context, req dto.CreateBaseRequest, schemaName string, userID string) (tenant.Base, error) {
+			createBaseWithoutTable: func(ctx context.Context, req dto.CreateBaseRequest, schemaName, userID string) (tenant.Base, error) {
 				return tenant.Base{}, createErr
 			},
 		},
@@ -577,7 +577,7 @@ func TestImportServicePrepareImportDataBranches(t *testing.T) {
 	}
 	svc := newImportServiceForTest(t,
 		importTableServiceStub{
-			getModelByBaseID: func(ctx context.Context, schemaName string, baseID string) ([]dto.TableResponse, error) {
+			getModelByBaseID: func(ctx context.Context, schemaName, baseID string) ([]dto.TableResponse, error) {
 				return []dto.TableResponse{{Model: dto.ModelResponse{Title: "Table"}}}, nil
 			},
 		},
@@ -595,7 +595,7 @@ func TestImportServicePrepareImportDataBranches(t *testing.T) {
 
 	errSvc := newImportServiceForTest(t,
 		importTableServiceStub{
-			getModelByBaseID: func(ctx context.Context, schemaName string, baseID string) ([]dto.TableResponse, error) {
+			getModelByBaseID: func(ctx context.Context, schemaName, baseID string) ([]dto.TableResponse, error) {
 				return nil, errors.New("name lookup failed")
 			},
 		},
@@ -617,7 +617,7 @@ func TestImportServiceCreateTableForImportCleanup(t *testing.T) {
 	svc := newImportServiceForTest(t,
 		importTableServiceWithCreate{
 			importTableServiceStub: importTableServiceStub{
-				deleteTable: func(ctx context.Context, schemaName string, modelID string) error {
+				deleteTable: func(ctx context.Context, schemaName, modelID string) error {
 					deleteTableCalls++
 					return errors.New("delete table failed")
 				},
@@ -627,7 +627,7 @@ func TestImportServiceCreateTableForImportCleanup(t *testing.T) {
 			},
 		},
 		importBaseServiceStub{
-			deleteBase: func(ctx context.Context, schemaName string, id string) error {
+			deleteBase: func(ctx context.Context, schemaName, id string) error {
 				deleteBaseCalls++
 				return errors.New("delete base failed")
 			},
@@ -649,7 +649,7 @@ func TestImportServiceCreateTableForImportCleanup(t *testing.T) {
 			},
 		},
 		importBaseServiceStub{
-			deleteBase: func(ctx context.Context, schemaName string, id string) error {
+			deleteBase: func(ctx context.Context, schemaName, id string) error {
 				deleteBaseCalls++
 				return nil
 			},
@@ -732,7 +732,7 @@ func TestImportServicePrepareImportData_Delimiters(t *testing.T) {
 	}
 	svc := newImportServiceForTest(t,
 		importTableServiceStub{
-			getModelByBaseID: func(ctx context.Context, schemaName string, baseID string) ([]dto.TableResponse, error) {
+			getModelByBaseID: func(ctx context.Context, schemaName, baseID string) ([]dto.TableResponse, error) {
 				return nil, nil
 			},
 		},

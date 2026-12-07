@@ -303,7 +303,7 @@ func (s *transferJobService) StartImport(ctx context.Context, schemaName, worksp
 		UpdatedAt:   now,
 	}
 	if err := s.createWithinLimit(ctx, schemaName, job); err != nil {
-		_ = s.files.Delete(context.Background(), importFileKey(id))
+		_ = s.files.Delete(context.WithoutCancel(ctx), importFileKey(id))
 		return dto.TransferJobResponse{}, err
 	}
 	s.wg.Add(1)
@@ -579,7 +579,6 @@ func (s *transferJobService) runImport(ctx context.Context, schemaName string, j
 // progressFiles counts the files the adapter reads while it packs the zip and reports 70..99 percent
 type progressFiles struct {
 	src   adapter.OpenFileFunc
-	ctx   context.Context
 	total int
 	mu    sync.Mutex
 	done  int
@@ -592,7 +591,7 @@ func (p *progressFiles) OpenFile(ctx context.Context, storagePath string) (io.Re
 		p.done++
 		done := p.done
 		p.mu.Unlock()
-		reportFraction(p.ctx, 70, 99, min(done, p.total), p.total)
+		reportFraction(ctx, 70, 99, min(done, p.total), p.total)
 	}
 	return rc, err
 }
@@ -678,7 +677,7 @@ func (s *transferJobService) build(ctx context.Context, schemaName string, job t
 	format := s.adapterFor(opts.Format)
 	exportOpts := adapter.ExportOptions{IncludeData: true, IncludeFiles: opts.IncludeAttachments, OpenFile: s.transfer.OpenFile, Delimiter: opts.Delimiter}
 	if file.Data != nil && len(file.Data.Attachments) > 0 {
-		exportOpts.OpenFile = (&progressFiles{src: s.transfer.OpenFile, ctx: ctx, total: len(file.Data.Attachments)}).OpenFile
+		exportOpts.OpenFile = (&progressFiles{src: s.transfer.OpenFile, total: len(file.Data.Attachments)}).OpenFile
 	}
 	reportProgress(ctx, 70)
 
@@ -700,7 +699,7 @@ func (s *transferJobService) build(ctx context.Context, schemaName string, job t
 	pw.CloseWithError(writeErr) // nil ends the stream normally
 	put := <-putDone
 	if writeErr != nil || put.err != nil {
-		_ = s.deleteExportFile(context.Background(), job)
+		_ = s.deleteExportFile(context.WithoutCancel(ctx), job)
 		if writeErr != nil {
 			return 0, "", "", writeErr
 		}

@@ -571,7 +571,7 @@ func (s *selection) removeTableFunctions(t dto.BaseExportTable, keys []string) b
 
 // buildData keeps the rows of the tables that are imported, without the values of the fields that are not, and cleaned by
 // the switches of each table
-func (s *selection) buildData(keptTables map[string]struct{}, removedFields map[string]struct{}) *dto.BaseExportData {
+func (s *selection) buildData(keptTables, removedFields map[string]struct{}) *dto.BaseExportData {
 	if s.file.Data == nil {
 		return nil
 	}

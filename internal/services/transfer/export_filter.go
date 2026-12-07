@@ -169,31 +169,9 @@ func conditionMatches(raw interface{}, uidt, op, val string) bool {
 	}
 	switch uidt {
 	case "multiSelect":
-		have, want := multiValues(raw), multiValues(val)
-		switch op {
-		case opIsEqual:
-			return sameSet(have, want)
-		case opIsNotEqual:
-			return !sameSet(have, want)
-		case opContainsAny:
-			return anyIn(have, want)
-		case opNotContainAny:
-			return !anyIn(have, want)
-		}
-		return true
+		return fltMultiSelectMatches(raw, op, val)
 	case "select":
-		s := textValue(raw)
-		switch op {
-		case opIsEqual:
-			return s == val
-		case opIsNotEqual:
-			return s != val
-		case opContainsAny:
-			return anyIn([]string{s}, multiValues(val))
-		case opNotContainAny:
-			return !anyIn([]string{s}, multiValues(val))
-		}
-		return true
+		return fltSelectMatches(raw, op, val)
 	case "boolean":
 		checked := isTrue(raw)
 		switch op {
@@ -204,71 +182,117 @@ func conditionMatches(raw interface{}, uidt, op, val string) bool {
 		}
 		return true
 	case "number", "decimal", "currency", "percent", "year", "rating", "duration":
-		n, okN := toFloat(raw)
-		t, okT := toFloat(val)
-		if !okN || !okT {
-			return false
-		}
-		switch op {
-		case opIsEqual:
-			return n == t
-		case opIsNotEqual:
-			return n != t
-		case opGreater:
-			return n > t
-		case opLess:
-			return n < t
-		case opGreaterEqual:
-			return n >= t
-		case opLessEqual:
-			return n <= t
-		}
-		return true
+		return fltNumberMatches(raw, op, val)
 	case "date":
-		d, okD := toTime(raw)
-		t, okT := toTime(val)
-		if !okD || !okT {
-			return false
-		}
-		switch op {
-		case opIsEqual:
-			return d.Equal(t)
-		case opIsNotEqual:
-			return !d.Equal(t)
-		case opBefore:
-			return d.Before(t)
-		case opAfter:
-			return d.After(t)
-		}
-		return true
+		return fltDateMatches(raw, op, val)
 	case "time":
-		// a time of day is written as HH:MM[:SS], so the text order is the time order
-		s, t := textValue(raw), val
-		switch op {
-		case opIsEqual:
-			return s == t
-		case opIsNotEqual:
-			return s != t
-		case opBefore:
-			return s < t
-		case opAfter:
-			return s > t
-		}
-		return true
+		return fltTimeMatches(raw, op, val)
 	default:
-		s := textValue(raw)
-		switch op {
-		case opIsEqual:
-			return s == val
-		case opIsNotEqual:
-			return s != val
-		case opContains:
-			return strings.Contains(strings.ToLower(s), strings.ToLower(val))
-		case opNotContain:
-			return !strings.Contains(strings.ToLower(s), strings.ToLower(val))
-		}
-		return true
+		return fltTextMatches(raw, op, val)
 	}
+}
+
+func fltMultiSelectMatches(raw interface{}, op, val string) bool {
+	have, want := multiValues(raw), multiValues(val)
+	switch op {
+	case opIsEqual:
+		return sameSet(have, want)
+	case opIsNotEqual:
+		return !sameSet(have, want)
+	case opContainsAny:
+		return anyIn(have, want)
+	case opNotContainAny:
+		return !anyIn(have, want)
+	}
+	return true
+}
+
+func fltSelectMatches(raw interface{}, op, val string) bool {
+	s := textValue(raw)
+	switch op {
+	case opIsEqual:
+		return s == val
+	case opIsNotEqual:
+		return s != val
+	case opContainsAny:
+		return anyIn([]string{s}, multiValues(val))
+	case opNotContainAny:
+		return !anyIn([]string{s}, multiValues(val))
+	}
+	return true
+}
+
+func fltNumberMatches(raw interface{}, op, val string) bool {
+	n, okN := toFloat(raw)
+	t, okT := toFloat(val)
+	if !okN || !okT {
+		return false
+	}
+	switch op {
+	case opIsEqual:
+		return n == t
+	case opIsNotEqual:
+		return n != t
+	case opGreater:
+		return n > t
+	case opLess:
+		return n < t
+	case opGreaterEqual:
+		return n >= t
+	case opLessEqual:
+		return n <= t
+	}
+	return true
+}
+
+func fltDateMatches(raw interface{}, op, val string) bool {
+	d, okD := toTime(raw)
+	t, okT := toTime(val)
+	if !okD || !okT {
+		return false
+	}
+	switch op {
+	case opIsEqual:
+		return d.Equal(t)
+	case opIsNotEqual:
+		return !d.Equal(t)
+	case opBefore:
+		return d.Before(t)
+	case opAfter:
+		return d.After(t)
+	}
+	return true
+}
+
+func fltTimeMatches(raw interface{}, op, val string) bool {
+	// a time of day is written as HH:MM[:SS], so the text order is the time order
+	s, t := textValue(raw), val
+	switch op {
+	case opIsEqual:
+		return s == t
+	case opIsNotEqual:
+		return s != t
+	case opBefore:
+		return s < t
+	case opAfter:
+		return s > t
+	}
+	return true
+}
+
+func fltTextMatches(raw interface{}, op, val string) bool {
+	s := textValue(raw)
+	switch op {
+	case opIsEqual:
+		return s == val
+	case opIsNotEqual:
+		return s != val
+	case opContains:
+		return strings.Contains(strings.ToLower(s), strings.ToLower(val))
+	case opNotContain:
+		return !strings.Contains(strings.ToLower(s), strings.ToLower(val))
+	}
+	return true
 }
 
 func isEmptyValue(v interface{}) bool {
@@ -344,16 +368,7 @@ func multiValues(v interface{}) []string {
 	case nil:
 		return nil
 	case []interface{}:
-		out := make([]string, 0, len(x))
-		for _, item := range x {
-			if obj, ok := item.(map[string]interface{}); ok {
-				if option, ok := obj["option"]; ok {
-					item = option
-				}
-			}
-			out = append(out, textValue(item))
-		}
-		return out
+		return fltMultiFromList(x)
 	case []string:
 		return x
 	case string:
@@ -367,16 +382,35 @@ func multiValues(v interface{}) []string {
 				return multiValues(list)
 			}
 		}
-		parts := strings.Split(s, ",")
-		out := make([]string, 0, len(parts))
-		for _, p := range parts {
-			if p = strings.TrimSpace(p); p != "" {
-				out = append(out, p)
-			}
-		}
-		return out
+		return fltSplitChoices(s)
 	}
 	return []string{textValue(v)}
+}
+
+// fltMultiFromList reads the choices of a list; an item written as {"option": "A"} is the choice A.
+func fltMultiFromList(x []interface{}) []string {
+	out := make([]string, 0, len(x))
+	for _, item := range x {
+		if obj, ok := item.(map[string]interface{}); ok {
+			if option, ok := obj["option"]; ok {
+				item = option
+			}
+		}
+		out = append(out, textValue(item))
+	}
+	return out
+}
+
+// fltSplitChoices splits plain text at commas.
+func fltSplitChoices(s string) []string {
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func sameSet(a, b []string) bool {
@@ -451,24 +485,12 @@ func (s *baseTransferService) ValidateExportFilters(ctx context.Context, schemaN
 
 	var problems []string
 	for name, f := range filters {
-		var table *dto.TableResponse
-		for i := range responses {
-			if matchesTable(responses[i], name) {
-				table = &responses[i]
-				break
-			}
-		}
+		table := fltFindTable(responses, name)
 		if table == nil {
 			problems = append(problems, fmt.Sprintf("the filter names a table that does not exist: %q", name))
 			continue
 		}
-		inExport := false
-		for _, r := range selected {
-			if r.Model.ID == table.Model.ID {
-				inExport = true
-			}
-		}
-		if !inExport {
+		if !fltInExport(selected, table) {
 			problems = append(problems, fmt.Sprintf("the table %q has a filter but is not part of the export", table.Model.Title))
 			continue
 		}
@@ -476,18 +498,44 @@ func (s *baseTransferService) ValidateExportFilters(ctx context.Context, schemaN
 		if err != nil {
 			return err
 		}
-		live := make([]dto.ColumnResponse, 0, len(cols))
-		for _, c := range cols {
-			if !boolOf(c.Deleted) {
-				live = append(live, c)
-			}
-		}
-		problems = append(problems, validateTableFilter(table.Model.Title, live, f)...)
+		problems = append(problems, validateTableFilter(table.Model.Title, fltLiveColumns(cols), f)...)
 	}
 	if len(problems) > 0 {
 		return &dto.ExportFilterError{Problems: problems}
 	}
 	return nil
+}
+
+// fltFindTable returns the table the filter names, or nil.
+func fltFindTable(responses []dto.TableResponse, name string) *dto.TableResponse {
+	for i := range responses {
+		if matchesTable(responses[i], name) {
+			return &responses[i]
+		}
+	}
+	return nil
+}
+
+// fltInExport reports whether the table is one of the selected tables.
+func fltInExport(selected []dto.TableResponse, table *dto.TableResponse) bool {
+	inExport := false
+	for _, r := range selected {
+		if r.Model.ID == table.Model.ID {
+			inExport = true
+		}
+	}
+	return inExport
+}
+
+// fltLiveColumns drops the deleted columns.
+func fltLiveColumns(cols []dto.ColumnResponse) []dto.ColumnResponse {
+	live := make([]dto.ColumnResponse, 0, len(cols))
+	for _, c := range cols {
+		if !boolOf(c.Deleted) {
+			live = append(live, c)
+		}
+	}
+	return live
 }
 
 // validateTableFilter lists what is wrong with the conditions of one table's filter.
@@ -511,39 +559,51 @@ func validateTableFilter(title string, columns []dto.ColumnResponse, f dto.Expor
 			problems = append(problems, fmt.Sprintf("%s: the field %s (%s) cannot be filtered", where, col.Title, col.UIDT))
 			continue
 		}
-		op := normalizeOperator(cond.Operator)
-		allowed := false
-		for _, a := range operatorsOf(col.UIDT) {
-			allowed = allowed || a == op
-		}
-		if !allowed {
-			problems = append(problems, fmt.Sprintf("%s: %q cannot be used on the field %s (%s)", where, cond.Operator, col.Title, col.UIDT))
-			continue
-		}
-		if i > 0 && cond.Logic != "" && !strings.EqualFold(cond.Logic, "AND") && !strings.EqualFold(cond.Logic, "OR") {
-			problems = append(problems, fmt.Sprintf("%s: the logic must be AND or OR", where))
-		}
-		if !operatorRequiresValue(op) {
-			continue
-		}
-		val := strings.TrimSpace(cond.Value)
-		switch {
-		case val == "":
-			problems = append(problems, fmt.Sprintf("%s: a value is needed for %q", where, cond.Operator))
-		case len(cond.Value) > maxFilterValueLen:
-			problems = append(problems, fmt.Sprintf("%s: the value is too long", where))
-		default:
-			switch col.UIDT {
-			case "number", "decimal", "currency", "percent", "year", "rating", "duration":
-				if _, ok := toFloat(val); !ok {
-					problems = append(problems, fmt.Sprintf("%s: %q is not a number", where, cond.Value))
-				}
-			case "date":
-				if _, ok := toTime(val); !ok {
-					problems = append(problems, fmt.Sprintf("%s: %q is not a date (use YYYY-MM-DD)", where, cond.Value))
-				}
-			}
-		}
+		problems = append(problems, fltConditionProblems(where, i, cond, col)...)
 	}
 	return problems
+}
+
+// fltConditionProblems lists what is wrong with one condition on a field that exists and can be filtered.
+func fltConditionProblems(where string, i int, cond dto.ExportFilterCondition, col dto.ColumnResponse) []string {
+	var problems []string
+	op := normalizeOperator(cond.Operator)
+	allowed := false
+	for _, a := range operatorsOf(col.UIDT) {
+		allowed = allowed || a == op
+	}
+	if !allowed {
+		return []string{fmt.Sprintf("%s: %q cannot be used on the field %s (%s)", where, cond.Operator, col.Title, col.UIDT)}
+	}
+	if i > 0 && cond.Logic != "" && !strings.EqualFold(cond.Logic, "AND") && !strings.EqualFold(cond.Logic, "OR") {
+		problems = append(problems, fmt.Sprintf("%s: the logic must be AND or OR", where))
+	}
+	if !operatorRequiresValue(op) {
+		return problems
+	}
+	val := strings.TrimSpace(cond.Value)
+	switch {
+	case val == "":
+		problems = append(problems, fmt.Sprintf("%s: a value is needed for %q", where, cond.Operator))
+	case len(cond.Value) > maxFilterValueLen:
+		problems = append(problems, fmt.Sprintf("%s: the value is too long", where))
+	default:
+		problems = append(problems, fltValueProblems(where, col.UIDT, val, cond.Value)...)
+	}
+	return problems
+}
+
+// fltValueProblems checks that the value has the form the field needs; raw is the value as it was written.
+func fltValueProblems(where, uidt, val, raw string) []string {
+	switch uidt {
+	case "number", "decimal", "currency", "percent", "year", "rating", "duration":
+		if _, ok := toFloat(val); !ok {
+			return []string{fmt.Sprintf("%s: %q is not a number", where, raw)}
+		}
+	case "date":
+		if _, ok := toTime(val); !ok {
+			return []string{fmt.Sprintf("%s: %q is not a date (use YYYY-MM-DD)", where, raw)}
+		}
+	}
+	return nil
 }

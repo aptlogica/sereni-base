@@ -98,13 +98,13 @@ func columnName(title string) string {
 
 // --- base service ---
 
-func (f *fakeDB) CreateBaseWithoutTable(_ context.Context, req dto.CreateBaseRequest, _ string, _ string) (tenant.Base, error) {
+func (f *fakeDB) CreateBaseWithoutTable(_ context.Context, req dto.CreateBaseRequest, _, _ string) (tenant.Base, error) {
 	b := tenant.Base{ID: uuid.New(), WorkspaceID: req.WorkspaceID, Title: req.Title, Description: req.Description, Meta: req.Meta, Type: "default"}
 	f.bases[b.ID.String()] = b
 	return b, nil
 }
 
-func (f *fakeDB) GetBaseByID(_ context.Context, _ string, id string) (tenant.Base, error) {
+func (f *fakeDB) GetBaseByID(_ context.Context, _, id string) (tenant.Base, error) {
 	b, ok := f.bases[id]
 	if !ok {
 		return tenant.Base{}, errors.New("base not found")
@@ -112,7 +112,7 @@ func (f *fakeDB) GetBaseByID(_ context.Context, _ string, id string) (tenant.Bas
 	return b, nil
 }
 
-func (f *fakeDB) GetBasesByWorkspace(_ context.Context, _ string, workspaceID string) ([]tenant.Base, error) {
+func (f *fakeDB) GetBasesByWorkspace(_ context.Context, _, workspaceID string) ([]tenant.Base, error) {
 	var out []tenant.Base
 	for _, b := range f.bases {
 		if b.WorkspaceID == workspaceID {
@@ -122,7 +122,7 @@ func (f *fakeDB) GetBasesByWorkspace(_ context.Context, _ string, workspaceID st
 	return out, nil
 }
 
-func (f *fakeDB) DeleteBase(_ context.Context, _ string, id string) error {
+func (f *fakeDB) DeleteBase(_ context.Context, _, id string) error {
 	delete(f.bases, id)
 	return nil
 }
@@ -156,7 +156,7 @@ func (f *fakeDB) CreateTableWithDefaultsImport(_ context.Context, req dto.Create
 	return dto.TableResponse{Model: *m, Columns: append([]dto.ColumnResponse(nil), f.columns[id]...), Views: []dto.ViewResponse{view}}, nil
 }
 
-func (f *fakeDB) GetModelByBaseID(_ context.Context, _ string, baseID string) ([]dto.TableResponse, error) {
+func (f *fakeDB) GetModelByBaseID(_ context.Context, _, baseID string) ([]dto.TableResponse, error) {
 	var out []dto.TableResponse
 	for _, m := range f.models {
 		if m.BaseID.String() == baseID {
@@ -166,15 +166,15 @@ func (f *fakeDB) GetModelByBaseID(_ context.Context, _ string, baseID string) ([
 	return out, nil
 }
 
-func (f *fakeDB) GetColumnsByModelID(_ context.Context, _ string, modelID string) ([]dto.ColumnResponse, error) {
+func (f *fakeDB) GetColumnsByModelID(_ context.Context, _, modelID string) ([]dto.ColumnResponse, error) {
 	return append([]dto.ColumnResponse(nil), f.columns[modelID]...), nil
 }
 
-func (f *fakeDB) GetViewsByModelID(_ context.Context, _ string, modelID string) ([]dto.ViewResponse, error) {
+func (f *fakeDB) GetViewsByModelID(_ context.Context, _, modelID string) ([]dto.ViewResponse, error) {
 	return append([]dto.ViewResponse(nil), f.views[modelID]...), nil
 }
 
-func (f *fakeDB) GetAllRecords(_ context.Context, _ string, modelID string) (dto.RecordsResponse, error) {
+func (f *fakeDB) GetAllRecords(_ context.Context, _, modelID string) (dto.RecordsResponse, error) {
 	var out []map[string]interface{}
 	for _, r := range f.rows[modelID] {
 		cp := map[string]interface{}{}
@@ -186,7 +186,7 @@ func (f *fakeDB) GetAllRecords(_ context.Context, _ string, modelID string) (dto
 	return dto.RecordsResponse{Records: out}, nil
 }
 
-func (f *fakeDB) DeleteTable(_ context.Context, _ string, modelID string) error {
+func (f *fakeDB) DeleteTable(_ context.Context, _, modelID string) error {
 	delete(f.models, modelID)
 	delete(f.columns, modelID)
 	delete(f.views, modelID)
@@ -236,34 +236,46 @@ func (f *fakeDB) AddColumn(_ context.Context, _ string, req dto.AddColumnRequest
 	case "links":
 		return f.addLink(req, meta)
 	case "lookup":
-		if _, err := uuid.Parse(fmt.Sprint(meta["lookup_column_id"])); err != nil {
-			return dto.ColumnResponse{}, errors.New("lookup_column_id must be a column id")
-		}
-		if _, err := uuid.Parse(fmt.Sprint(meta["relation_id"])); err != nil {
-			return dto.ColumnResponse{}, errors.New("relation_id must be an id")
-		}
-		// the rules of the real service (validateLookupTarget): a plain field on the other side of the link
-		shown, ok := f.columnByID(fmt.Sprint(meta["lookup_column_id"]))
-		if !ok {
-			return dto.ColumnResponse{}, errors.New("the field to show does not exist")
-		}
-		switch shown.UIDT {
-		case "links", "lookup", "rollup":
-			return dto.ColumnResponse{}, errors.New("Lookup field not allowed (TBL_1079)")
-		}
-		onTheOtherSide := false
-		for _, c := range f.columns[req.ModelID.String()] {
-			if c.UIDT == "links" && fmt.Sprint(c.Meta["relation_id"]) == fmt.Sprint(meta["relation_id"]) {
-				if rel, _ := c.Meta["relation"].(map[string]interface{}); fmt.Sprint(rel["with"]) == shown.ModelID.String() {
-					onTheOtherSide = true
-				}
-			}
-		}
-		if !onTheOtherSide {
-			return dto.ColumnResponse{}, errors.New("the field to show is not on the table the link points at (TBL_1077)")
+		if err := f.txCheckLookup(req, meta); err != nil {
+			return dto.ColumnResponse{}, err
 		}
 	}
 	return f.addColumn(req, req.Title, meta), nil
+}
+
+// txCheckLookup applies the rules of the real service for a lookup field.
+func (f *fakeDB) txCheckLookup(req dto.AddColumnRequest, meta map[string]interface{}) error {
+	if _, err := uuid.Parse(fmt.Sprint(meta["lookup_column_id"])); err != nil {
+		return errors.New("lookup_column_id must be a column id")
+	}
+	if _, err := uuid.Parse(fmt.Sprint(meta["relation_id"])); err != nil {
+		return errors.New("relation_id must be an id")
+	}
+	// the rules of the real service (validateLookupTarget): a plain field on the other side of the link
+	shown, ok := f.columnByID(fmt.Sprint(meta["lookup_column_id"]))
+	if !ok {
+		return errors.New("the field to show does not exist")
+	}
+	switch shown.UIDT {
+	case "links", "lookup", "rollup":
+		return errors.New("Lookup field not allowed (TBL_1079)")
+	}
+	if !f.txOnTheOtherSide(req.ModelID.String(), meta, shown) {
+		return errors.New("the field to show is not on the table the link points at (TBL_1077)")
+	}
+	return nil
+}
+
+func (f *fakeDB) txOnTheOtherSide(modelID string, meta map[string]interface{}, shown dto.ColumnResponse) bool {
+	onTheOtherSide := false
+	for _, c := range f.columns[modelID] {
+		if c.UIDT == "links" && fmt.Sprint(c.Meta["relation_id"]) == fmt.Sprint(meta["relation_id"]) {
+			if rel, _ := c.Meta["relation"].(map[string]interface{}); fmt.Sprint(rel["with"]) == shown.ModelID.String() {
+				onTheOtherSide = true
+			}
+		}
+	}
+	return onTheOtherSide
 }
 
 func (f *fakeDB) addLink(req dto.AddColumnRequest, meta map[string]interface{}) (dto.ColumnResponse, error) {
@@ -310,7 +322,7 @@ func (f *fakeDB) CreateView(_ context.Context, _ string, req dto.CreateViewReque
 	return v, nil
 }
 
-func (f *fakeDB) UpdateView(_ context.Context, _ string, id string, req dto.ViewUpdate) (dto.ViewResponse, error) {
+func (f *fakeDB) UpdateView(_ context.Context, _, id string, req dto.ViewUpdate) (dto.ViewResponse, error) {
 	for model, views := range f.views {
 		for i, v := range views {
 			if v.ID.String() == id {
@@ -335,7 +347,7 @@ func (f *fakeDB) columnByID(id string) (dto.ColumnResponse, bool) {
 }
 
 // CreateRowsWithValues stores values by column name; link cells are not accepted here, like in the real service.
-func (f *fakeDB) CreateRowsWithValues(ctx context.Context, _ string, modelID string, rowsInput []map[string]interface{}, _ string, _ string) ([]dto.RecordResponse, error) {
+func (f *fakeDB) CreateRowsWithValues(ctx context.Context, _, modelID string, rowsInput []map[string]interface{}, _, _ string) ([]dto.RecordResponse, error) {
 	if f.onRows != nil {
 		f.onRows()
 	}
@@ -354,65 +366,85 @@ func (f *fakeDB) CreateRowsWithValues(ctx context.Context, _ string, modelID str
 	}
 	var out []dto.RecordResponse
 	for _, in := range rowsInput {
-		f.nextRow[modelID]++
-		row := map[string]interface{}{"id": f.nextRow[modelID]}
-		for colID, val := range in {
-			// like the real service: the import can give the id of a row
-			if name, ok := strings.CutPrefix(colID, "@system:"); ok {
-				row[name] = val
-				if n, isInt := val.(int); isInt && n > f.nextRow[modelID] {
-					f.nextRow[modelID] = n
-				}
-				continue
-			}
-			col, ok := f.columnByID(colID)
-			if !ok || col.ModelID.String() != modelID {
-				return nil, fmt.Errorf("unknown column %s", colID)
-			}
-			if col.UIDT == "links" {
-				return nil, errors.New("link cells are written by UpdateRawDataForLinks")
-			}
-			if isAutoUUIDColumn(col) {
-				return nil, errors.New("an auto uuid field cannot be written") // like the real service (UUIDReadOnly)
-			}
-			row[col.ColumnName] = val
+		row, err := f.txBuildRow(modelID, in)
+		if err != nil {
+			return nil, err
 		}
-		// the system fills in an auto uuid field for every new row
-		for _, col := range f.columns[modelID] {
-			if isAutoUUIDColumn(col) {
-				row[col.ColumnName] = uuid.NewString()
-			}
-		}
-		f.rows[modelID] = append(f.rows[modelID], row)
 		out = append(out, dto.RecordResponse{Record: row})
 	}
 	return out, nil
 }
 
+// txBuildRow stores one row of CreateRowsWithValues and returns it.
+func (f *fakeDB) txBuildRow(modelID string, in map[string]interface{}) (map[string]interface{}, error) {
+	f.nextRow[modelID]++
+	row := map[string]interface{}{"id": f.nextRow[modelID]}
+	for colID, val := range in {
+		if err := f.txPutValue(modelID, row, colID, val); err != nil {
+			return nil, err
+		}
+	}
+	// the system fills in an auto uuid field for every new row
+	for _, col := range f.columns[modelID] {
+		if isAutoUUIDColumn(col) {
+			row[col.ColumnName] = uuid.NewString()
+		}
+	}
+	f.rows[modelID] = append(f.rows[modelID], row)
+	return row, nil
+}
+
+func (f *fakeDB) txPutValue(modelID string, row map[string]interface{}, colID string, val interface{}) error {
+	// like the real service: the import can give the id of a row
+	if name, ok := strings.CutPrefix(colID, "@system:"); ok {
+		row[name] = val
+		if n, isInt := val.(int); isInt && n > f.nextRow[modelID] {
+			f.nextRow[modelID] = n
+		}
+		return nil
+	}
+	col, ok := f.columnByID(colID)
+	if !ok || col.ModelID.String() != modelID {
+		return fmt.Errorf("unknown column %s", colID)
+	}
+	if col.UIDT == "links" {
+		return errors.New("link cells are written by UpdateRawDataForLinks")
+	}
+	if isAutoUUIDColumn(col) {
+		return errors.New("an auto uuid field cannot be written") // like the real service (UUIDReadOnly)
+	}
+	row[col.ColumnName] = val
+	return nil
+}
+
 // UpdateColumn applies the meta of an update, and, when a field becomes auto-generated and a backfill is asked for,
 // gives the empty cells a value, like the real service.
-func (f *fakeDB) UpdateColumn(_ context.Context, _ string, id string, req dto.ColumnUpdate) (dto.ColumnResponse, error) {
+func (f *fakeDB) UpdateColumn(_ context.Context, _, id string, req dto.ColumnUpdate) (dto.ColumnResponse, error) {
 	for modelID, cols := range f.columns {
 		for i, c := range cols {
 			if c.ID.String() != id {
 				continue
 			}
-			wasAuto := isAutoUUIDColumn(c)
-			if req.Meta != nil {
-				c.Meta = *req.Meta
-				f.columns[modelID][i] = c
-			}
-			if !wasAuto && isAutoUUIDColumn(c) && req.Backfill != nil && *req.Backfill {
-				for _, row := range f.rows[modelID] {
-					if row[c.ColumnName] == nil {
-						row[c.ColumnName] = uuid.NewString()
-					}
-				}
-			}
-			return c, nil
+			return f.txApplyColumnUpdate(modelID, i, c, req), nil
 		}
 	}
 	return dto.ColumnResponse{}, errors.New("column not found")
+}
+
+func (f *fakeDB) txApplyColumnUpdate(modelID string, i int, c dto.ColumnResponse, req dto.ColumnUpdate) dto.ColumnResponse {
+	wasAuto := isAutoUUIDColumn(c)
+	if req.Meta != nil {
+		c.Meta = *req.Meta
+		f.columns[modelID][i] = c
+	}
+	if !wasAuto && isAutoUUIDColumn(c) && req.Backfill != nil && *req.Backfill {
+		for _, row := range f.rows[modelID] {
+			if row[c.ColumnName] == nil {
+				row[c.ColumnName] = uuid.NewString()
+			}
+		}
+	}
+	return c
 }
 
 // colByTitle finds a live column of a table by its title.
@@ -450,7 +482,7 @@ func (f *fakeDB) rowByID(modelID string, id int) map[string]interface{} {
 	return nil
 }
 
-func appendUnique(cell interface{}, id interface{}) []interface{} {
+func appendUnique(cell, id interface{}) []interface{} {
 	list, _ := cell.([]interface{})
 	for _, v := range list {
 		if v == id {
@@ -540,7 +572,7 @@ func (a fakeAssets) Upload(_ context.Context, req dto.UploadAssetRequest, schema
 	return out, nil
 }
 
-func (a fakeAssets) DeleteAsset(_ context.Context, id string, _ string) error {
+func (a fakeAssets) DeleteAsset(_ context.Context, id, _ string) error {
 	if asset, ok := a.db.assets[id]; ok {
 		delete(a.db.files, asset.BasePath)
 		delete(a.db.assets, id)
@@ -548,7 +580,7 @@ func (a fakeAssets) DeleteAsset(_ context.Context, id string, _ string) error {
 	return nil
 }
 
-func (a fakeAssets) GetAssetByURL(_ context.Context, _ string, url string) (tenant.Assets, error) {
+func (a fakeAssets) GetAssetByURL(_ context.Context, _, url string) (tenant.Assets, error) {
 	for _, asset := range a.db.assets {
 		if asset.Url == url {
 			return asset, nil
@@ -577,7 +609,7 @@ func (f *fakeDB) setCover(baseID, name string, data []byte) {
 	f.bases[baseID] = b
 }
 
-func (f *fakeDB) AddBaseImage(_ context.Context, _ string, baseID string, h *multipart.FileHeader, _ string) (tenant.Base, error) {
+func (f *fakeDB) AddBaseImage(_ context.Context, _, baseID string, h *multipart.FileHeader, _ string) (tenant.Base, error) {
 	if strings.HasSuffix(h.Filename, ".bad") {
 		return tenant.Base{}, errors.New("unsupported image type")
 	}
@@ -591,7 +623,7 @@ func (f *fakeDB) AddBaseImage(_ context.Context, _ string, baseID string, h *mul
 	return f.bases[baseID], nil
 }
 
-func (f *fakeDB) RemoveBaseImage(_ context.Context, _ string, baseID string, _ string) (tenant.Base, error) {
+func (f *fakeDB) RemoveBaseImage(_ context.Context, _, baseID, _ string) (tenant.Base, error) {
 	b := f.bases[baseID]
 	for id, a := range f.assets {
 		if a.Url == b.Image {
@@ -611,7 +643,7 @@ type fakePK struct {
 	db *fakeDB
 }
 
-func (p fakePK) Get(_ context.Context, _ string, modelID string) (dto.PrimaryKeyResponse, error) {
+func (p fakePK) Get(_ context.Context, _, modelID string) (dto.PrimaryKeyResponse, error) {
 	ids := p.db.pk[modelID]
 	if len(ids) == 0 {
 		for _, c := range p.db.columns[modelID] {
@@ -629,7 +661,7 @@ func (p fakePK) Get(_ context.Context, _ string, modelID string) (dto.PrimaryKey
 }
 
 // Update refuses a new key while the table has link fields, like the real service.
-func (p fakePK) Update(_ context.Context, _ string, modelID string, req dto.UpdatePrimaryKeyRequest) (dto.PrimaryKeyResponse, error) {
+func (p fakePK) Update(_ context.Context, _, modelID string, req dto.UpdatePrimaryKeyRequest) (dto.PrimaryKeyResponse, error) {
 	for _, c := range p.db.columns[modelID] {
 		if c.UIDT == "links" {
 			return dto.PrimaryKeyResponse{}, errors.New("the primary key can't be changed while this table has link fields")
@@ -646,7 +678,7 @@ type fakeConstraints struct {
 	db *fakeDB
 }
 
-func (c fakeConstraints) List(_ context.Context, _ string, modelID, kind string) ([]dto.TableConstraintResponse, error) {
+func (c fakeConstraints) List(_ context.Context, _, modelID, kind string) ([]dto.TableConstraintResponse, error) {
 	var out []dto.TableConstraintResponse
 	for _, s := range c.db.constraints[modelID] {
 		if s.kind != kind {
@@ -699,7 +731,7 @@ var fakeFunctionName = regexp.MustCompile(`(?is)^\s*CREATE\s+(?:OR\s+REPLACE\s+)
 var fakeExecuteFunction = regexp.MustCompile(`(?is)EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+(?:"?\w+"?\.)?"?(\w+)"?\s*\(`)
 
 // List returns the newest first, like the real service.
-func (a fakeAutomations) List(_ context.Context, _ string, modelID string) ([]tenant.Automation, error) {
+func (a fakeAutomations) List(_ context.Context, _, modelID string) ([]tenant.Automation, error) {
 	list := a.db.automations[modelID]
 	out := make([]tenant.Automation, len(list))
 	for i, x := range list {
@@ -721,31 +753,12 @@ func (a fakeAutomations) Create(_ context.Context, _ string, req dto.CreateAutom
 	}
 	switch req.Type {
 	case tenant.AutomationTypeFunction:
-		m := fakeFunctionName.FindStringSubmatch(req.Context)
-		if m == nil {
-			return tenant.Automation{}, errors.New("not a CREATE FUNCTION")
+		if err := a.txCreateFunction(req); err != nil {
+			return tenant.Automation{}, err
 		}
-		if a.db.functions[strings.ToLower(m[1])] {
-			return tenant.Automation{}, fmt.Errorf("function %s already exists", m[1])
-		}
-		a.db.functions[strings.ToLower(m[1])] = true
 	case tenant.AutomationTypeTrigger:
-		if a.db.failTrigger {
-			return tenant.Automation{}, errors.New("trigger failed")
-		}
-		if regexp.MustCompile(`(?i)\bOR\s+(BEFORE|AFTER|INSTEAD\s+OF)\b`).MatchString(req.Context) {
-			return tenant.Automation{}, errors.New(`syntax error at or near "BEFORE"`) // what Postgres says
-		}
-		model := a.db.models[req.ModelID]
-		if model == nil || !strings.Contains(req.Context, `"`+model.Alias+`"`) {
-			return tenant.Automation{}, errors.New("the trigger is not on this table")
-		}
-		m := fakeExecuteFunction.FindStringSubmatch(req.Context)
-		if m == nil || !a.db.functions[strings.ToLower(m[1])] {
-			return tenant.Automation{}, errors.New("the function does not exist")
-		}
-		if strings.TrimSpace(req.Event) == "" {
-			return tenant.Automation{}, errors.New("the trigger needs an event")
+		if err := a.txCheckTrigger(req); err != nil {
+			return tenant.Automation{}, err
 		}
 	}
 	created := tenant.Automation{ID: uuid.New(), ModelID: req.ModelID, Title: req.Title, Type: req.Type, Context: req.Context, Event: req.Event,
@@ -754,21 +767,59 @@ func (a fakeAutomations) Create(_ context.Context, _ string, req dto.CreateAutom
 	return created, nil
 }
 
-func (a fakeAutomations) Delete(_ context.Context, _ string, id string) error {
+func (a fakeAutomations) txCreateFunction(req dto.CreateAutomationRequest) error {
+	m := fakeFunctionName.FindStringSubmatch(req.Context)
+	if m == nil {
+		return errors.New("not a CREATE FUNCTION")
+	}
+	if a.db.functions[strings.ToLower(m[1])] {
+		return fmt.Errorf("function %s already exists", m[1])
+	}
+	a.db.functions[strings.ToLower(m[1])] = true
+	return nil
+}
+
+func (a fakeAutomations) txCheckTrigger(req dto.CreateAutomationRequest) error {
+	if a.db.failTrigger {
+		return errors.New("trigger failed")
+	}
+	if regexp.MustCompile(`(?i)\bOR\s+(BEFORE|AFTER|INSTEAD\s+OF)\b`).MatchString(req.Context) {
+		return errors.New(`syntax error at or near "BEFORE"`) // what Postgres says
+	}
+	model := a.db.models[req.ModelID]
+	if model == nil || !strings.Contains(req.Context, `"`+model.Alias+`"`) {
+		return errors.New("the trigger is not on this table")
+	}
+	m := fakeExecuteFunction.FindStringSubmatch(req.Context)
+	if m == nil || !a.db.functions[strings.ToLower(m[1])] {
+		return errors.New("the function does not exist")
+	}
+	if strings.TrimSpace(req.Event) == "" {
+		return errors.New("the trigger needs an event")
+	}
+	return nil
+}
+
+func (a fakeAutomations) Delete(_ context.Context, _, id string) error {
 	for model, list := range a.db.automations {
 		for i, x := range list {
 			if x.ID.String() == id {
-				if x.Type == tenant.AutomationTypeFunction {
-					if m := fakeFunctionName.FindStringSubmatch(x.Context); m != nil {
-						delete(a.db.functions, strings.ToLower(m[1]))
-					}
-				}
+				a.txForgetFunction(x)
 				a.db.automations[model] = append(list[:i:i], list[i+1:]...)
 				return nil
 			}
 		}
 	}
 	return errors.New("automation not found")
+}
+
+func (a fakeAutomations) txForgetFunction(x tenant.Automation) {
+	if x.Type != tenant.AutomationTypeFunction {
+		return
+	}
+	if m := fakeFunctionName.FindStringSubmatch(x.Context); m != nil {
+		delete(a.db.functions, strings.ToLower(m[1]))
+	}
 }
 
 func isAutoUUIDColumn(col dto.ColumnResponse) bool {
@@ -780,7 +831,7 @@ func isAutoUUIDColumn(col dto.ColumnResponse) bool {
 }
 
 // RestoreRowSystemValues writes system columns of a row as they are, like the real service.
-func (f *fakeDB) RestoreRowSystemValues(_ context.Context, _ string, modelID string, rowID int, values map[string]interface{}) error {
+func (f *fakeDB) RestoreRowSystemValues(_ context.Context, _, modelID string, rowID int, values map[string]interface{}) error {
 	for _, row := range f.rows[modelID] {
 		if id, _ := row["id"].(int); id == rowID {
 			for k, v := range values {

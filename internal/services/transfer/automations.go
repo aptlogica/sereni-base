@@ -72,27 +72,9 @@ func (s *baseTransferService) exportAutomations(ctx context.Context, schemaName 
 		return nil, nil
 	}
 
-	type entry struct {
-		table *exportTable
-		a     tenant.Automation
-	}
-	var functions, triggers []entry
-	for _, t := range tables {
-		list, err := s.automations.List(ctx, schemaName, t.model.ID.String())
-		if err != nil {
-			return nil, err
-		}
-		// List returns the newest first; keep the order they were made in
-		sort.SliceStable(list, func(i, j int) bool { return list[i].CreatedAt.Before(list[j].CreatedAt) })
-		for _, a := range list {
-			switch a.Type {
-			case tenant.AutomationTypeFunction:
-				functions = append(functions, entry{t, a})
-			case tenant.AutomationTypeTrigger:
-				triggers = append(triggers, entry{t, a})
-			}
-			// a webhook calls out of the system and is not exported
-		}
+	functions, triggers, err := s.auxCollectAutomations(ctx, schemaName, tables)
+	if err != nil {
+		return nil, err
 	}
 
 	// Names that are replaced in every text: tables, functions, and (preferring the owner's) columns
@@ -100,50 +82,13 @@ func (s *baseTransferService) exportAutomations(ctx context.Context, schemaName 
 	for _, t := range tables {
 		aliases[t.model.Alias] = t.key
 	}
-	fnAlloc := newKeyAllocator()
-	fnKeys := map[string]string{} // function name -> key
-	for _, f := range functions {
-		name := functionNameOf(f.a.Context)
-		if name == "" {
-			continue
-		}
-		if _, dup := fnKeys[strings.ToLower(name)]; !dup {
-			fnKeys[strings.ToLower(name)] = clipKey(fnAlloc.next("fn_", name))
-		}
-	}
-	functionNames := map[string]string{}
-	for _, f := range functions {
-		if name := functionNameOf(f.a.Context); name != "" {
-			functionNames[name] = fnKeys[strings.ToLower(name)]
-			// an unquoted name written in another case still refers to the same function
-			functionNames[strings.ToLower(name)] = fnKeys[strings.ToLower(name)]
-		}
-	}
+	fnKeys, functionNames := auxFunctionKeys(functions)
 
 	tokenize := func(owner *exportTable, text string) (string, string) {
-		// A text that uses a field that is not exported cannot be rebuilt
-		for _, t := range tables {
-			for _, c := range t.columns {
-				if _, gone := skipped[c.ID.String()]; gone && containsWord(text, c.ColumnName) {
-					return "", fmt.Sprintf("it uses the field %s.%s, which is not exported", t.model.Title, c.Title)
-				}
-			}
+		if reason := auxSkippedFieldUse(tables, skipped, text); reason != "" {
+			return "", reason
 		}
-		columns := map[string]string{}
-		for _, t := range tables {
-			for _, c := range t.columns {
-				if _, gone := skipped[c.ID.String()]; !gone {
-					if _, taken := columns[c.ColumnName]; !taken {
-						columns[c.ColumnName] = t.fieldKeys[c.ID.String()]
-					}
-				}
-			}
-		}
-		for _, c := range owner.columns {
-			if _, gone := skipped[c.ID.String()]; !gone {
-				columns[c.ColumnName] = owner.fieldKeys[c.ID.String()]
-			}
-		}
+		columns := auxColumnNames(tables, skipped, owner)
 		out := tokenizeCondition(text, aliases)
 		out = tokenizeCondition(out, functionNames)
 		out = tokenizeCondition(out, columns)
@@ -159,17 +104,7 @@ func (s *baseTransferService) exportAutomations(ctx context.Context, schemaName 
 	}
 
 	for _, f := range functions {
-		name := functionNameOf(f.a.Context)
-		if name == "" {
-			*warnings = append(*warnings, fmt.Sprintf("function %q of table %s not exported: its name could not be read", f.a.Title, f.table.model.Title))
-			continue
-		}
-		text, reason := tokenize(f.table, f.a.Context)
-		if reason != "" {
-			*warnings = append(*warnings, fmt.Sprintf("function %q of table %s not exported: %s", f.a.Title, f.table.model.Title, reason))
-			continue
-		}
-		get(f.table).functions = append(get(f.table).functions, dto.BaseExportFunction{Key: fnKeys[strings.ToLower(name)], Title: f.a.Title, Context: text})
+		auxExportFunction(f, fnKeys, tokenize, get, warnings)
 	}
 	for _, tr := range triggers {
 		text, reason := tokenize(tr.table, tr.a.Context)
@@ -180,6 +115,106 @@ func (s *baseTransferService) exportAutomations(ctx context.Context, schemaName 
 		get(tr.table).triggers = append(get(tr.table).triggers, dto.BaseExportTrigger{Title: tr.a.Title, Event: tr.a.Event, Context: text})
 	}
 	return result, nil
+}
+
+// auxExportFunction writes one function of a table, or adds the warning that says why it is left out.
+func auxExportFunction(f auxEntry, fnKeys map[string]string, tokenize func(*exportTable, string) (string, string), get func(*exportTable) *exportedAutomations, warnings *[]string) {
+	name := functionNameOf(f.a.Context)
+	if name == "" {
+		*warnings = append(*warnings, fmt.Sprintf("function %q of table %s not exported: its name could not be read", f.a.Title, f.table.model.Title))
+		return
+	}
+	text, reason := tokenize(f.table, f.a.Context)
+	if reason != "" {
+		*warnings = append(*warnings, fmt.Sprintf("function %q of table %s not exported: %s", f.a.Title, f.table.model.Title, reason))
+		return
+	}
+	get(f.table).functions = append(get(f.table).functions, dto.BaseExportFunction{Key: fnKeys[strings.ToLower(name)], Title: f.a.Title, Context: text})
+}
+
+type auxEntry struct {
+	table *exportTable
+	a     tenant.Automation
+}
+
+// auxCollectAutomations lists the functions and triggers of every table, in the order they were made.
+func (s *baseTransferService) auxCollectAutomations(ctx context.Context, schemaName string, tables []*exportTable) (functions, triggers []auxEntry, err error) {
+	for _, t := range tables {
+		list, err := s.automations.List(ctx, schemaName, t.model.ID.String())
+		if err != nil {
+			return nil, nil, err
+		}
+		// List returns the newest first; keep the order they were made in
+		sort.SliceStable(list, func(i, j int) bool { return list[i].CreatedAt.Before(list[j].CreatedAt) })
+		for _, a := range list {
+			switch a.Type {
+			case tenant.AutomationTypeFunction:
+				functions = append(functions, auxEntry{t, a})
+			case tenant.AutomationTypeTrigger:
+				triggers = append(triggers, auxEntry{t, a})
+			}
+			// a webhook calls out of the system and is not exported
+		}
+	}
+	return functions, triggers, nil
+}
+
+// auxFunctionKeys allocates a key per function name and maps every spelling of a name to it.
+func auxFunctionKeys(functions []auxEntry) (fnKeys, functionNames map[string]string) {
+	fnAlloc := newKeyAllocator()
+	fnKeys = map[string]string{} // function name -> key
+	for _, f := range functions {
+		name := functionNameOf(f.a.Context)
+		if name == "" {
+			continue
+		}
+		if _, dup := fnKeys[strings.ToLower(name)]; !dup {
+			fnKeys[strings.ToLower(name)] = clipKey(fnAlloc.next("fn_", name))
+		}
+	}
+	functionNames = map[string]string{}
+	for _, f := range functions {
+		if name := functionNameOf(f.a.Context); name != "" {
+			functionNames[name] = fnKeys[strings.ToLower(name)]
+			// an unquoted name written in another case still refers to the same function
+			functionNames[strings.ToLower(name)] = fnKeys[strings.ToLower(name)]
+		}
+	}
+	return fnKeys, functionNames
+}
+
+// auxSkippedFieldUse returns why a text cannot be rebuilt when it uses a field that is not exported.
+func auxSkippedFieldUse(tables []*exportTable, skipped map[string]struct{}, text string) string {
+	// A text that uses a field that is not exported cannot be rebuilt
+	for _, t := range tables {
+		for _, c := range t.columns {
+			if _, gone := skipped[c.ID.String()]; gone && containsWord(text, c.ColumnName) {
+				return fmt.Sprintf("it uses the field %s.%s, which is not exported", t.model.Title, c.Title)
+			}
+		}
+	}
+	return ""
+}
+
+// auxColumnNames maps column names to field keys, preferring the owner's columns.
+func auxColumnNames(tables []*exportTable, skipped map[string]struct{}, owner *exportTable) map[string]string {
+	columns := map[string]string{}
+	for _, t := range tables {
+		for _, c := range t.columns {
+			if _, gone := skipped[c.ID.String()]; gone {
+				continue
+			}
+			if _, taken := columns[c.ColumnName]; !taken {
+				columns[c.ColumnName] = t.fieldKeys[c.ID.String()]
+			}
+		}
+	}
+	for _, c := range owner.columns {
+		if _, gone := skipped[c.ID.String()]; !gone {
+			columns[c.ColumnName] = owner.fieldKeys[c.ID.String()]
+		}
+	}
+	return columns
 }
 
 // containsWord reports whether text has name as a whole word.
@@ -215,25 +250,35 @@ func validateAutomations(plan *importPlan, checkKey func(key, what, where string
 		}
 	}
 	for i, t := range plan.file.Schema.Tables {
+		auxValidateFunctions(plan, i, t, problems)
 		titles := map[string]bool{}
-		for j, f := range t.Functions {
-			where := fmt.Sprintf("schema.tables[%d].functions[%d]", i, j)
-			validateAutomationText(plan, where, "function", f.Title, f.Context, titles, problems)
-			if functionNameOf(f.Context) == "" && !strings.Contains(f.Context, "{fn_") {
-				problems.add("%s: context must start with CREATE FUNCTION", where)
-			}
-		}
-		titles = map[string]bool{}
 		for j, tr := range t.Triggers {
 			where := fmt.Sprintf("schema.tables[%d].triggers[%d]", i, j)
 			validateAutomationText(plan, where, "trigger", tr.Title, tr.Context, titles, problems)
-			if strings.TrimSpace(tr.Event) == "" {
-				problems.add("%s: event is required, e.g. \"BEFORE INSERT, BEFORE UPDATE\"", where)
-			}
-			if repeatedTiming.MatchString(tr.Context) {
-				problems.add("%s: a trigger names its timing once, as in BEFORE INSERT OR UPDATE ON ...; Postgres rejects BEFORE INSERT OR BEFORE UPDATE", where)
-			}
+			auxValidateTrigger(where, tr, problems)
 		}
+	}
+}
+
+// auxValidateFunctions checks the functions of table i.
+func auxValidateFunctions(plan *importPlan, i int, t dto.BaseExportTable, problems *problemList) {
+	titles := map[string]bool{}
+	for j, f := range t.Functions {
+		where := fmt.Sprintf("schema.tables[%d].functions[%d]", i, j)
+		validateAutomationText(plan, where, "function", f.Title, f.Context, titles, problems)
+		if functionNameOf(f.Context) == "" && !strings.Contains(f.Context, "{fn_") {
+			problems.add("%s: context must start with CREATE FUNCTION", where)
+		}
+	}
+}
+
+// auxValidateTrigger checks the event and the timing of a trigger.
+func auxValidateTrigger(where string, tr dto.BaseExportTrigger, problems *problemList) {
+	if strings.TrimSpace(tr.Event) == "" {
+		problems.add("%s: event is required, e.g. \"BEFORE INSERT, BEFORE UPDATE\"", where)
+	}
+	if repeatedTiming.MatchString(tr.Context) {
+		problems.add("%s: a trigger names its timing once, as in BEFORE INSERT OR UPDATE ON ...; Postgres rejects BEFORE INSERT OR BEFORE UPDATE", where)
 	}
 }
 
@@ -322,47 +367,33 @@ func (r *importRun) createAutomations() error {
 		return nil
 	}
 	if r.s.automations == nil {
-		for _, t := range r.plan.file.Schema.Tables {
-			for _, f := range t.Functions {
-				r.leftOut(kindFunction, t.Title, f.Title, "the automation service is not configured")
-			}
-			for _, tr := range t.Triggers {
-				r.leftOut(kindTrigger, t.Title, tr.Title, "the automation service is not configured")
-			}
-		}
+		r.auxLeaveOutAll()
 		return nil
 	}
-	create := func(table dto.BaseExportTable, kind, title, event, text string) error {
-		label := kindTrigger
-		if kind == tenant.AutomationTypeFunction {
-			label = kindFunction
-		}
-		if p, skipped := r.tableSkipped(table.Key); skipped {
-			r.leftOutBecause(label, table.Title, title, tableCause(table.Title), p.entry)
-			return errLeftOut
-		}
-		a, err := r.s.automations.Create(r.ctx, r.schema, dto.CreateAutomationRequest{
-			ModelID:   r.tables[table.Key].Model.ID.String(),
-			Title:     title,
-			Type:      kind,
-			Context:   r.automationSQL(text),
-			Event:     event,
-			CreatedBy: r.userID,
-		})
-		if err != nil {
-			if r.ctx.Err() != nil {
-				return err
-			}
-			// the base is kept without it; a trigger that needs a function that failed fails too, and is listed as well
-			r.leftOutErr(label, table.Title, title, err)
-			return errLeftOut
-		}
-		r.automationIDs = append(r.automationIDs, a.ID.String())
-		return nil
+	if err := r.auxCreateFunctions(); err != nil {
+		return err
 	}
+	return r.auxCreateTriggers()
+}
+
+// auxCreate creates one function or trigger unless its table was left out.
+func (r *importRun) auxCreate(table dto.BaseExportTable, kind, title, event, text string) error {
+	label := kindTrigger
+	if kind == tenant.AutomationTypeFunction {
+		label = kindFunction
+	}
+	if p, skipped := r.tableSkipped(table.Key); skipped {
+		r.leftOutBecause(label, table.Title, title, tableCause(table.Title), p.entry)
+		return errLeftOut
+	}
+	return r.auxCreateAutomation(table, label, kind, title, event, text)
+}
+
+// auxCreateFunctions creates the trigger functions of every table.
+func (r *importRun) auxCreateFunctions() error {
 	for _, t := range r.plan.file.Schema.Tables {
 		for _, f := range t.Functions {
-			if err := create(t, tenant.AutomationTypeFunction, f.Title, "", f.Context); err != nil {
+			if err := r.auxCreate(t, tenant.AutomationTypeFunction, f.Title, "", f.Context); err != nil {
 				if err == errLeftOut {
 					continue
 				}
@@ -371,9 +402,14 @@ func (r *importRun) createAutomations() error {
 			r.result.Functions++
 		}
 	}
+	return nil
+}
+
+// auxCreateTriggers creates the triggers of every table.
+func (r *importRun) auxCreateTriggers() error {
 	for _, t := range r.plan.file.Schema.Tables {
 		for _, tr := range t.Triggers {
-			if err := create(t, tenant.AutomationTypeTrigger, tr.Title, tr.Event, tr.Context); err != nil {
+			if err := r.auxCreate(t, tenant.AutomationTypeTrigger, tr.Title, tr.Event, tr.Context); err != nil {
 				if err == errLeftOut {
 					continue
 				}
@@ -383,6 +419,40 @@ func (r *importRun) createAutomations() error {
 		}
 	}
 	return nil
+}
+
+// auxCreateAutomation creates one function or trigger; a failure leaves it out unless the import was cancelled.
+func (r *importRun) auxCreateAutomation(table dto.BaseExportTable, label, kind, title, event, text string) error {
+	a, err := r.s.automations.Create(r.ctx, r.schema, dto.CreateAutomationRequest{
+		ModelID:   r.tables[table.Key].Model.ID.String(),
+		Title:     title,
+		Type:      kind,
+		Context:   r.automationSQL(text),
+		Event:     event,
+		CreatedBy: r.userID,
+	})
+	if err != nil {
+		if r.ctx.Err() != nil {
+			return err
+		}
+		// the base is kept without it; a trigger that needs a function that failed fails too, and is listed as well
+		r.leftOutErr(label, table.Title, title, err)
+		return errLeftOut
+	}
+	r.automationIDs = append(r.automationIDs, a.ID.String())
+	return nil
+}
+
+// auxLeaveOutAll lists every function and trigger as left out because there is no automation service.
+func (r *importRun) auxLeaveOutAll() {
+	for _, t := range r.plan.file.Schema.Tables {
+		for _, f := range t.Functions {
+			r.leftOut(kindFunction, t.Title, f.Title, "the automation service is not configured")
+		}
+		for _, tr := range t.Triggers {
+			r.leftOut(kindTrigger, t.Title, tr.Title, "the automation service is not configured")
+		}
+	}
 }
 
 // countAutomations returns how many functions and triggers a file holds.

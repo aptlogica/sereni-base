@@ -15,7 +15,7 @@ import (
 )
 
 // uploadCSV posts a zip of files as the file of an import; fields are the other form fields
-func uploadCSV(t *testing.T, jobs *fakeJobs, svc *capturingTransfer, fields map[string]string, files map[string]string) *httptest.ResponseRecorder {
+func uploadCSV(t *testing.T, jobs *fakeJobs, svc *capturingTransfer, fields, files map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	var payload bytes.Buffer

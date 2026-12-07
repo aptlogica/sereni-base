@@ -47,19 +47,24 @@ func TestCSVExportThenImportCreatesANewBase(t *testing.T) {
 		// the new base has the rows of the files, and no links: they were text
 		again, err := svc.svc.ExportBase(ctx, "s", res.BaseID, dto.ExportBaseOptions{IncludeData: true})
 		must(t, err)
-		for _, tbl := range again.Schema.Tables {
-			for _, f := range tbl.Fields {
-				if f.UIDT == "links" || f.UIDT == "lookup" {
-					t.Fatalf("delimiter %q: %s.%s is %s; a CSV carries text", string(delim), tbl.Title, f.Title, f.UIDT)
-				}
-			}
-		}
+		txCheckNoLinkFields(t, delim, again)
 		total := 0
 		for _, n := range again.Data.RowCounts {
 			total += n
 		}
 		if total != 5 {
 			t.Fatalf("delimiter %q: %d rows after the import, want 5", string(delim), total)
+		}
+	}
+}
+
+func txCheckNoLinkFields(t *testing.T, delim rune, again *dto.BaseExportFile) {
+	t.Helper()
+	for _, tbl := range again.Schema.Tables {
+		for _, f := range tbl.Fields {
+			if f.UIDT == "links" || f.UIDT == "lookup" {
+				t.Fatalf("delimiter %q: %s.%s is %s; a CSV carries text", string(delim), tbl.Title, f.Title, f.UIDT)
+			}
 		}
 	}
 }
@@ -107,35 +112,45 @@ func TestCSVImportSkipsTheRowsTheDatabaseRefusesAndLogsThem(t *testing.T) {
 	if res.Rows != 4 || res.SkippedRows != 2 || res.EmptyRows != 1 || res.DuplicateRows != 1 {
 		t.Fatalf("result = %+v: want 4 rows imported (3 orders + 1 tag, with a repeat), 2 skipped, 1 empty, 1 duplicate", res)
 	}
-	for _, want := range []string{
-		"Import Issues Report", "Total Error Rows: 2", "Total Empty Rows: 1", "Total Duplicate Rows: 1",
-		"Orders.csv, line 3", "Orders.csv, line 5", `Reason: value "bad" is out of range for type integer (column amount)`,
-		"Row Data: 2 | bad", "Row Data: 4 | bad", "RAW CSV DATA", "No,Note", "2,bad", "4,bad",
-	} {
-		if !strings.Contains(res.ErrorLog, want) {
-			t.Fatalf("the error log lacks %q:\n%s", want, res.ErrorLog)
-		}
-	}
-	if strings.Contains(res.ErrorLog, "Tags.csv, line") {
-		t.Fatalf("a row that was imported must not be in the log:\n%s", res.ErrorLog)
-	}
+	txCheckErrorLog(t, res.ErrorLog)
 	if !strings.Contains(strings.Join(res.Warnings, " "), "2 row(s) were not imported") {
 		t.Fatalf("warnings = %v", res.Warnings)
 	}
 	// the rows that were accepted are in the new base
 	stored := 0
 	for _, rows := range db.rows {
-		for _, r := range rows {
-			for _, v := range r {
-				if v == "bad" {
-					t.Fatalf("a refused row was stored: %v", r)
-				}
-			}
-		}
+		txCheckNoBadRow(t, rows)
 		stored += len(rows)
 	}
 	if stored != 4 {
 		t.Fatalf("%d rows stored, want 4", stored)
+	}
+}
+
+func txCheckErrorLog(t *testing.T, log string) {
+	t.Helper()
+	for _, want := range []string{
+		"Import Issues Report", "Total Error Rows: 2", "Total Empty Rows: 1", "Total Duplicate Rows: 1",
+		"Orders.csv, line 3", "Orders.csv, line 5", `Reason: value "bad" is out of range for type integer (column amount)`,
+		"Row Data: 2 | bad", "Row Data: 4 | bad", "RAW CSV DATA", "No,Note", "2,bad", "4,bad",
+	} {
+		if !strings.Contains(log, want) {
+			t.Fatalf("the error log lacks %q:\n%s", want, log)
+		}
+	}
+	if strings.Contains(log, "Tags.csv, line") {
+		t.Fatalf("a row that was imported must not be in the log:\n%s", log)
+	}
+}
+
+func txCheckNoBadRow(t *testing.T, rows []map[string]interface{}) {
+	t.Helper()
+	for _, r := range rows {
+		for _, v := range r {
+			if v == "bad" {
+				t.Fatalf("a refused row was stored: %v", r)
+			}
+		}
 	}
 }
 

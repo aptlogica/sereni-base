@@ -144,54 +144,61 @@ func TestApplySelectionRefusesATypeThatIsNotOffered(t *testing.T) {
 
 // The cases of sbaseFieldTypesJSON (sbase_shared_cases_test.go) are shared with the review of the web app (sbaseFieldType), which must give the
 // same result: a one-field table is imported with the field given another type.
+type txFieldTypeCase struct {
+	Name  string      `json:"name"`
+	From  string      `json:"from"`
+	To    string      `json:"to"`
+	Value interface{} `json:"value"`
+	Want  interface{} `json:"want"`
+	Error string      `json:"error"`
+}
+
 func TestFieldTypeSharedCases(t *testing.T) {
 	raw := []byte(sbaseFieldTypesJSON)
 	var doc struct {
-		Cases []struct {
-			Name  string      `json:"name"`
-			From  string      `json:"from"`
-			To    string      `json:"to"`
-			Value interface{} `json:"value"`
-			Want  interface{} `json:"want"`
-			Error string      `json:"error"`
-		} `json:"cases"`
+		Cases []txFieldTypeCase `json:"cases"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range doc.Cases {
 		t.Run(tc.Name, func(t *testing.T) {
-			file := dto.BaseExportFile{
-				Base: dto.BaseExportBase{Title: "b"},
-				Schema: dto.BaseExportSchema{Tables: []dto.BaseExportTable{{Key: "t_a", Title: "A", Fields: []dto.BaseExportField{
-					{Key: "f_name", Title: "Name", UIDT: "text"},
-					{Key: "f_v", Title: "V", UIDT: tc.From},
-				}}}},
-				Data: &dto.BaseExportData{
-					RowCounts: map[string]int{"t_a": 1},
-					Tables:    map[string]dto.BaseExportTableRow{"t_a": {Rows: []dto.BaseExportRow{{RID: "r1", Values: map[string]interface{}{"f_name": "x", "f_v": tc.Value}}}}},
-				},
-			}
-			got, _, err := transfer.ApplySelection(&file, typeConfig("t_a", map[string]dto.SbaseFieldConfig{"f_v": {UIDT: strPtr(tc.To)}}))
-			if err != nil {
-				t.Fatal(err)
-			}
-			valid(t, got)
-			if tc.Error != "" {
-				if msg := got.ConvertErrors["t_a"]["r1"]; !strings.Contains(msg, tc.Error) {
-					t.Fatalf("error %q does not say %q", msg, tc.Error)
-				}
-				return
-			}
-			if msg := got.ConvertErrors["t_a"]["r1"]; msg != "" {
-				t.Fatalf("unexpected error: %s", msg)
-			}
-			gotValue := rowValue(t, got, "t_a", "r1", "f_v")
-			// compare as JSON, so 12 and 12.0 are the same
-			if a, b := mustJSON(gotValue), mustJSON(tc.Want); a != b {
-				t.Fatalf("got %s, want %s", a, b)
-			}
+			txRunFieldTypeCase(t, tc)
 		})
+	}
+}
+
+func txRunFieldTypeCase(t *testing.T, tc txFieldTypeCase) {
+	t.Helper()
+	file := dto.BaseExportFile{
+		Base: dto.BaseExportBase{Title: "b"},
+		Schema: dto.BaseExportSchema{Tables: []dto.BaseExportTable{{Key: "t_a", Title: "A", Fields: []dto.BaseExportField{
+			{Key: "f_name", Title: "Name", UIDT: "text"},
+			{Key: "f_v", Title: "V", UIDT: tc.From},
+		}}}},
+		Data: &dto.BaseExportData{
+			RowCounts: map[string]int{"t_a": 1},
+			Tables:    map[string]dto.BaseExportTableRow{"t_a": {Rows: []dto.BaseExportRow{{RID: "r1", Values: map[string]interface{}{"f_name": "x", "f_v": tc.Value}}}}},
+		},
+	}
+	got, _, err := transfer.ApplySelection(&file, typeConfig("t_a", map[string]dto.SbaseFieldConfig{"f_v": {UIDT: strPtr(tc.To)}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid(t, got)
+	if tc.Error != "" {
+		if msg := got.ConvertErrors["t_a"]["r1"]; !strings.Contains(msg, tc.Error) {
+			t.Fatalf("error %q does not say %q", msg, tc.Error)
+		}
+		return
+	}
+	if msg := got.ConvertErrors["t_a"]["r1"]; msg != "" {
+		t.Fatalf("unexpected error: %s", msg)
+	}
+	gotValue := rowValue(t, got, "t_a", "r1", "f_v")
+	// compare as JSON, so 12 and 12.0 are the same
+	if a, b := mustJSON(gotValue), mustJSON(tc.Want); a != b {
+		t.Fatalf("got %s, want %s", a, b)
 	}
 }
 

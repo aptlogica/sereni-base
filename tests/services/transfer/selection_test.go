@@ -48,27 +48,32 @@ func TestApplySelectionSharedCases(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.Name, func(t *testing.T) {
-			cfg := tc.Config
-			got, notes, err := transfer.ApplySelection(&file, &cfg)
-			if tc.Error != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.Error) {
-					t.Fatalf("error = %v, want one with %q", err, tc.Error)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if problems := transfer.ValidateBaseFile(got); len(problems) > 0 {
-				t.Fatalf("the result is not valid: %v", problems)
-			}
-			checkTables(t, got, tc)
-			for _, want := range tc.Notes {
-				if !strings.Contains(strings.Join(notes, " | "), want) {
-					t.Errorf("notes %v do not say %q", notes, want)
-				}
-			}
+			txRunSelectionCase(t, &file, tc)
 		})
+	}
+}
+
+func txRunSelectionCase(t *testing.T, file *dto.BaseExportFile, tc selectionCase) {
+	t.Helper()
+	cfg := tc.Config
+	got, notes, err := transfer.ApplySelection(file, &cfg)
+	if tc.Error != "" {
+		if err == nil || !strings.Contains(err.Error(), tc.Error) {
+			t.Fatalf("error = %v, want one with %q", err, tc.Error)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := transfer.ValidateBaseFile(got); len(problems) > 0 {
+		t.Fatalf("the result is not valid: %v", problems)
+	}
+	checkTables(t, got, tc)
+	for _, want := range tc.Notes {
+		if !strings.Contains(strings.Join(notes, " | "), want) {
+			t.Errorf("notes %v do not say %q", notes, want)
+		}
 	}
 }
 
@@ -79,64 +84,95 @@ func checkTables(t *testing.T, got *dto.BaseExportFile, tc selectionCase) {
 		for _, f := range tb.Fields {
 			fieldsOf[tb.Key] = append(fieldsOf[tb.Key], f.Key)
 		}
-		if title, ok := tc.Titles[tb.Key]; ok && tb.Title != title {
-			t.Errorf("title of %s = %q, want %q", tb.Key, tb.Title, title)
-		}
-		for _, f := range tb.Fields {
-			if title, ok := tc.Titles[f.Key]; ok && f.Title != title {
-				t.Errorf("title of %s = %q, want %q", f.Key, f.Title, title)
-			}
-		}
+		txCheckTitles(t, tb, tc)
 		for _, v := range tb.Views {
-			for _, gone := range tc.NoViews {
-				if v.Key == gone {
-					t.Errorf("view %s was imported, but it uses a column that is not imported", gone)
-				}
-			}
-			for list, want := range tc.Views[v.Key] {
-				if have := viewRefs(v.Meta[list]); strings.Join(have, ",") != strings.Join(want, ",") {
-					t.Errorf("view %s %s = %v, want %v", v.Key, list, have, want)
-				}
-			}
+			txCheckView(t, v, tc)
 		}
 	}
-	if tc.Tables != nil {
-		if len(fieldsOf) != len(tc.Tables) {
-			t.Errorf("tables = %v, want %v", selKeys(fieldsOf), selKeys(tc.Tables))
-		}
-		for key, want := range tc.Tables {
-			if strings.Join(fieldsOf[key], ",") != strings.Join(want, ",") {
-				t.Errorf("fields of %s = %v, want %v", key, fieldsOf[key], want)
-			}
+	txCheckExpectedTables(t, fieldsOf, tc)
+	txCheckRowCounts(t, got, tc)
+	for path, want := range tc.Cells {
+		txCheckCell(t, got, path, want)
+	}
+	for key, want := range tc.RowValues {
+		txCheckRowValueKeys(t, got, key, want)
+	}
+}
+
+func txCheckExpectedTables(t *testing.T, fieldsOf map[string][]string, tc selectionCase) {
+	t.Helper()
+	if tc.Tables == nil {
+		return
+	}
+	if len(fieldsOf) != len(tc.Tables) {
+		t.Errorf("tables = %v, want %v", selKeys(fieldsOf), selKeys(tc.Tables))
+	}
+	for key, want := range tc.Tables {
+		if strings.Join(fieldsOf[key], ",") != strings.Join(want, ",") {
+			t.Errorf("fields of %s = %v, want %v", key, fieldsOf[key], want)
 		}
 	}
+}
+
+func txCheckRowCounts(t *testing.T, got *dto.BaseExportFile, tc selectionCase) {
+	t.Helper()
 	for key, n := range tc.Rows {
 		if have := len(got.Data.Tables[key].Rows); have != n || got.Data.RowCounts[key] != n {
 			t.Errorf("rows of %s = %d (count %d), want %d", key, have, got.Data.RowCounts[key], n)
 		}
 	}
-	for path, want := range tc.Cells {
-		parts := strings.Split(path, ".")
-		var have interface{}
-		for _, row := range got.Data.Tables[parts[0]].Rows {
-			if row.RID == parts[1] {
-				have = row.Values[parts[2]]
-			}
-		}
-		if a, _ := json.Marshal(have); string(a) != mustJSON(want) {
-			t.Errorf("%s = %s, want %s", path, a, mustJSON(want))
+}
+
+func txCheckTitles(t *testing.T, tb dto.BaseExportTable, tc selectionCase) {
+	t.Helper()
+	if title, ok := tc.Titles[tb.Key]; ok && tb.Title != title {
+		t.Errorf("title of %s = %q, want %q", tb.Key, tb.Title, title)
+	}
+	for _, f := range tb.Fields {
+		if title, ok := tc.Titles[f.Key]; ok && f.Title != title {
+			t.Errorf("title of %s = %q, want %q", f.Key, f.Title, title)
 		}
 	}
-	for key, want := range tc.RowValues {
-		var have []string
-		for k := range got.Data.Tables[key].Rows[0].Values {
-			have = append(have, k)
+}
+
+func txCheckView(t *testing.T, v dto.BaseExportView, tc selectionCase) {
+	t.Helper()
+	for _, gone := range tc.NoViews {
+		if v.Key == gone {
+			t.Errorf("view %s was imported, but it uses a column that is not imported", gone)
 		}
-		sort.Strings(have)
-		sort.Strings(want)
-		if strings.Join(have, ",") != strings.Join(want, ",") {
-			t.Errorf("values of the first row of %s = %v, want %v", key, have, want)
+	}
+	for list, want := range tc.Views[v.Key] {
+		if have := viewRefs(v.Meta[list]); strings.Join(have, ",") != strings.Join(want, ",") {
+			t.Errorf("view %s %s = %v, want %v", v.Key, list, have, want)
 		}
+	}
+}
+
+func txCheckCell(t *testing.T, got *dto.BaseExportFile, path string, want interface{}) {
+	t.Helper()
+	parts := strings.Split(path, ".")
+	var have interface{}
+	for _, row := range got.Data.Tables[parts[0]].Rows {
+		if row.RID == parts[1] {
+			have = row.Values[parts[2]]
+		}
+	}
+	if a, _ := json.Marshal(have); string(a) != mustJSON(want) {
+		t.Errorf("%s = %s, want %s", path, a, mustJSON(want))
+	}
+}
+
+func txCheckRowValueKeys(t *testing.T, got *dto.BaseExportFile, key string, want []string) {
+	t.Helper()
+	var have []string
+	for k := range got.Data.Tables[key].Rows[0].Values {
+		have = append(have, k)
+	}
+	sort.Strings(have)
+	sort.Strings(want)
+	if strings.Join(have, ",") != strings.Join(want, ",") {
+		t.Errorf("values of the first row of %s = %v, want %v", key, have, want)
 	}
 }
 

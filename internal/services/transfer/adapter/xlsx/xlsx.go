@@ -185,13 +185,7 @@ func newStyles(f *excelize.File) (styles, error) {
 
 // writeSheet writes the header (the titles of the fields, system fields left out) and one row per record
 func writeSheet(ctx context.Context, f *excelize.File, sheet string, t dto.BaseExportTable, m *dto.BaseExportFile, st styles, paths map[string]string) error {
-	fields := make([]dto.BaseExportField, 0, len(t.Fields))
-	for _, fd := range t.Fields {
-		if !fd.System {
-			fields = append(fields, fd)
-		}
-	}
-	sort.SliceStable(fields, func(i, j int) bool { return fields[i].OrderIndex < fields[j].OrderIndex })
+	fields := xlsxVisibleFields(t)
 
 	sw, err := f.NewStreamWriter(sheet)
 	if err != nil {
@@ -203,6 +197,32 @@ func writeSheet(ctx context.Context, f *excelize.File, sheet string, t dto.BaseE
 		}
 	}
 
+	if err := setRow(sw, 1, xlsxHeaderRow(fields, st)); err != nil {
+		return err
+	}
+
+	if m.Data != nil {
+		if err := xlsxWriteRows(ctx, sw, t, m, fields, st, paths); err != nil {
+			return err
+		}
+	}
+	return sw.Flush()
+}
+
+// xlsxVisibleFields returns the fields of a table without the system fields, in order
+func xlsxVisibleFields(t dto.BaseExportTable) []dto.BaseExportField {
+	fields := make([]dto.BaseExportField, 0, len(t.Fields))
+	for _, fd := range t.Fields {
+		if !fd.System {
+			fields = append(fields, fd)
+		}
+	}
+	sort.SliceStable(fields, func(i, j int) bool { return fields[i].OrderIndex < fields[j].OrderIndex })
+	return fields
+}
+
+// xlsxHeaderRow builds the header row; a title used twice is numbered
+func xlsxHeaderRow(fields []dto.BaseExportField, st styles) []interface{} {
 	header := make([]interface{}, len(fields))
 	seen := map[string]int{}
 	for i, fd := range fields {
@@ -213,38 +233,42 @@ func writeSheet(ctx context.Context, f *excelize.File, sheet string, t dto.BaseE
 		seen[fd.Title]++
 		header[i] = excelize.Cell{StyleID: st.header, Value: clean(title)}
 	}
-	if err := setRow(sw, 1, header); err != nil {
-		return err
-	}
+	return header
+}
 
-	if m.Data != nil {
-		rows := m.Data.Tables[t.Key].Rows
-		if len(rows) > MaxRows-1 {
-			m.Skipped = append(m.Skipped, fmt.Sprintf("%s: only the first %d rows fit in a sheet; %d rows left out", t.Title, MaxRows-1, len(rows)-(MaxRows-1)))
-			rows = rows[:MaxRows-1]
+// xlsxFillRecord turns the values of a row into cells, and notes the first cut text of each field
+func xlsxFillRecord(record []interface{}, fields []dto.BaseExportField, row dto.BaseExportRow, t dto.BaseExportTable, m *dto.BaseExportFile, st styles, paths map[string]string, cut map[string]bool) {
+	for i, fd := range fields {
+		cell, truncated := excelCell(fd, row.Values[fd.Key], st, paths)
+		if truncated && !cut[fd.Key] {
+			cut[fd.Key] = true
+			m.Skipped = append(m.Skipped, fmt.Sprintf("%s.%s: text longer than %d characters was cut", t.Title, fd.Title, MaxCellLength))
 		}
-		cut := map[string]bool{}
-		record := make([]interface{}, len(fields))
-		for r, row := range rows {
-			if r%1000 == 0 {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-			}
-			for i, fd := range fields {
-				cell, truncated := excelCell(fd, row.Values[fd.Key], st, paths)
-				if truncated && !cut[fd.Key] {
-					cut[fd.Key] = true
-					m.Skipped = append(m.Skipped, fmt.Sprintf("%s.%s: text longer than %d characters was cut", t.Title, fd.Title, MaxCellLength))
-				}
-				record[i] = cell
-			}
-			if err := setRow(sw, r+2, record); err != nil {
+		record[i] = cell
+	}
+}
+
+// xlsxWriteRows writes one row per record
+func xlsxWriteRows(ctx context.Context, sw *excelize.StreamWriter, t dto.BaseExportTable, m *dto.BaseExportFile, fields []dto.BaseExportField, st styles, paths map[string]string) error {
+	rows := m.Data.Tables[t.Key].Rows
+	if len(rows) > MaxRows-1 {
+		m.Skipped = append(m.Skipped, fmt.Sprintf("%s: only the first %d rows fit in a sheet; %d rows left out", t.Title, MaxRows-1, len(rows)-(MaxRows-1)))
+		rows = rows[:MaxRows-1]
+	}
+	cut := map[string]bool{}
+	record := make([]interface{}, len(fields))
+	for r, row := range rows {
+		if r%1000 == 0 {
+			if err := ctx.Err(); err != nil {
 				return err
 			}
 		}
+		xlsxFillRecord(record, fields, row, t, m, st, paths, cut)
+		if err := setRow(sw, r+2, record); err != nil {
+			return err
+		}
 	}
-	return sw.Flush()
+	return nil
 }
 
 func setRow(sw *excelize.StreamWriter, row int, values []interface{}) error {
@@ -280,28 +304,33 @@ func excelCell(f dto.BaseExportField, v interface{}, st styles, paths map[string
 		if b, ok := v.(bool); ok {
 			return b, false
 		}
-	case "date":
-		if t, ok := toTime(v); ok {
-			return excelize.Cell{StyleID: st.date, Value: t}, false
+	case "date", "datetime":
+		style := st.date
+		if f.UIDT == "datetime" {
+			style = st.datetime
 		}
-	case "datetime":
 		if t, ok := toTime(v); ok {
-			return excelize.Cell{StyleID: st.datetime, Value: t}, false
+			return excelize.Cell{StyleID: style, Value: t}, false
 		}
 	case "attachment":
-		var out []string
-		for _, ref := range toStrings(v) {
-			if p, ok := paths[ref]; ok {
-				out = append(out, p)
-			}
-		}
-		return text(strings.Join(out, joiner))
+		return text(strings.Join(xlsxAttachmentPaths(v, paths), joiner))
 	case "json":
 		if raw, err := json.Marshal(v); err == nil {
 			return text(string(raw))
 		}
 	}
 	return text(valueText(v))
+}
+
+// xlsxAttachmentPaths returns the paths of the packed files the refs point at
+func xlsxAttachmentPaths(v interface{}, paths map[string]string) []string {
+	var out []string
+	for _, ref := range toStrings(v) {
+		if p, ok := paths[ref]; ok {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // text cleans a text cell and cuts it to what a cell can hold

@@ -95,8 +95,8 @@ var checkCategories = map[string]bool{"number_date": true, "text": true, "compar
 
 var sha256Pattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 
-// longer reports whether s has more than max characters.
-func longer(s string, max int) bool { return utf8.RuneCountInString(s) > max }
+// longer reports whether s has more than limit characters.
+func longer(s string, limit int) bool { return utf8.RuneCountInString(s) > limit }
 
 // tooLongProblem is the problem for a name over the limit: where it is, what it is (a table name, a field name ...),
 // the start of it, how long it is and what the limit is, so the user can find it and knows how much to cut
@@ -418,22 +418,27 @@ func collectRowIDs(plan *importPlan, data *dto.BaseExportData, problems *problem
 		if want, ok := data.RowCounts[tkey]; ok && want != len(rows.Rows) {
 			problems.add("data.row_counts[%s] is %d but the table has %d rows", tkey, want, len(rows.Rows))
 		}
-		for i, r := range rows.Rows {
-			if r.RID == "" {
-				problems.add("data.tables.%s.rows[%d]: _rid is required", tkey, i)
-				continue
-			}
-			if longer(r.RID, maxRIDLength) {
-				problems.add("data.tables.%s.rows[%d]: _rid is longer than %d characters", tkey, i, maxRIDLength)
-				continue
-			}
-			if prev, dup := rids[r.RID]; dup {
-				problems.add("data.tables.%s.rows[%d]: _rid %q is already used in table %s", tkey, i, r.RID, prev)
-			}
-			rids[r.RID] = tkey
-		}
+		auxCollectTableRIDs(tkey, rows.Rows, rids, problems)
 	}
 	return rids
+}
+
+// auxCollectTableRIDs checks the _rid of the rows of one table and records them in rids.
+func auxCollectTableRIDs(tkey string, rows []dto.BaseExportRow, rids map[string]string, problems *problemList) {
+	for i, r := range rows {
+		if r.RID == "" {
+			problems.add("data.tables.%s.rows[%d]: _rid is required", tkey, i)
+			continue
+		}
+		if longer(r.RID, maxRIDLength) {
+			problems.add("data.tables.%s.rows[%d]: _rid is longer than %d characters", tkey, i, maxRIDLength)
+			continue
+		}
+		if prev, dup := rids[r.RID]; dup {
+			problems.add("data.tables.%s.rows[%d]: _rid %q is already used in table %s", tkey, i, r.RID, prev)
+		}
+		rids[r.RID] = tkey
+	}
 }
 
 // cellChecker checks the cells of the rows: rids is every _rid -> its table, refs the refs of the attachment files, and

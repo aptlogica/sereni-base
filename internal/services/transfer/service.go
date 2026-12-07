@@ -30,7 +30,7 @@ const (
 
 // rowCreator is implemented by the table service; it validates values per column and sets the audit fields.
 type rowCreator interface {
-	CreateRowsWithValues(ctx context.Context, schemaName string, modelID string, rowsInput []map[string]interface{}, createdBy string, updatedBy string) ([]dto.RecordResponse, error)
+	CreateRowsWithValues(ctx context.Context, schemaName, modelID string, rowsInput []map[string]interface{}, createdBy, updatedBy string) ([]dto.RecordResponse, error)
 }
 
 type baseTransferService struct {

@@ -24,12 +24,7 @@ func TestViewSettingsOfEveryViewTypeSurviveExportAndImport(t *testing.T) {
 	ctx := context.Background()
 	cols, err := c.db.GetColumnsByModelID(ctx, "s", c.customers)
 	must(t, err)
-	var name dto.ColumnResponse
-	for _, col := range cols {
-		if col.Title == "Name" {
-			name = col
-		}
-	}
+	name := txColumnTitledName(cols)
 	recs, err := c.db.GetAllRecords(ctx, "s", c.customers)
 	must(t, err)
 	if len(recs.Records) < 2 {
@@ -39,19 +34,8 @@ func TestViewSettingsOfEveryViewTypeSurviveExportAndImport(t *testing.T) {
 
 	model, _ := uuid.Parse(c.customers)
 	base, _ := uuid.Parse(c.baseID)
-	byName := func() map[string]interface{} {
-		return map[string]interface{}{
-			"filters": []interface{}{map[string]interface{}{"column": name.ColumnName, "operator": "contains", "value": "a"}},
-			"sorts":   []interface{}{map[string]interface{}{"column": name.ColumnName, "direction": "asc"}},
-		}
-	}
 	add := func(title, typ string, extra map[string]interface{}) {
-		meta := byName()
-		for k, v := range extra {
-			meta[k] = v
-		}
-		_, err := c.db.CreateView(ctx, "s", dto.CreateViewRequest{ModelID: model, BaseID: base, Title: title, Type: typ, OrderIndex: ptr(20.0), Meta: &meta})
-		must(t, err)
+		txAddView(t, c, name, model, base, title, typ, extra)
 	}
 	add("T grid", "grid", map[string]interface{}{
 		"groupBy":      []interface{}{map[string]interface{}{"id": "g1", "column": name.ColumnName, "direction": "asc"}},
@@ -76,12 +60,7 @@ func TestViewSettingsOfEveryViewTypeSurviveExportAndImport(t *testing.T) {
 	newModel := tableOf(c, res.BaseID, "Customers")
 	newCols, err := c.db.GetColumnsByModelID(ctx, "s", newModel)
 	must(t, err)
-	var nn dto.ColumnResponse
-	for _, col := range newCols {
-		if col.Title == "Name" {
-			nn = col
-		}
-	}
+	nn := txColumnTitledName(newCols)
 	newRecs, err := c.db.GetAllRecords(ctx, "s", newModel)
 	must(t, err)
 	views, err := c.db.GetViewsByModelID(ctx, "s", newModel)
@@ -92,27 +71,74 @@ func TestViewSettingsOfEveryViewTypeSurviveExportAndImport(t *testing.T) {
 			meta[v.Title] = *v.Meta
 		}
 	}
-	column := func(view, key string) interface{} {
-		list, _ := meta[view][key].([]interface{})
-		if len(list) != 1 {
-			t.Fatalf("%s: %s = %v", view, key, meta[view][key])
-		}
-		return list[0].(map[string]interface{})["column"]
+	txCheckViewColumns(t, meta, nn)
+	txCheckViewFieldIDs(t, meta, nn)
+
+	// the cards keep their order, named by the new row ids
+	order, _ := meta["T kanban"]["cardOrder"].(map[string]interface{})
+	cards, _ := order["Stack"].([]interface{})
+	if len(cards) != 2 {
+		t.Fatalf("cardOrder = %v", meta["T kanban"]["cardOrder"])
 	}
+	newFirst, newSecond := cellText(newRecs.Records[0]["id"]), cellText(newRecs.Records[1]["id"])
+	if cards[0] != newSecond || cards[1] != newFirst {
+		t.Errorf("cardOrder = %v, want [%s %s]", cards, newSecond, newFirst)
+	}
+}
+
+func txColumnTitledName(cols []dto.ColumnResponse) dto.ColumnResponse {
+	var name dto.ColumnResponse
+	for _, col := range cols {
+		if col.Title == "Name" {
+			name = col
+		}
+	}
+	return name
+}
+
+// txAddView creates a view of the given type with a filter and a sort on the column, plus the extra settings.
+func txAddView(t *testing.T, c *crm, name dto.ColumnResponse, model, base uuid.UUID, title, typ string, extra map[string]interface{}) {
+	t.Helper()
+	meta := map[string]interface{}{
+		"filters": []interface{}{map[string]interface{}{"column": name.ColumnName, "operator": "contains", "value": "a"}},
+		"sorts":   []interface{}{map[string]interface{}{"column": name.ColumnName, "direction": "asc"}},
+	}
+	for k, v := range extra {
+		meta[k] = v
+	}
+	_, err := c.db.CreateView(context.Background(), "s", dto.CreateViewRequest{ModelID: model, BaseID: base, Title: title, Type: typ, OrderIndex: ptr(20.0), Meta: &meta})
+	must(t, err)
+}
+
+func txViewColumn(t *testing.T, meta map[string]map[string]interface{}, view, key string) interface{} {
+	t.Helper()
+	list, _ := meta[view][key].([]interface{})
+	if len(list) != 1 {
+		t.Fatalf("%s: %s = %v", view, key, meta[view][key])
+	}
+	return list[0].(map[string]interface{})["column"]
+}
+
+func txCheckViewColumns(t *testing.T, meta map[string]map[string]interface{}, nn dto.ColumnResponse) {
+	t.Helper()
 	for _, view := range []string{"T grid", "T kanban", "T gallery", "T calendar", "T gantt"} {
 		for _, key := range []string{"filters", "sorts"} {
-			if got := column(view, key); got != nn.ColumnName {
+			if got := txViewColumn(t, meta, view, key); got != nn.ColumnName {
 				t.Errorf("%s %s column = %v, want %q", view, key, got, nn.ColumnName)
 			}
 		}
 	}
-	if got := column("T grid", "groupBy"); got != nn.ColumnName {
+	if got := txViewColumn(t, meta, "T grid", "groupBy"); got != nn.ColumnName {
 		t.Errorf("grid groupBy column = %v, want %q", got, nn.ColumnName)
 	}
 	widths, _ := meta["T grid"]["columnWidths"].(map[string]interface{})
 	if widths[nn.ColumnName] != 222.0 || widths[nn.ID.String()] != 222.0 || len(widths) != 2 {
 		t.Errorf("columnWidths = %v, want %q and %q", widths, nn.ColumnName, nn.ID)
 	}
+}
+
+func txCheckViewFieldIDs(t *testing.T, meta map[string]map[string]interface{}, nn dto.ColumnResponse) {
+	t.Helper()
 	id := nn.ID.String()
 	for view, key := range map[string]string{"T kanban": "view_target_field", "T gallery": "attachment_field_id", "T calendar": "date_field_id"} {
 		if meta[view][key] != id {
@@ -127,17 +153,6 @@ func TestViewSettingsOfEveryViewTypeSurviveExportAndImport(t *testing.T) {
 	}
 	if list, _ := meta["T form"]["fieldConfig"].([]interface{}); len(list) != 1 || list[0].(map[string]interface{})["id"] != id {
 		t.Errorf("form fieldConfig = %v", meta["T form"]["fieldConfig"])
-	}
-
-	// the cards keep their order, named by the new row ids
-	order, _ := meta["T kanban"]["cardOrder"].(map[string]interface{})
-	cards, _ := order["Stack"].([]interface{})
-	if len(cards) != 2 {
-		t.Fatalf("cardOrder = %v", meta["T kanban"]["cardOrder"])
-	}
-	newFirst, newSecond := cellText(newRecs.Records[0]["id"]), cellText(newRecs.Records[1]["id"])
-	if cards[0] != newSecond || cards[1] != newFirst {
-		t.Errorf("cardOrder = %v, want [%s %s]", cards, newSecond, newFirst)
 	}
 }
 

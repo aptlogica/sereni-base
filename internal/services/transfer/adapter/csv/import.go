@@ -37,30 +37,15 @@ func (csvAdapter) Import(_ context.Context, in io.Reader, size int64, opt adapte
 	if limit <= 0 {
 		limit = adapter.DefaultMaxImportBytes
 	}
-	ra, ok := in.(io.ReaderAt)
-	if !ok {
-		return nil, errors.New("the file could not be read")
-	}
-	zr, err := zip.NewReader(ra, size)
+	zr, err := csvxOpenZip(in, size)
 	if err != nil {
-		return nil, errors.New("the file is not a valid zip")
+		return nil, err
 	}
 
-	var tableFiles []*zip.File
-	zipFiles := map[string]*zip.File{}
-	for _, f := range zr.File {
-		if f.FileInfo().IsDir() {
-			continue
-		}
-		zipFiles[f.Name] = f
-		if isTableFile(f.Name) {
-			tableFiles = append(tableFiles, f)
-		}
+	tableFiles, zipFiles, err := csvxCollectTableFiles(zr)
+	if err != nil {
+		return nil, err
 	}
-	if len(tableFiles) == 0 {
-		return nil, errors.New("the zip has no .csv file")
-	}
-	sort.SliceStable(tableFiles, func(i, j int) bool { return tableFiles[i].Name < tableFiles[j].Name })
 
 	model := &dto.BaseExportFile{
 		Base:   dto.BaseExportBase{Title: baseTitleFromFilename(opt.Filename)},
@@ -78,23 +63,11 @@ func (csvAdapter) Import(_ context.Context, in io.Reader, size int64, opt adapte
 		return nil, err
 	}
 	for i, f := range tableFiles {
-		if int64(f.UncompressedSize64) > limit {
-			return nil, fmt.Errorf("%s in the zip is too large", f.Name)
-		}
-		records, lines, err := readRecords(f, limit)
+		records, lines, shape, err := csvxReadTable(f, limit, opt)
 		if err != nil {
-			return nil, fmt.Errorf("%s could not be read: %v", f.Name, err)
+			return nil, err
 		}
-		// what the review chose for this file: only some columns, and their titles and types
-		var shape *tableShape
-		if opt.Config != nil {
-			if fileCfg, chosen := opt.Config.Tables[f.Name]; chosen {
-				if records, shape, err = shapeTable(f.Name, records, fileCfg); err != nil {
-					return nil, err
-				}
-			}
-		}
-		table, rows := buildTable(i, f.Name, records, lines, usedKeys, refs, source, shape)
+		table, rows := buildTable(tableInput{index: i, fileName: f.Name, records: records, lines: lines, shape: shape}, usedKeys, refs, source)
 		model.Schema.Tables = append(model.Schema.Tables, table)
 		model.Data.Tables[table.Key] = dto.BaseExportTableRow{Rows: rows}
 		model.Data.RowCounts[table.Key] = len(rows)
@@ -105,6 +78,60 @@ func (csvAdapter) Import(_ context.Context, in io.Reader, size int64, opt adapte
 		attachments = ziputil.NewZipSource(zr)
 	}
 	return &adapter.ImportResult{File: model, Attachments: attachments, Source: source}, nil
+}
+
+// csvxOpenZip opens the input as a zip; it must be an io.ReaderAt
+func csvxOpenZip(in io.Reader, size int64) (*zip.Reader, error) {
+	ra, ok := in.(io.ReaderAt)
+	if !ok {
+		return nil, errors.New("the file could not be read")
+	}
+	zr, err := zip.NewReader(ra, size)
+	if err != nil {
+		return nil, errors.New("the file is not a valid zip")
+	}
+	return zr, nil
+}
+
+// csvxCollectTableFiles returns the table files (sorted by name) and every file of the zip by name
+func csvxCollectTableFiles(zr *zip.Reader) ([]*zip.File, map[string]*zip.File, error) {
+	var tableFiles []*zip.File
+	zipFiles := map[string]*zip.File{}
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		zipFiles[f.Name] = f
+		if isTableFile(f.Name) {
+			tableFiles = append(tableFiles, f)
+		}
+	}
+	if len(tableFiles) == 0 {
+		return nil, nil, errors.New("the zip has no .csv file")
+	}
+	sort.SliceStable(tableFiles, func(i, j int) bool { return tableFiles[i].Name < tableFiles[j].Name })
+	return tableFiles, zipFiles, nil
+}
+
+// csvxReadTable reads the records of one table file and applies what the review chose for it
+func csvxReadTable(f *zip.File, limit int64, opt adapter.ImportOptions) ([][]string, []int, *tableShape, error) {
+	if int64(f.UncompressedSize64) > limit {
+		return nil, nil, nil, fmt.Errorf("%s in the zip is too large", f.Name)
+	}
+	records, lines, err := readRecords(f, limit)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("%s could not be read: %v", f.Name, err)
+	}
+	// what the review chose for this file: only some columns, and their titles and types
+	var shape *tableShape
+	if opt.Config != nil {
+		if fileCfg, chosen := opt.Config.Tables[f.Name]; chosen {
+			if records, shape, err = shapeTable(f.Name, records, fileCfg); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+	}
+	return records, lines, shape, nil
 }
 
 // isTableFile reports whether a zip entry is a table: a .csv that is not inside attachments/
@@ -223,8 +250,8 @@ func fieldTitles(header []string) []string {
 }
 
 // buildTable turns the records of one file into a table and its rows
-func buildTable(index int, fileName string, records [][]string, lines []int, usedKeys map[string]bool, refs *attachmentIndex, source *dto.ImportSource, shape *tableShape) (dto.BaseExportTable, []dto.BaseExportRow) {
-	in := tableInput{index: index, fileName: fileName, title: uniqueTableTitle(index, fileName, usedKeys), records: records, lines: lines, shape: shape}
+func buildTable(in tableInput, usedKeys map[string]bool, refs *attachmentIndex, source *dto.ImportSource) (dto.BaseExportTable, []dto.BaseExportRow) {
+	in.title = uniqueTableTitle(in.index, in.fileName, usedKeys)
 	return buildTitledTable(in, usedKeys, refs, source)
 }
 
