@@ -1050,7 +1050,7 @@ func (s tableManagementService) addLookupColumnInRelation(
 	ctx context.Context,
 	schemaName,
 	entityRole,
-	relationID string,
+	relationID,
 	lookupColumnName string,
 ) error {
 	relationData, err := s.relationshipService.GetRelationByID(ctx, relationID, schemaName)
@@ -1084,7 +1084,7 @@ func (s tableManagementService) removeLookupColumnInRelation(
 	ctx context.Context,
 	schemaName,
 	entityRole,
-	relationID string,
+	relationID,
 	lookupColumnName string,
 ) error {
 	relationData, err := s.relationshipService.GetRelationByID(ctx, relationID, schemaName)

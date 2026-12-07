@@ -1060,7 +1060,7 @@ func (r *importRun) createView(ctx context.Context, pv planView, now time.Time) 
 	// The table's own default view is reused, so the new table does not get a second one
 	if def := r.defaultView[v.Table]; def != nil && v.Type == "grid" && v.Title == def.Title {
 		r.defaultView[v.Table] = nil
-		return r.impUpdateDefaultView(ctx, def.ID.String(), v, meta, order, now, hasOrder, orderMeta)
+		return r.impUpdateDefaultView(ctx, def.ID.String(), v, meta, order, now, orderMeta)
 	}
 	created, err := r.s.tableService.CreateView(ctx, r.schema, dto.CreateViewRequest{
 		ModelID:     model.ID,
@@ -1086,8 +1086,9 @@ func (r *importRun) createView(ctx context.Context, pv planView, now time.Time) 
 	return nil
 }
 
-// impUpdateDefaultView writes the view of the file onto the default view of its table
-func (r *importRun) impUpdateDefaultView(ctx context.Context, viewID string, v dto.BaseExportView, meta map[string]interface{}, order float64, now time.Time, hasOrder bool, orderMeta map[string]interface{}) error {
+// impUpdateDefaultView writes the view of the file onto the default view of its table. orderMeta is the meta of the
+// view with its cardOrder, which is kept for restoreCardOrder when the view has one.
+func (r *importRun) impUpdateDefaultView(ctx context.Context, viewID string, v dto.BaseExportView, meta map[string]interface{}, order float64, now time.Time, orderMeta map[string]interface{}) error {
 	if _, err := r.s.tableService.UpdateView(ctx, r.schema, viewID, dto.ViewUpdate{
 		Meta: &meta, OrderIndex: &order, UpdatedBy: r.userID, UpdatedAt: now,
 	}); err != nil {
@@ -1098,7 +1099,7 @@ func (r *importRun) impUpdateDefaultView(ctx context.Context, viewID string, v d
 		return nil
 	}
 	r.viewsCreated++
-	if hasOrder {
+	if _, hasOrder := orderMeta["cardOrder"]; hasOrder {
 		r.cardOrders = append(r.cardOrders, pendingCardOrder{viewID: viewID, meta: orderMeta})
 	}
 	return nil

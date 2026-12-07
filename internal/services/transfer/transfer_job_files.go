@@ -92,9 +92,23 @@ type localExportFiles struct {
 // NewLocalTransferFileStore keeps the export zips in a folder of this machine. Only for a single server.
 func NewLocalTransferFileStore(dir string) TransferFileStore {
 	if dir == "" {
-		dir = filepath.Join(os.TempDir(), "sbase-exports")
+		dir = defaultTransferDir()
 	}
 	return &localExportFiles{dir: dir}
+}
+
+// defaultTransferDir is the folder used when none is configured. It is private to the user running the server, not a
+// fixed folder in the shared temp directory, which any local user could create first. The files must outlive a
+// restart, so it is the same folder each time: the user's cache directory. Only when the machine has none (no HOME) is
+// a new private folder made in the temp directory, and as a last resort a folder of the working directory.
+func defaultTransferDir() string {
+	if cache, err := os.UserCacheDir(); err == nil {
+		return filepath.Join(cache, "sbase-exports")
+	}
+	if dir, err := os.MkdirTemp("", "sbase-exports-"); err == nil {
+		return dir
+	}
+	return "sbase-exports"
 }
 
 // path maps a key to a file inside dir; it never leaves dir, whatever the key holds. The folders of a key become part

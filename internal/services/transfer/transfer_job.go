@@ -105,10 +105,11 @@ type transferJobService struct {
 	now     func() time.Time
 
 	// start serializes the per-user check and the insert, so two clicks at the same moment cannot both pass it
-	start  sync.Mutex
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	start sync.Mutex
+	// stop is closed by Stop; the running jobs and the sweep end when it is
+	stop     chan struct{}
+	stopOnce sync.Once
+	wg       sync.WaitGroup
 }
 
 // NewBaseTransferJobService builds the background export service on the database: the jobs are rows of the
@@ -124,7 +125,7 @@ func NewBaseTransferJobService(
 	cfg TransferJobSettings,
 ) interfaces.BaseTransferJobService {
 	svc := newTransferJobService(NewDBTransferJobStore(repo), files, transfer, bases, mailer, userEmail, cfg)
-	svc.Recover(svc.ctx)
+	svc.Recover(context.Background())
 	svc.wg.Add(1)
 	go svc.sweep()
 	return svc
@@ -153,20 +154,47 @@ func newTransferJobService(
 	userEmail UserEmailLookup,
 	cfg TransferJobSettings,
 ) *transferJobService {
-	ctx, cancel := context.WithCancel(context.Background())
 	registry := formats.Registry()
 	format, _ := registry.Get(sbase.Name)
 	return &transferJobService{
 		store: store, files: files, transfer: transfer, bases: bases, mailer: mailer, userEmail: userEmail,
-		cfg: cfg.withDefaults(), format: format, formats: registry, now: time.Now, ctx: ctx, cancel: cancel,
+		cfg: cfg.withDefaults(), format: format, formats: registry, now: time.Now, stop: make(chan struct{}),
 	}
 }
 
 // Stop interrupts the running exports and stops the sweep. An interrupted job stays "running" in the table until
 // the next start, which fails it (Recover).
 func (s *transferJobService) Stop() {
-	s.cancel()
+	s.stopOnce.Do(func() { close(s.stop) })
 	s.wg.Wait()
+}
+
+// stopped reports whether Stop was called
+func (s *transferJobService) stopped() bool {
+	select {
+	case <-s.stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// untilStop ends the context (it is cancelled) when Stop is called, besides when it ends by itself. A context made
+// after Stop is already ended. The returned cancel must be called, as for any context, which also ends the watching.
+func (s *transferJobService) untilStop(ctx context.Context, cancel context.CancelFunc) (context.Context, context.CancelFunc) {
+	select {
+	case <-s.stop:
+		cancel()
+	default:
+		go func() {
+			select {
+			case <-s.stop:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+	}
+	return ctx, cancel
 }
 
 // exportAdapter returns the adapter of the format a request asks for; an empty or unknown name is the SereniBase format
@@ -453,7 +481,7 @@ func (s *transferJobService) response(job tenant.TransferJob) dto.TransferJobRes
 // process runs one job: builds the zip into the file store, then tells the user. opts carries the export options
 // decided when they clicked Export; it is passed in memory.
 func (s *transferJobService) process(schemaName string, job tenant.TransferJob, opts dto.ExportBaseOptions) {
-	ctx, cancel := context.WithTimeout(s.ctx, s.cfg.Timeout)
+	ctx, cancel := s.untilStop(context.WithTimeout(context.Background(), s.cfg.Timeout))
 	defer cancel()
 	defer func() {
 		if r := recover(); r != nil {
@@ -470,7 +498,7 @@ func (s *transferJobService) process(schemaName string, job tenant.TransferJob, 
 	size, fileName, fileURL, err := s.build(ctx, schemaName, job, opts)
 	stopProgress() // before the final update, so a late save can never overwrite it
 	if err != nil {
-		if s.ctx.Err() != nil {
+		if s.stopped() {
 			return // the server is stopping; the next start fails the job (Recover)
 		}
 		s.fail(schemaName, job, err)
@@ -498,7 +526,7 @@ func (e *importFileError) Error() string { return e.msg }
 // processImport runs one import: reads the kept file into a model through the adapter and creates the base. The
 // options (the user's permission to create triggers among them) were decided when the user started the import.
 func (s *transferJobService) processImport(schemaName string, job tenant.TransferJob, opts dto.ImportBaseOptions) {
-	ctx, cancel := context.WithTimeout(s.ctx, s.cfg.Timeout)
+	ctx, cancel := s.untilStop(context.WithTimeout(context.Background(), s.cfg.Timeout))
 	defer cancel()
 	// the uploaded file is not needed once the job has read it, whatever the outcome
 	defer func() { _ = s.files.Delete(context.Background(), importFileKey(job.ID)) }()
@@ -518,7 +546,7 @@ func (s *transferJobService) processImport(schemaName string, job tenant.Transfe
 	result, err := s.runImport(ctx, schemaName, job, opts)
 	stopProgress() // before the final update, so a late save can never overwrite it
 	if err != nil {
-		if s.ctx.Err() != nil {
+		if s.stopped() {
 			return // the server is stopping; the next start fails the job (Recover)
 		}
 		s.failImport(schemaName, job, opts.Format, err)
@@ -876,10 +904,12 @@ func (s *transferJobService) sweep() {
 	defer s.wg.Done()
 	ticker := time.NewTicker(s.cfg.SweepEvery)
 	defer ticker.Stop()
+	ctx, cancel := s.untilStop(context.WithCancel(context.Background()))
+	defer cancel()
 	for {
-		s.SweepOnce(s.ctx)
+		s.SweepOnce(ctx)
 		select {
-		case <-s.ctx.Done():
+		case <-s.stop:
 			return
 		case <-ticker.C:
 		}

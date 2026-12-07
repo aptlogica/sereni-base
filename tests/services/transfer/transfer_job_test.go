@@ -1197,3 +1197,95 @@ func TestFailedImportCanBeRemoved(t *testing.T) {
 		t.Fatalf("remove: %v", err)
 	}
 }
+
+// With no folder configured the zips go to a private folder of the user, never to a fixed folder of the shared temp
+// directory; the first choice is the user's cache directory, then a new private folder, then the working directory.
+func TestLocalTransferFileStoreDefaultFolderIsPrivate(t *testing.T) {
+	put := func(t *testing.T) {
+		t.Helper()
+		store := transfer.NewLocalTransferFileStore("")
+		if _, err := store.Put(context.Background(), "exports/a.zip", strings.NewReader("zip"), 3); err != nil {
+			t.Fatal(err)
+		}
+		rc, err := store.Open(context.Background(), "exports/a.zip")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = rc.Close()
+	}
+
+	t.Run("the cache directory of the user", func(t *testing.T) {
+		cache, tmp := t.TempDir(), t.TempDir()
+		t.Setenv("XDG_CACHE_HOME", cache)
+		t.Setenv("TMPDIR", tmp)
+		put(t)
+		if _, err := os.Stat(filepath.Join(cache, "sbase-exports", "exports__a.zip")); err != nil {
+			t.Fatalf("the file is not in the cache directory: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(tmp, "sbase-exports")); err == nil {
+			t.Fatal("the shared temp directory holds a fixed sbase-exports folder")
+		}
+	})
+
+	t.Run("a new private folder when there is no cache directory", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("XDG_CACHE_HOME", "")
+		t.Setenv("HOME", "")
+		t.Setenv("TMPDIR", tmp)
+		put(t)
+		entries, err := os.ReadDir(tmp)
+		if err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), "sbase-exports-") {
+			t.Fatalf("expected one random sbase-exports-* folder in the temp directory, got %v (%v)", entries, err)
+		}
+		if info, _ := entries[0].Info(); info.Mode().Perm() != 0o700 {
+			t.Fatalf("the folder is %v, want 0700", info.Mode().Perm())
+		}
+	})
+
+	t.Run("the working directory when nothing else works", func(t *testing.T) {
+		work := t.TempDir()
+		old, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chdir(work); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chdir(old) })
+		t.Setenv("XDG_CACHE_HOME", "")
+		t.Setenv("HOME", "")
+		t.Setenv("TMPDIR", filepath.Join(work, "missing"))
+		put(t)
+		if _, err := os.Stat(filepath.Join(work, "sbase-exports", "exports__a.zip")); err != nil {
+			t.Fatalf("the file is not in the working directory: %v", err)
+		}
+	})
+}
+
+// A job started after Stop ends at once, as one that was running when Stop came: its context is already ended, the
+// job stays "running" for the next start (Recover) and nothing is sent.
+func TestAJobStartedAfterStopEndsAtOnce(t *testing.T) {
+	f := newJobFixture(t, transfer.TransferJobSettings{}, nil)
+	f.exporter.gate = make(chan struct{}) // the export would never finish by itself
+	stopper := f.svc.(interface{ Stop() })
+	stopper.Stop()
+
+	job := start(t, f, "user-1")
+	done := make(chan struct{})
+	go func() {
+		stopper.Stop() // stopping again waits for the job to end
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a job started after Stop did not end")
+	}
+	got, _ := f.store.Get(context.Background(), constant.MasterDatabase, job.ID)
+	if got.Status != "running" {
+		t.Fatalf("status = %s, want running (the next start fails it)", got.Status)
+	}
+	if len(f.mailer.emails()) != 0 {
+		t.Fatal("an interrupted export sends nothing")
+	}
+}
