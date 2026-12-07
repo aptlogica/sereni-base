@@ -91,7 +91,7 @@ func TestCSVImportConfigKeepsTheOrderOfTheFileAndAnUnnamedFileWhole(t *testing.T
 }
 
 func TestCSVImportConfigSupportsEveryTypeOfTheSingleReview(t *testing.T) {
-	types := []string{"text", "longText", "number", "decimal", "boolean", "currency", "percent", "year", "email", "phoneNumber", "url", "rating", "json"}
+	types := []string{"text", "longText", "number", "decimal", "boolean", "currency", "percent", "year", "email", "phoneNumber", "url", "rating", "json", "date", "datetime", "time"}
 	for _, uidt := range types {
 		_, err := importCSVWithConfig(t,
 			map[string]string{"a.csv": "c\nv\n"},
@@ -194,7 +194,7 @@ func TestCSVImportConfigRefusesWhatItCannotApply(t *testing.T) {
 		{"a file that is not uploaded", map[string]dto.CSVTableConfig{"zzz.csv": columns(dto.ColumnConfig{ColumnName: "x", UIDT: "text"})}, "zzz.csv"},
 		{"no column", map[string]dto.CSVTableConfig{"a.csv": columns()}, "choose at least one column"},
 		{"a column that is not in the file", map[string]dto.CSVTableConfig{"a.csv": columns(dto.ColumnConfig{ColumnName: "nope", UIDT: "text"})}, `no column "nope"`},
-		{"a type that is not supported", map[string]dto.CSVTableConfig{"a.csv": columns(dto.ColumnConfig{ColumnName: "x", UIDT: "date"})}, "not supported"},
+		{"a type that is not supported", map[string]dto.CSVTableConfig{"a.csv": columns(dto.ColumnConfig{ColumnName: "x", UIDT: "select"})}, "not supported"},
 		{"the same column twice", map[string]dto.CSVTableConfig{"a.csv": columns(dto.ColumnConfig{ColumnName: "x", UIDT: "text"}, dto.ColumnConfig{ColumnName: "x", UIDT: "text"})}, `no column "x"`},
 	}
 	for _, tc := range cases {
@@ -254,4 +254,41 @@ func TestCSVImportConfigAttachmentCellWithAFileThatIsNotInTheZipLeavesOutTheRowA
 	require.Len(t, res.Source.Rejected, 1)
 	assert.Equal(t, 3, res.Source.Rejected[0].Line)
 	assert.Contains(t, res.Source.Rejected[0].Reason, "Column 'file' [attachment]: 'attachments/missing.png' is not a file in the attachments folder of the zip")
+}
+
+func TestCSVImportConfigReadsDatesDateTimesAndTimes(t *testing.T) {
+	res, err := importCSVWithConfig(t,
+		map[string]string{"a.csv": "d,dt,tm\n02/01/2026,2026-12-31 18:30,6:30 PM\n2026-03-04,2026-12-31T18:30:00+05:30,08:05\n"},
+		tableOf(map[string]dto.CSVTableConfig{"a.csv": columns(
+			dto.ColumnConfig{ColumnName: "d", Title: "d", UIDT: "date"},
+			dto.ColumnConfig{ColumnName: "dt", Title: "dt", UIDT: "datetime"},
+			dto.ColumnConfig{ColumnName: "tm", Title: "tm", UIDT: "time"},
+		)}))
+	require.NoError(t, err)
+	tbl := res.File.Schema.Tables[0]
+	assert.Equal(t, "date", fieldByTitle(t, tbl, "d").UIDT)
+	rows := res.File.Data.Tables[tbl.Key].Rows
+	require.Len(t, rows, 2)
+	d, dt, tm := fieldByTitle(t, tbl, "d").Key, fieldByTitle(t, tbl, "dt").Key, fieldByTitle(t, tbl, "tm").Key
+	assert.Equal(t, "2026-01-02", rows[0].Values[d])
+	assert.Equal(t, "2026-12-31T18:30:00Z", rows[0].Values[dt])
+	assert.Equal(t, "18:30:00", rows[0].Values[tm])
+	assert.Equal(t, "2026-03-04", rows[1].Values[d])
+	assert.Equal(t, "2026-12-31T13:00:00Z", rows[1].Values[dt])
+	assert.Equal(t, "08:05:00", rows[1].Values[tm])
+}
+
+func TestCSVImportConfigLeavesOutARowWithADateThatCannotBeRead(t *testing.T) {
+	res, err := importCSVWithConfig(t,
+		map[string]string{"a.csv": "d,tm\n2026-02-30,10:00\n2026-02-28,25:00\n2026-02-28,10:00\n"},
+		tableOf(map[string]dto.CSVTableConfig{"a.csv": columns(
+			dto.ColumnConfig{ColumnName: "d", Title: "Day", UIDT: "date"},
+			dto.ColumnConfig{ColumnName: "tm", Title: "tm", UIDT: "time"},
+		)}))
+	require.NoError(t, err)
+	tbl := res.File.Schema.Tables[0]
+	require.Len(t, res.File.Data.Tables[tbl.Key].Rows, 1)
+	require.Len(t, res.Source.Rejected, 2)
+	assert.Equal(t, "Column 'Day' [date]: Column type 'date' expects a date like 2026-12-31, got '2026-02-30'", res.Source.Rejected[0].Reason)
+	assert.Contains(t, res.Source.Rejected[1].Reason, "Column 'tm' [time]: Column type 'time' expects a time like 18:30 or 18:30:00, got '25:00'")
 }

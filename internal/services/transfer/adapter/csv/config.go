@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/services/transfer/adapter/datetext"
 )
 
 // tableShape is what the review chose for one file, after the columns that were left out have been dropped: for each
@@ -24,7 +25,7 @@ type tableShape struct {
 }
 
 // supportedConfigTypes are the field types a review can choose, the ones the Single CSV review offers
-var supportedConfigTypes = []string{"text", "longText", "number", "decimal", "boolean", "currency", "percent", "year", "email", "phoneNumber", "url", "rating", "json", "attachment"}
+var supportedConfigTypes = []string{"text", "longText", "number", "decimal", "boolean", "currency", "percent", "year", "email", "phoneNumber", "url", "rating", "json", "date", "datetime", "time", "attachment"}
 
 // checkConfigFiles refuses a config that names a file that is not among the table files of the upload (by the name of
 // the file in the zip), so a typo is reported instead of silently importing the file whole
@@ -219,10 +220,33 @@ func columnTypeFor(uidt string) (columnType, bool) {
 		return numberColumn(uidt, parseRatingCell), true
 	case "boolean":
 		return booleanColumn(uidt), true
+	case "date":
+		return dateColumn(uidt, "a date like 2026-12-31", datetext.Date), true
+	case "datetime":
+		return dateColumn(uidt, "a date and time like 2026-12-31 18:30", datetext.DateTime), true
+	case "time":
+		return dateColumn(uidt, "a time like 18:30 or 18:30:00", datetext.Time), true
 	case "attachment":
 		return attachmentConfigColumn(), true
 	}
 	return columnType{}, false
+}
+
+// dateColumn is a date, a date and time, or a time of day: the cell is read by datetext and stored in its one form
+func dateColumn(uidt, expects string, read func(string) (string, bool)) columnType {
+	return columnType{
+		uidt: uidt,
+		convert: func(cell string, _ *attachmentIndex) (interface{}, bool) {
+			out, ok := read(cell)
+			return out, ok
+		},
+		problem: func(cell string) string {
+			if _, ok := read(cell); ok {
+				return ""
+			}
+			return fmt.Sprintf("Column type '%s' expects %s, got '%s'", uidt, expects, cell)
+		},
+	}
 }
 
 // parseIntegerCell reads a whole number that fits the database integer

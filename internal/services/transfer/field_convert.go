@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/aptlogica/sereni-base/internal/services/transfer/adapter/datetext"
 )
 
 // The type of a field can be changed in the review of a Sereni Base import. This file holds what a change means for the
@@ -20,7 +22,7 @@ import (
 // services/base-ui/src/components/modals/importer/__tests__/sbase_field_types.json are run by both.
 
 // importFieldTypes are the types the other reviews offer; a field may become any of them (or keep the type of the file)
-var importFieldTypes = []string{"text", "longText", "number", "decimal", "boolean", "currency", "percent", "year", "email", "phoneNumber", "url", "rating", "json"}
+var importFieldTypes = []string{"text", "longText", "number", "decimal", "boolean", "currency", "percent", "year", "email", "phoneNumber", "url", "rating", "json", "date", "datetime", "time"}
 
 // plainTextSeparator joins the values of a cell that held several (the rows of a link, the files of an attachment)
 const plainTextSeparator = ", "
@@ -139,6 +141,8 @@ func typeLabel(uidt string) string {
 		return "URL"
 	case "json":
 		return "JSON"
+	case "datetime":
+		return "Date time"
 	}
 	if uidt == "" {
 		return ""
@@ -231,6 +235,8 @@ func convertCell(to string, v interface{}) (interface{}, error) {
 		return convertPattern(to, v)
 	case "json":
 		return convertJSON(v)
+	case "date", "datetime", "time":
+		return convertDateText(to, v)
 	}
 	return v, nil
 }
@@ -286,6 +292,27 @@ func convertPattern(to string, v interface{}) (interface{}, error) {
 		return nil, fmt.Errorf("the value %q is not a valid %s", cellText(v), typeLabel(to))
 	}
 	return text, nil
+}
+
+// convertDateText reads a date, a date and time, or a time of day from a text, and writes it the way the field stores it
+func convertDateText(to string, v interface{}) (interface{}, error) {
+	text, isText := v.(string)
+	if isText {
+		var out string
+		var ok bool
+		switch to {
+		case "date":
+			out, ok = datetext.Date(text)
+		case "datetime":
+			out, ok = datetext.DateTime(text)
+		default:
+			out, ok = datetext.Time(text)
+		}
+		if ok {
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("the value %q cannot be read as %s", cellText(v), typeLabel(to))
 }
 
 // convertJSON parses a text as JSON; any other value stays as it is
