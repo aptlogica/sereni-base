@@ -1049,7 +1049,7 @@ func (s tableManagementService) createRelationRecord(
 func (s tableManagementService) addLookupColumnInRelation(
 	ctx context.Context,
 	schemaName,
-	entityRole string,
+	entityRole,
 	relationID string,
 	lookupColumnName string,
 ) error {
@@ -1083,7 +1083,7 @@ func (s tableManagementService) addLookupColumnInRelation(
 func (s tableManagementService) removeLookupColumnInRelation(
 	ctx context.Context,
 	schemaName,
-	entityRole string,
+	entityRole,
 	relationID string,
 	lookupColumnName string,
 ) error {
@@ -3034,7 +3034,7 @@ func (s tableManagementService) uploadAssets(ctx context.Context, schemaName str
 func (s tableManagementService) getColumnNameAndTableName(
 	ctx context.Context,
 	schemaName,
-	columnId string,
+	columnId,
 	modelId string,
 ) (string, string, error) {
 	columnData, err := s.GetColumnById(ctx, schemaName, columnId)

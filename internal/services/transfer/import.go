@@ -30,7 +30,6 @@ type rowRef struct {
 // importRun holds the state of one import: what was created so far and the map from file keys to new ids.
 type importRun struct {
 	s           *baseTransferService
-	ctx         context.Context
 	schema      string
 	workspaceID string
 	userID      string
@@ -130,7 +129,7 @@ func (s *baseTransferService) ImportBase(ctx context.Context, schemaName, worksp
 		return dto.ImportBaseResult{}, &dto.ImportValidationError{Problems: problems}
 	}
 
-	run := s.newImportRun(ctx, schemaName, workspaceID, userID, plan, file, opts)
+	run := s.newImportRun(schemaName, workspaceID, userID, plan, file, opts)
 	run.result = dto.ImportBaseResult{
 		Format: firstNonEmpty(opts.Format, "sbase"),
 		Title:  firstNonEmpty(opts.Title, file.Base.Title),
@@ -144,8 +143,8 @@ func (s *baseTransferService) ImportBase(ctx context.Context, schemaName, worksp
 		run.leaveOutAutomations(file)
 	}
 
-	if err := run.execute(); err != nil {
-		run.rollback()
+	if err := run.execute(ctx); err != nil {
+		run.rollback(ctx)
 		// what was recorded before the failure goes in the log of the failed import
 		return dto.ImportBaseResult{}, &importAborted{err: err, entries: run.entriesText()}
 	}
@@ -181,9 +180,9 @@ func (r *importRun) leaveOutAutomations(file *dto.BaseExportFile) {
 }
 
 // newImportRun sets up the state of an import of a file that passed validation
-func (s *baseTransferService) newImportRun(ctx context.Context, schemaName, workspaceID, userID string, plan *importPlan, file *dto.BaseExportFile, opts dto.ImportBaseOptions) *importRun {
+func (s *baseTransferService) newImportRun(schemaName, workspaceID, userID string, plan *importPlan, file *dto.BaseExportFile, opts dto.ImportBaseOptions) *importRun {
 	run := &importRun{
-		s: s, ctx: ctx, schema: schemaName, workspaceID: workspaceID, userID: userID,
+		s: s, schema: schemaName, workspaceID: workspaceID, userID: userID,
 		plan:          plan,
 		includeData:   opts.IncludeData && file.Data != nil,
 		systemColumns: opts.IncludeSystemColumns && opts.IncludeData && file.Data != nil,
@@ -262,11 +261,11 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func (r *importRun) execute() error {
+func (r *importRun) execute(ctx context.Context) error {
 	// weight is the share of the whole import a step is expected to take, for the progress percentage. The structure steps
 	// are quick and the rows are the long part, so the rows weigh most: the bar then climbs through them instead of jumping
 	type step struct {
-		run    func() error
+		run    func(context.Context) error
 		weight int
 		// what the step does, for the error log when it fails ("creating the tables")
 		what string
@@ -299,15 +298,15 @@ func (r *importRun) execute() error {
 	done := 0
 	for i, st := range steps {
 		r.progressFrom, r.progressTo = done*99/total, (done+st.weight)*99/total
-		started := r.ctx.Err() == nil
+		started := ctx.Err() == nil
 		var err error
 		if started {
-			err = st.run()
+			err = st.run(ctx)
 		} else {
-			err = r.ctx.Err()
+			err = ctx.Err()
 		}
 		if err != nil {
-			if r.keepsBaseOnTimeout() {
+			if r.keepsBaseOnTimeout(ctx) {
 				// the time ran out: what was built stays, and the log says which steps did not finish or did not run
 				r.stopOnTimeout(steps[i].what, started, func(yield func(string)) {
 					for _, later := range steps[i+1:] {
@@ -319,15 +318,15 @@ func (r *importRun) execute() error {
 			return &importStepError{step: st.what, err: err}
 		}
 		done += st.weight
-		reportProgress(r.ctx, done*99/total)
+		reportProgress(ctx, done*99/total)
 	}
 	return nil
 }
 
 // keepsBaseOnTimeout says whether the import stopped because its time ran out after the base and a table were made: then
 // the base is kept as it is (any other stop, such as a cancel, removes what was created)
-func (r *importRun) keepsBaseOnTimeout() bool {
-	return errors.Is(r.ctx.Err(), context.DeadlineExceeded) && r.baseID != uuid.Nil && len(r.tables) > 0
+func (r *importRun) keepsBaseOnTimeout(ctx context.Context) bool {
+	return errors.Is(ctx.Err(), context.DeadlineExceeded) && r.baseID != uuid.Nil && len(r.tables) > 0
 }
 
 // stopOnTimeout records the step that was running when the time ran out and the steps that were not reached
@@ -345,11 +344,11 @@ func (r *importRun) stopOnTimeout(running string, started bool, later func(yield
 
 // rollback removes what the failed import created. It runs on a context that ignores cancellation, so a
 // dropped connection still cleans up.
-func (r *importRun) rollback() {
+func (r *importRun) rollback(ctx context.Context) {
 	if r.baseID == uuid.Nil && len(r.assetIDs) == 0 && len(r.automationIDs) == 0 {
 		return
 	}
-	ctx := context.WithoutCancel(r.ctx)
+	ctx = context.WithoutCancel(ctx)
 	r.rollbackAutomations(ctx)
 	r.rollbackAssets(ctx)
 	r.rollbackTables(ctx)
@@ -420,8 +419,8 @@ func (s *baseTransferService) BaseTitleTaken(ctx context.Context, schemaName, wo
 }
 
 // uniqueBaseTitle returns title, or "title (2)", "title (3)"... when the workspace already has a base with it.
-func (r *importRun) uniqueBaseTitle(title string) (string, error) {
-	bases, err := r.s.baseService.GetBasesByWorkspace(r.ctx, r.schema, r.workspaceID)
+func (r *importRun) uniqueBaseTitle(ctx context.Context, title string) (string, error) {
+	bases, err := r.s.baseService.GetBasesByWorkspace(ctx, r.schema, r.workspaceID)
 	if err != nil {
 		return "", err
 	}
@@ -436,8 +435,8 @@ func (r *importRun) uniqueBaseTitle(title string) (string, error) {
 	return candidate, nil
 }
 
-func (r *importRun) createBase() error {
-	title, err := r.uniqueBaseTitle(r.result.Title)
+func (r *importRun) createBase(ctx context.Context) error {
+	title, err := r.uniqueBaseTitle(ctx, r.result.Title)
 	if err != nil {
 		return err
 	}
@@ -446,7 +445,7 @@ func (r *importRun) createBase() error {
 		return app_errors.BaseNameExists
 	}
 	description := r.plan.file.Base.Description
-	base, err := r.s.baseService.CreateBaseWithoutTable(r.ctx, dto.CreateBaseRequest{
+	base, err := r.s.baseService.CreateBaseWithoutTable(ctx, dto.CreateBaseRequest{
 		Title:       title,
 		Description: &description,
 		WorkspaceID: r.workspaceID,
@@ -464,7 +463,7 @@ func (r *importRun) createBase() error {
 
 // importCover sets the cover image from the zip. A cover that cannot be set is only a warning: it is decoration,
 // and the app limits its size (800x400) and type.
-func (r *importRun) importCover() error {
+func (r *importRun) importCover(ctx context.Context) error {
 	cover := r.plan.file.Base.Cover
 	if cover == nil {
 		return nil
@@ -484,7 +483,7 @@ func (r *importRun) importCover() error {
 		return nil
 	}
 	defer cleanup()
-	if _, err := r.s.baseService.AddBaseImage(r.ctx, r.schema, r.baseID.String(), header, r.userID); err != nil {
+	if _, err := r.s.baseService.AddBaseImage(ctx, r.schema, r.baseID.String(), header, r.userID); err != nil {
 		r.warn("cover image was not imported: %v", err)
 		return nil
 	}
@@ -493,9 +492,9 @@ func (r *importRun) importCover() error {
 	return nil
 }
 
-func (r *importRun) createTables() error {
+func (r *importRun) createTables(ctx context.Context) error {
 	for _, t := range r.plan.file.Schema.Tables {
-		resp, err := r.s.tableService.CreateTableWithDefaultsImport(r.ctx, dto.CreateTableRequest{
+		resp, err := r.s.tableService.CreateTableWithDefaultsImport(ctx, dto.CreateTableRequest{
 			BaseID:      r.baseID.String(),
 			WorkspaceID: r.workspaceID,
 			Title:       t.Title,
@@ -504,7 +503,7 @@ func (r *importRun) createTables() error {
 			CreatedBy:   r.userID,
 		}, r.schema)
 		if err != nil {
-			if r.ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return err
 			}
 			// the table is left out with its fields and rows; the other tables go on
@@ -572,9 +571,9 @@ func hasUnresolved(meta map[string]interface{}) bool {
 	return len(refs) > 0
 }
 
-func (r *importRun) addColumn(table dto.BaseExportTable, f dto.BaseExportField, meta map[string]interface{}) (dto.ColumnResponse, error) {
+func (r *importRun) addColumn(ctx context.Context, table dto.BaseExportTable, f dto.BaseExportField, meta map[string]interface{}) (dto.ColumnResponse, error) {
 	order := f.OrderIndex
-	col, err := r.s.tableService.AddColumn(r.ctx, r.schema, dto.AddColumnRequest{
+	col, err := r.s.tableService.AddColumn(ctx, r.schema, dto.AddColumnRequest{
 		ModelID:     r.tables[table.Key].Model.ID,
 		BaseID:      r.baseID,
 		Title:       f.Title,
@@ -592,10 +591,10 @@ func (r *importRun) addColumn(table dto.BaseExportTable, f dto.BaseExportField, 
 	return col, nil
 }
 
-func (r *importRun) createPlainFields() error {
+func (r *importRun) createPlainFields(ctx context.Context) error {
 	for _, t := range r.plan.file.Schema.Tables {
 		for _, f := range sortedFields(t.Fields) {
-			if err := r.impCreatePlainField(t, f); err != nil {
+			if err := r.impCreatePlainField(ctx, t, f); err != nil {
 				return err
 			}
 		}
@@ -604,7 +603,7 @@ func (r *importRun) createPlainFields() error {
 }
 
 // impCreatePlainField creates one field that is neither a link nor a lookup; one that cannot be made is an entry of the log
-func (r *importRun) impCreatePlainField(t dto.BaseExportTable, f dto.BaseExportField) error {
+func (r *importRun) impCreatePlainField(ctx context.Context, t dto.BaseExportTable, f dto.BaseExportField) error {
 	if f.System || f.UIDT == uidtLinks || f.UIDT == uidtLookup {
 		return nil
 	}
@@ -619,8 +618,8 @@ func (r *importRun) impCreatePlainField(t dto.BaseExportTable, f dto.BaseExportF
 	if auto {
 		meta = manualUUIDMeta(meta)
 	}
-	if _, err := r.addColumn(t, f, meta); err != nil {
-		if r.ctx.Err() != nil {
+	if _, err := r.addColumn(ctx, t, f, meta); err != nil {
+		if ctx.Err() != nil {
 			return err
 		}
 		r.failField(kindField, t, f, err)
@@ -675,13 +674,13 @@ func manualUUIDMeta(meta map[string]interface{}) map[string]interface{} {
 
 // makeUUIDsAuto makes the auto uuid fields auto-generated again, once the rows are in. The rows keep the uuids of the
 // file; a row that had none (a file from an older export) gets a new one.
-func (r *importRun) makeUUIDsAuto() error {
+func (r *importRun) makeUUIDsAuto(ctx context.Context) error {
 	backfill := true
 	for _, p := range r.autoUUIDs {
 		meta := p.meta
 		col := r.columns[p.key]
-		if _, err := r.s.tableService.UpdateColumn(r.ctx, r.schema, col.ID.String(), dto.ColumnUpdate{Meta: &meta, Backfill: &backfill, UpdatedBy: r.userID}); err != nil {
-			if r.ctx.Err() != nil {
+		if _, err := r.s.tableService.UpdateColumn(ctx, r.schema, col.ID.String(), dto.ColumnUpdate{Meta: &meta, Backfill: &backfill, UpdatedBy: r.userID}); err != nil {
+			if ctx.Err() != nil {
 				return err
 			}
 			r.record(kindField, fmt.Sprintf("The field %q of table %q stays a manual uuid field: it could not be made auto-generated.", col.Title, r.tableTitleOf(r.plan.fieldTable[p.key])), cleanReason(reasonOf(err)))
@@ -713,10 +712,10 @@ func (r *importRun) linkMeta(f dto.BaseExportField, partner *dto.BaseExportField
 	return meta
 }
 
-func (r *importRun) createLinkFields() error {
+func (r *importRun) createLinkFields(ctx context.Context) error {
 	for _, t := range r.plan.file.Schema.Tables {
 		for _, f := range sortedFields(t.Fields) {
-			if err := r.impCreateLinkField(t, f); err != nil {
+			if err := r.impCreateLinkField(ctx, t, f); err != nil {
 				return err
 			}
 		}
@@ -725,7 +724,7 @@ func (r *importRun) createLinkFields() error {
 }
 
 // impCreateLinkField creates the source side of one link; one that cannot be made is an entry of the log
-func (r *importRun) impCreateLinkField(t dto.BaseExportTable, f dto.BaseExportField) error {
+func (r *importRun) impCreateLinkField(ctx context.Context, t dto.BaseExportTable, f dto.BaseExportField) error {
 	if f.System || f.UIDT != uidtLinks || idString(f.Meta["entity_role"]) != entityRoleSource {
 		return nil
 	}
@@ -738,9 +737,9 @@ func (r *importRun) impCreateLinkField(t dto.BaseExportTable, f dto.BaseExportFi
 	if r.skipLink(t, f, partner) {
 		return nil
 	}
-	col, err := r.addColumn(t, f, r.linkMeta(f, partner))
+	col, err := r.addColumn(ctx, t, f, r.linkMeta(f, partner))
 	if err != nil {
-		if r.ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return err
 		}
 		r.failField(kindLinkField, t, f, err)
@@ -752,8 +751,8 @@ func (r *importRun) impCreateLinkField(t dto.BaseExportTable, f dto.BaseExportFi
 	if partner == nil {
 		return nil
 	}
-	if err := r.bindPartner(col, *partner, relationID); err != nil {
-		if r.ctx.Err() != nil {
+	if err := r.bindPartner(ctx, col, *partner, relationID); err != nil {
+		if ctx.Err() != nil {
 			return err
 		}
 		n := r.leftOutErr(kindLinkField, r.tableTitleOf(r.plan.fieldTable[partner.Key]), partner.Title, err)
@@ -800,9 +799,9 @@ func (r *importRun) skipPartner(partner *dto.BaseExportField, source dto.BaseExp
 }
 
 // bindPartner finds the field the service created on the other table and gives it the key of the file's partner field.
-func (r *importRun) bindPartner(source dto.ColumnResponse, partner dto.BaseExportField, relationID string) error {
+func (r *importRun) bindPartner(ctx context.Context, source dto.ColumnResponse, partner dto.BaseExportField, relationID string) error {
 	with := nestedString(source.Meta, "relation", "with")
-	cols, err := r.s.tableService.GetColumnsByModelID(r.ctx, r.schema, with)
+	cols, err := r.s.tableService.GetColumnsByModelID(ctx, r.schema, with)
 	if err != nil {
 		return err
 	}
@@ -825,11 +824,11 @@ type impPendingLookup struct {
 	field dto.BaseExportField
 }
 
-func (r *importRun) createLookupFields() error {
+func (r *importRun) createLookupFields(ctx context.Context) error {
 	pending := r.impPendingLookups()
 	// Each pass creates the lookups whose references already exist (the validation has already refused a lookup that reads a lookup)
 	for len(pending) > 0 {
-		rest, err := r.impLookupPass(pending)
+		rest, err := r.impLookupPass(ctx, pending)
 		if err != nil {
 			return err
 		}
@@ -865,7 +864,7 @@ func (r *importRun) impSkipUnreadableLookups(rest []impPendingLookup) {
 }
 
 // impLookupPass creates the lookups whose references exist and returns the ones that still wait
-func (r *importRun) impLookupPass(pending []impPendingLookup) ([]impPendingLookup, error) {
+func (r *importRun) impLookupPass(ctx context.Context, pending []impPendingLookup) ([]impPendingLookup, error) {
 	var rest []impPendingLookup
 	for _, p := range pending {
 		if r.skipForTable(kindLookupField, p.table, p.field) {
@@ -879,8 +878,8 @@ func (r *importRun) impLookupPass(pending []impPendingLookup) ([]impPendingLooku
 			rest = append(rest, p)
 			continue
 		}
-		if _, err := r.addColumn(p.table, p.field, meta); err != nil {
-			if r.ctx.Err() != nil {
+		if _, err := r.addColumn(ctx, p.table, p.field, meta); err != nil {
+			if ctx.Err() != nil {
 				return nil, err
 			}
 			r.failField(kindLookupField, p.table, p.field, err)
@@ -910,16 +909,16 @@ func (r *importRun) skipLookupOfMissing(t dto.BaseExportTable, f dto.BaseExportF
 	return false
 }
 
-func (r *importRun) createViews() error {
+func (r *importRun) createViews(ctx context.Context) error {
 	now := time.Now().UTC()
 	for _, pv := range r.plan.views {
-		if err := r.ctx.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if r.skipView(pv) {
 			continue
 		}
-		if err := r.createView(pv, now); err != nil {
+		if err := r.createView(ctx, pv, now); err != nil {
 			return err
 		}
 	}
@@ -1042,7 +1041,7 @@ func (r *importRun) viewMeta(v dto.BaseExportView) map[string]interface{} {
 }
 
 // createView creates one view of the plan, or updates the default view of its table when it is that one
-func (r *importRun) createView(pv planView, now time.Time) error {
+func (r *importRun) createView(ctx context.Context, pv planView, now time.Time) error {
 	v := pv.view
 	v.Table = pv.table
 	meta := r.viewMeta(v)
@@ -1061,9 +1060,9 @@ func (r *importRun) createView(pv planView, now time.Time) error {
 	// The table's own default view is reused, so the new table does not get a second one
 	if def := r.defaultView[v.Table]; def != nil && v.Type == "grid" && v.Title == def.Title {
 		r.defaultView[v.Table] = nil
-		return r.impUpdateDefaultView(def.ID.String(), v, meta, order, now, hasOrder, orderMeta)
+		return r.impUpdateDefaultView(ctx, def.ID.String(), v, meta, order, now, hasOrder, orderMeta)
 	}
-	created, err := r.s.tableService.CreateView(r.ctx, r.schema, dto.CreateViewRequest{
+	created, err := r.s.tableService.CreateView(ctx, r.schema, dto.CreateViewRequest{
 		ModelID:     model.ID,
 		BaseID:      r.baseID,
 		Title:       v.Title,
@@ -1074,7 +1073,7 @@ func (r *importRun) createView(pv planView, now time.Time) error {
 		CreatedBy:   r.userID,
 	})
 	if err != nil {
-		if r.ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return err
 		}
 		r.leftOutErr(kindView, r.tables[v.Table].Model.Title, v.Title, err)
@@ -1088,11 +1087,11 @@ func (r *importRun) createView(pv planView, now time.Time) error {
 }
 
 // impUpdateDefaultView writes the view of the file onto the default view of its table
-func (r *importRun) impUpdateDefaultView(viewID string, v dto.BaseExportView, meta map[string]interface{}, order float64, now time.Time, hasOrder bool, orderMeta map[string]interface{}) error {
-	if _, err := r.s.tableService.UpdateView(r.ctx, r.schema, viewID, dto.ViewUpdate{
+func (r *importRun) impUpdateDefaultView(ctx context.Context, viewID string, v dto.BaseExportView, meta map[string]interface{}, order float64, now time.Time, hasOrder bool, orderMeta map[string]interface{}) error {
+	if _, err := r.s.tableService.UpdateView(ctx, r.schema, viewID, dto.ViewUpdate{
 		Meta: &meta, OrderIndex: &order, UpdatedBy: r.userID, UpdatedAt: now,
 	}); err != nil {
-		if r.ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return err
 		}
 		r.leftOutErr(kindView, r.tables[v.Table].Model.Title, v.Title, err)
@@ -1123,7 +1122,7 @@ func copyMapWithout(m map[string]interface{}, key string) map[string]interface{}
 
 // restoreCardOrder writes the order of the cards of the kanban views: the file names the cards by _rid, the new rows have ids
 // of their own. A card whose row was not imported is left out of the order.
-func (r *importRun) restoreCardOrder() error {
+func (r *importRun) restoreCardOrder(ctx context.Context) error {
 	now := time.Now().UTC()
 	for _, p := range r.cardOrders {
 		meta := mapCardOrder(p.meta, func(rid string) (string, bool) {
@@ -1132,7 +1131,7 @@ func (r *importRun) restoreCardOrder() error {
 			}
 			return "", false
 		})
-		if _, err := r.s.tableService.UpdateView(r.ctx, r.schema, p.viewID, dto.ViewUpdate{Meta: &meta, UpdatedBy: r.userID, UpdatedAt: now}); err != nil {
+		if _, err := r.s.tableService.UpdateView(ctx, r.schema, p.viewID, dto.ViewUpdate{Meta: &meta, UpdatedBy: r.userID, UpdatedAt: now}); err != nil {
 			r.warn("the order of the cards of a kanban view was not restored: %v", cleanReason(reasonOf(err)))
 		}
 	}
@@ -1141,7 +1140,7 @@ func (r *importRun) restoreCardOrder() error {
 
 // valuesByColumn turns a row's values (by field key) into values by new column id. Link cells are left out: they
 // are written afterwards, once every row exists. Attachment cells are uploaded here and hold the new assets.
-func (r *importRun) valuesByColumn(row dto.BaseExportRow) (map[string]interface{}, error) {
+func (r *importRun) valuesByColumn(ctx context.Context, row dto.BaseExportRow) (map[string]interface{}, error) {
 	out := make(map[string]interface{}, len(row.Values))
 	for key, val := range row.Values {
 		f := r.plan.fields[key]
@@ -1157,7 +1156,7 @@ func (r *importRun) valuesByColumn(row dto.BaseExportRow) (map[string]interface{
 		if !created {
 			continue
 		}
-		v, ok, err := r.columnValue(f, val)
+		v, ok, err := r.columnValue(ctx, f, val)
 		if err != nil {
 			return nil, err
 		}
@@ -1185,7 +1184,7 @@ func (r *importRun) impCountDroppedValue(key string, f dto.BaseExportField, val 
 }
 
 // columnValue gives the value to write for a field of a row; ok is false when the field has nothing to write
-func (r *importRun) columnValue(f dto.BaseExportField, val interface{}) (interface{}, bool, error) {
+func (r *importRun) columnValue(ctx context.Context, f dto.BaseExportField, val interface{}) (interface{}, bool, error) {
 	if f.UIDT == uidtLinks || val == nil {
 		return nil, false, nil
 	}
@@ -1193,7 +1192,7 @@ func (r *importRun) columnValue(f dto.BaseExportField, val interface{}) (interfa
 		if r.attachments == nil {
 			return nil, false, nil
 		}
-		assets, err := r.uploadCell(val, f)
+		assets, err := r.uploadCell(ctx, val, f)
 		if err != nil {
 			return nil, false, err
 		}
@@ -1204,7 +1203,7 @@ func (r *importRun) columnValue(f dto.BaseExportField, val interface{}) (interfa
 
 // uploadCell uploads the files an attachment cell refers to and returns the cell value made of the new assets. A file
 // that cannot be uploaded is left out of the cell and logged; the row is kept (an error is only returned when the time ran out).
-func (r *importRun) uploadCell(cell interface{}, f dto.BaseExportField) ([]map[string]interface{}, error) {
+func (r *importRun) uploadCell(ctx context.Context, cell interface{}, f dto.BaseExportField) ([]map[string]interface{}, error) {
 	var assets []map[string]interface{}
 	if r.s.assets == nil {
 		if !r.warnedAssets {
@@ -1216,9 +1215,9 @@ func (r *importRun) uploadCell(cell interface{}, f dto.BaseExportField) ([]map[s
 	for _, item := range toList(cell) {
 		ref, _ := item.(string)
 		a := r.index[ref]
-		asset, err := r.uploadAttachment(a)
+		asset, err := r.uploadAttachment(ctx, a)
 		if err != nil {
-			if r.ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return nil, err
 			}
 			name := firstNonEmpty(a.Filename, ref)
@@ -1231,7 +1230,7 @@ func (r *importRun) uploadCell(cell interface{}, f dto.BaseExportField) ([]map[s
 	return assets, nil
 }
 
-func (r *importRun) createRows() error {
+func (r *importRun) createRows(ctx context.Context) error {
 	creator, canInsert := r.s.tableService.(rowCreator)
 	totalRows, doneRows := 0, 0
 	for _, t := range r.plan.file.Schema.Tables {
@@ -1242,28 +1241,28 @@ func (r *importRun) createRows() error {
 		if reason := r.rowsCannotBeImported(t, canInsert); reason != "" {
 			// every row of the table is a row error with the reason
 			for _, row := range rows {
-				r.skipRow(t, row, errors.New(reason), nil)
+				r.skipRow(ctx, t, row, errors.New(reason), nil)
 			}
 			doneRows += len(rows)
-			reportFraction(r.ctx, r.progressFrom, r.progressTo, doneRows, totalRows)
+			reportFraction(ctx, r.progressFrom, r.progressTo, doneRows, totalRows)
 			continue
 		}
 		modelID := r.tables[t.Key].Model.ID.String()
 		for start := 0; start < len(rows); start += rowBatchSize {
-			if err := r.ctx.Err(); err != nil {
+			if err := ctx.Err(); err != nil {
 				return err
 			}
 			end := min(start+rowBatchSize, len(rows))
 			// the rows of this batch that have values to insert, with the files uploaded for each
-			batch, batchRows, batchAssets, err := r.prepareBatch(t, rows[start:end], start)
+			batch, batchRows, batchAssets, err := r.prepareBatch(ctx, t, rows[start:end], start)
 			if err != nil {
 				return err
 			}
-			if err := r.insertBatch(creator, t, modelID, batch, batchRows, batchAssets); err != nil {
+			if err := r.insertBatch(ctx, creator, t, modelID, batch, batchRows, batchAssets); err != nil {
 				return err
 			}
 			doneRows += end - start
-			reportFraction(r.ctx, r.progressFrom, r.progressTo, doneRows, totalRows)
+			reportFraction(ctx, r.progressFrom, r.progressTo, doneRows, totalRows)
 		}
 	}
 	return nil
@@ -1312,7 +1311,7 @@ func (r *importRun) recordDroppedValues() {
 
 // prepareBatch makes the values of the rows of a batch. A value that does not fit the type the review gave a field: the row is
 // skipped and logged. offset is the place of the first row of the batch in the table, for the log
-func (r *importRun) prepareBatch(t dto.BaseExportTable, rows []dto.BaseExportRow, offset int) ([]map[string]interface{}, []dto.BaseExportRow, [][]string, error) {
+func (r *importRun) prepareBatch(ctx context.Context, t dto.BaseExportTable, rows []dto.BaseExportRow, offset int) ([]map[string]interface{}, []dto.BaseExportRow, [][]string, error) {
 	batch := make([]map[string]interface{}, 0, len(rows))
 	batchRows := make([]dto.BaseExportRow, 0, len(rows))
 	batchAssets := make([][]string, 0, len(rows))
@@ -1324,13 +1323,13 @@ func (r *importRun) prepareBatch(t dto.BaseExportTable, rows []dto.BaseExportRow
 		if msg := r.plan.file.ConvertErrors[t.Key][row.RID]; msg != "" {
 			err = errors.New(msg)
 		} else {
-			values, err = r.valuesByColumn(row)
+			values, err = r.valuesByColumn(ctx, row)
 		}
 		if err != nil {
-			if r.ctx.Err() != nil {
-				return nil, nil, nil, r.ctx.Err()
+			if ctx.Err() != nil {
+				return nil, nil, nil, ctx.Err()
 			}
-			r.skipRow(t, row, err, append([]string(nil), r.assetIDs[uploadedBefore:]...))
+			r.skipRow(ctx, t, row, err, append([]string(nil), r.assetIDs[uploadedBefore:]...))
 			continue
 		}
 		batch = append(batch, values)
@@ -1342,11 +1341,11 @@ func (r *importRun) prepareBatch(t dto.BaseExportTable, rows []dto.BaseExportRow
 
 // insertBatch inserts the rows of a batch in one call. When the call fails the rows are inserted one by one: the ones the
 // database refuses are skipped and logged, the others are imported.
-func (r *importRun) insertBatch(creator rowCreator, t dto.BaseExportTable, modelID string, batch []map[string]interface{}, batchRows []dto.BaseExportRow, batchAssets [][]string) error {
+func (r *importRun) insertBatch(ctx context.Context, creator rowCreator, t dto.BaseExportTable, modelID string, batch []map[string]interface{}, batchRows []dto.BaseExportRow, batchAssets [][]string) error {
 	if len(batch) == 0 {
 		return nil
 	}
-	created, err := creator.CreateRowsWithValues(r.ctx, r.schema, modelID, batch, r.userID, r.userID)
+	created, err := creator.CreateRowsWithValues(ctx, r.schema, modelID, batch, r.userID, r.userID)
 	if err == nil && len(created) != len(batch) {
 		return fmt.Errorf("insert rows of table %q: expected %d rows back, got %d", t.Title, len(batch), len(created))
 	}
@@ -1356,22 +1355,22 @@ func (r *importRun) insertBatch(creator rowCreator, t dto.BaseExportTable, model
 		}
 		return nil
 	}
-	if r.ctx.Err() != nil {
-		return r.ctx.Err()
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
-	return r.insertRowsOneByOne(creator, t, modelID, batch, batchRows, batchAssets)
+	return r.insertRowsOneByOne(ctx, creator, t, modelID, batch, batchRows, batchAssets)
 }
 
 // insertRowsOneByOne inserts the rows of a failed batch separately: the ones the database refuses are skipped and
 // logged, the others are imported
-func (r *importRun) insertRowsOneByOne(creator rowCreator, t dto.BaseExportTable, modelID string, batch []map[string]interface{}, batchRows []dto.BaseExportRow, batchAssets [][]string) error {
+func (r *importRun) insertRowsOneByOne(ctx context.Context, creator rowCreator, t dto.BaseExportTable, modelID string, batch []map[string]interface{}, batchRows []dto.BaseExportRow, batchAssets [][]string) error {
 	for i, values := range batch {
-		one, err := creator.CreateRowsWithValues(r.ctx, r.schema, modelID, []map[string]interface{}{values}, r.userID, r.userID)
+		one, err := creator.CreateRowsWithValues(ctx, r.schema, modelID, []map[string]interface{}{values}, r.userID, r.userID)
 		if err != nil {
-			if r.ctx.Err() != nil {
-				return r.ctx.Err()
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
-			r.skipRow(t, batchRows[i], err, batchAssets[i])
+			r.skipRow(ctx, t, batchRows[i], err, batchAssets[i])
 			continue
 		}
 		if len(one) != 1 {
@@ -1383,7 +1382,7 @@ func (r *importRun) insertRowsOneByOne(creator rowCreator, t dto.BaseExportTable
 }
 
 // linkRows writes the link cells. Each relation is written once, from its source field; the service fills both sides.
-func (r *importRun) linkRows() error {
+func (r *importRun) linkRows(ctx context.Context) error {
 	for _, t := range r.plan.file.Schema.Tables {
 		if _, skipped := r.tableSkipped(t.Key); skipped {
 			continue // its rows are row errors already
@@ -1394,7 +1393,7 @@ func (r *importRun) linkRows() error {
 			if _, imported := r.rows[row.RID]; !imported {
 				continue // a row that was skipped has nothing to link
 			}
-			if err := r.linkRowCells(t, modelID, fields, row); err != nil {
+			if err := r.linkRowCells(ctx, t, modelID, fields, row); err != nil {
 				return err
 			}
 		}
@@ -1404,7 +1403,7 @@ func (r *importRun) linkRows() error {
 
 // linkRowCells writes the link cells of one imported row, from the fields that are the source of their relation. A link
 // that cannot be made is an entry of the log; the others go on.
-func (r *importRun) linkRowCells(t dto.BaseExportTable, modelID string, fields []dto.BaseExportField, row dto.BaseExportRow) error {
+func (r *importRun) linkRowCells(ctx context.Context, t dto.BaseExportTable, modelID string, fields []dto.BaseExportField, row dto.BaseExportRow) error {
 	from := r.rows[row.RID]
 	for _, f := range fields {
 		cell, ok := row.Values[f.Key].([]interface{})
@@ -1416,7 +1415,7 @@ func (r *importRun) linkRowCells(t dto.BaseExportTable, modelID string, fields [
 			continue
 		}
 		for _, item := range cell {
-			if err := r.impLinkCellItem(t, modelID, f, row.RID, from, item); err != nil {
+			if err := r.impLinkCellItem(ctx, t, modelID, f, row.RID, from, item); err != nil {
 				return err
 			}
 		}
@@ -1425,14 +1424,14 @@ func (r *importRun) linkRowCells(t dto.BaseExportTable, modelID string, fields [
 }
 
 // impLinkCellItem writes one link of a link cell; a link that cannot be made is an entry of the log
-func (r *importRun) impLinkCellItem(t dto.BaseExportTable, modelID string, f dto.BaseExportField, fromRID string, from rowRef, item interface{}) error {
+func (r *importRun) impLinkCellItem(ctx context.Context, t dto.BaseExportTable, modelID string, f dto.BaseExportField, fromRID string, from rowRef, item interface{}) error {
 	rid, _ := item.(string)
 	to, linked := r.rows[rid]
 	if !linked {
 		r.linkNotMade(t, f, fromRID, rid, "")
 		return nil
 	}
-	_, err := r.s.tableService.UpdateRawDataForLinks(r.ctx, r.schema, dto.UpdateRowDataLinksRequest{
+	_, err := r.s.tableService.UpdateRawDataForLinks(ctx, r.schema, dto.UpdateRowDataLinksRequest{
 		ModelID:     modelID,
 		ColumnId:    r.columns[f.Key].ID.String(),
 		SourceRowId: from.id,
@@ -1441,7 +1440,7 @@ func (r *importRun) impLinkCellItem(t dto.BaseExportTable, modelID string, f dto
 		UpdatedBy:   r.userID,
 	})
 	if err != nil {
-		if r.ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return err
 		}
 		r.linkNotMade(t, f, fromRID, rid, cleanReason(reasonOf(err)))
@@ -1517,9 +1516,9 @@ func checkAttachmentFiles(file *dto.BaseExportFile, opts dto.ImportBaseOptions) 
 }
 
 // setPrimaryKeys gives tables their custom key. It runs before links are created.
-func (r *importRun) setPrimaryKeys() error {
+func (r *importRun) setPrimaryKeys(ctx context.Context) error {
 	for _, t := range r.plan.file.Schema.Tables {
-		if err := r.impSetTablePrimaryKey(t); err != nil {
+		if err := r.impSetTablePrimaryKey(ctx, t); err != nil {
 			return err
 		}
 	}
@@ -1527,7 +1526,7 @@ func (r *importRun) setPrimaryKeys() error {
 }
 
 // impSetTablePrimaryKey gives one table its custom key, or logs why it keeps its default one
-func (r *importRun) impSetTablePrimaryKey(t dto.BaseExportTable) error {
+func (r *importRun) impSetTablePrimaryKey(ctx context.Context, t dto.BaseExportTable) error {
 	if len(t.PrimaryKey) == 0 {
 		return nil
 	}
@@ -1543,8 +1542,8 @@ func (r *importRun) impSetTablePrimaryKey(t dto.BaseExportTable) error {
 	if !ok {
 		return nil
 	}
-	if _, err := r.s.primaryKeyService.Update(r.ctx, r.schema, r.tables[t.Key].Model.ID.String(), dto.UpdatePrimaryKeyRequest{ColumnIDs: ids}); err != nil {
-		if r.ctx.Err() != nil {
+	if _, err := r.s.primaryKeyService.Update(ctx, r.schema, r.tables[t.Key].Model.ID.String(), dto.UpdatePrimaryKeyRequest{ColumnIDs: ids}); err != nil {
+		if ctx.Err() != nil {
 			return err
 		}
 		// the table keeps its default key; the base is still created
@@ -1579,9 +1578,9 @@ func (r *importRun) columnNames(t dto.BaseExportTable) map[string]string {
 }
 
 // createConstraints creates the unique and check constraints after all rows exist.
-func (r *importRun) createConstraints() error {
+func (r *importRun) createConstraints(ctx context.Context) error {
 	for _, t := range r.plan.file.Schema.Tables {
-		if err := r.createTableConstraints(t); err != nil {
+		if err := r.createTableConstraints(ctx, t); err != nil {
 			return err
 		}
 	}
@@ -1589,7 +1588,7 @@ func (r *importRun) createConstraints() error {
 }
 
 // createTableConstraints creates the constraints of one table
-func (r *importRun) createTableConstraints(t dto.BaseExportTable) error {
+func (r *importRun) createTableConstraints(ctx context.Context, t dto.BaseExportTable) error {
 	if len(t.Constraints) == 0 {
 		return nil
 	}
@@ -1608,7 +1607,7 @@ func (r *importRun) createTableConstraints(t dto.BaseExportTable) error {
 	names := r.columnNames(t)
 	modelID := r.tables[t.Key].Model.ID.String()
 	for _, c := range t.Constraints {
-		if err := r.impCreateConstraint(t, c, modelID, names); err != nil {
+		if err := r.impCreateConstraint(ctx, t, c, modelID, names); err != nil {
 			return err
 		}
 	}
@@ -1616,7 +1615,7 @@ func (r *importRun) createTableConstraints(t dto.BaseExportTable) error {
 }
 
 // impCreateConstraint creates one constraint of a table; one that cannot be made is an entry of the log
-func (r *importRun) impCreateConstraint(t dto.BaseExportTable, c dto.BaseExportConstraint, modelID string, names map[string]string) error {
+func (r *importRun) impCreateConstraint(ctx context.Context, t dto.BaseExportTable, c dto.BaseExportConstraint, modelID string, names map[string]string) error {
 	if p, missing := r.constraintNeedsSkipped(c); missing {
 		r.leftOutBecause(constraintKind(c.Type), t.Title, c.Title, fieldCause(p), p.entry)
 		return nil
@@ -1628,8 +1627,8 @@ func (r *importRun) impCreateConstraint(t dto.BaseExportTable, c dto.BaseExportC
 	if c.Type == "check" {
 		req.CheckInput = dto.CheckInput{Category: c.Category, Condition: detokenizeCondition(c.Condition, names)}
 	}
-	if _, err := r.s.constraints.Create(r.ctx, r.schema, req); err != nil {
-		if r.ctx.Err() != nil {
+	if _, err := r.s.constraints.Create(ctx, r.schema, req); err != nil {
+		if ctx.Err() != nil {
 			return err
 		}
 		// the rule is not created; the rows and the rest of the base are kept
@@ -1661,7 +1660,7 @@ type systemRestorer interface {
 
 // restoreSystemColumns writes the created / modified time and user of the file onto the new rows. The id was given
 // when the row was created.
-func (r *importRun) restoreSystemColumns() error {
+func (r *importRun) restoreSystemColumns(ctx context.Context) error {
 	restorer, ok := r.s.tableService.(systemRestorer)
 	if !ok {
 		r.warn("source columns were not restored: the table service cannot write them")
@@ -1682,23 +1681,23 @@ func (r *importRun) restoreSystemColumns() error {
 			if !imported {
 				continue // a row that was left out has nothing to restore
 			}
-			if err := r.impRestoreRowValues(restorer, t, modelID, row, ref.id); err != nil {
+			if err := r.impRestoreRowValues(ctx, restorer, t, modelID, row, ref.id); err != nil {
 				return err
 			}
-			reportFraction(r.ctx, r.progressFrom, r.progressTo, done, total)
+			reportFraction(ctx, r.progressFrom, r.progressTo, done, total)
 		}
 	}
 	return nil
 }
 
 // impRestoreRowValues writes the source columns of one imported row; a failure is a warning unless the time ran out
-func (r *importRun) impRestoreRowValues(restorer systemRestorer, t dto.BaseExportTable, modelID string, row dto.BaseExportRow, rowID int) error {
+func (r *importRun) impRestoreRowValues(ctx context.Context, restorer systemRestorer, t dto.BaseExportTable, modelID string, row dto.BaseExportRow, rowID int) error {
 	values := r.sourceValues(row)
 	if len(values) == 0 {
 		return nil
 	}
-	if err := restorer.RestoreRowSystemValues(r.ctx, r.schema, modelID, rowID, values); err != nil {
-		if r.ctx.Err() != nil {
+	if err := restorer.RestoreRowSystemValues(ctx, r.schema, modelID, rowID, values); err != nil {
+		if ctx.Err() != nil {
 			return err
 		}
 		r.warn("the source columns of %s of table %q were not restored: %s", r.rowLabel(t.Key, row.RID), t.Title, cleanReason(reasonOf(err)))

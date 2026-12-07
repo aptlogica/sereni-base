@@ -236,13 +236,23 @@ func xlsxHeaderRow(fields []dto.BaseExportField, st styles) []interface{} {
 	return header
 }
 
-// xlsxFillRecord turns the values of a row into cells, and notes the first cut text of each field
-func xlsxFillRecord(record []interface{}, fields []dto.BaseExportField, row dto.BaseExportRow, t dto.BaseExportTable, m *dto.BaseExportFile, st styles, paths map[string]string, cut map[string]bool) {
-	for i, fd := range fields {
-		cell, truncated := excelCell(fd, row.Values[fd.Key], st, paths)
-		if truncated && !cut[fd.Key] {
-			cut[fd.Key] = true
-			m.Skipped = append(m.Skipped, fmt.Sprintf("%s.%s: text longer than %d characters was cut", t.Title, fd.Title, MaxCellLength))
+// xlsxRowFiller turns the rows of one table into cells, and notes the first cut text of each field
+type xlsxRowFiller struct {
+	fields []dto.BaseExportField
+	table  dto.BaseExportTable
+	file   *dto.BaseExportFile
+	st     styles
+	paths  map[string]string
+	cut    map[string]bool
+}
+
+// fill turns the values of a row into cells
+func (w *xlsxRowFiller) fill(record []interface{}, row dto.BaseExportRow) {
+	for i, fd := range w.fields {
+		cell, truncated := excelCell(fd, row.Values[fd.Key], w.st, w.paths)
+		if truncated && !w.cut[fd.Key] {
+			w.cut[fd.Key] = true
+			w.file.Skipped = append(w.file.Skipped, fmt.Sprintf("%s.%s: text longer than %d characters was cut", w.table.Title, fd.Title, MaxCellLength))
 		}
 		record[i] = cell
 	}
@@ -255,7 +265,7 @@ func xlsxWriteRows(ctx context.Context, sw *excelize.StreamWriter, t dto.BaseExp
 		m.Skipped = append(m.Skipped, fmt.Sprintf("%s: only the first %d rows fit in a sheet; %d rows left out", t.Title, MaxRows-1, len(rows)-(MaxRows-1)))
 		rows = rows[:MaxRows-1]
 	}
-	cut := map[string]bool{}
+	filler := &xlsxRowFiller{fields: fields, table: t, file: m, st: st, paths: paths, cut: map[string]bool{}}
 	record := make([]interface{}, len(fields))
 	for r, row := range rows {
 		if r%1000 == 0 {
@@ -263,7 +273,7 @@ func xlsxWriteRows(ctx context.Context, sw *excelize.StreamWriter, t dto.BaseExp
 				return err
 			}
 		}
-		xlsxFillRecord(record, fields, row, t, m, st, paths, cut)
+		filler.fill(record, row)
 		if err := setRow(sw, r+2, record); err != nil {
 			return err
 		}

@@ -32,10 +32,8 @@ func TestViewSettingsOfEveryViewTypeSurviveExportAndImport(t *testing.T) {
 	}
 	first, second := cellText(recs.Records[0]["id"]), cellText(recs.Records[1]["id"])
 
-	model, _ := uuid.Parse(c.customers)
-	base, _ := uuid.Parse(c.baseID)
 	add := func(title, typ string, extra map[string]interface{}) {
-		txAddView(t, c, name, model, base, title, typ, extra)
+		txAddView(t, c, name, title, typ, extra)
 	}
 	add("T grid", "grid", map[string]interface{}{
 		"groupBy":      []interface{}{map[string]interface{}{"id": "g1", "column": name.ColumnName, "direction": "asc"}},
@@ -97,8 +95,10 @@ func txColumnTitledName(cols []dto.ColumnResponse) dto.ColumnResponse {
 }
 
 // txAddView creates a view of the given type with a filter and a sort on the column, plus the extra settings.
-func txAddView(t *testing.T, c *crm, name dto.ColumnResponse, model, base uuid.UUID, title, typ string, extra map[string]interface{}) {
+func txAddView(t *testing.T, c *crm, name dto.ColumnResponse, title, typ string, extra map[string]interface{}) {
 	t.Helper()
+	model, _ := uuid.Parse(c.customers)
+	base, _ := uuid.Parse(c.baseID)
 	meta := map[string]interface{}{
 		"filters": []interface{}{map[string]interface{}{"column": name.ColumnName, "operator": "contains", "value": "a"}},
 		"sorts":   []interface{}{map[string]interface{}{"column": name.ColumnName, "direction": "asc"}},

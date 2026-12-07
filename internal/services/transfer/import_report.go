@@ -51,7 +51,7 @@ func (r *importRun) everySkipped() []skippedRow {
 
 // skipRow records a row the import leaves out and deletes the files that were uploaded for it, so a skipped row
 // leaves nothing behind
-func (r *importRun) skipRow(t dto.BaseExportTable, row dto.BaseExportRow, cause error, assetIDs []string) {
+func (r *importRun) skipRow(ctx context.Context, t dto.BaseExportTable, row dto.BaseExportRow, cause error, assetIDs []string) {
 	r.skipped = append(r.skipped, skippedRow{table: t, rid: row.RID, reason: reasonOf(cause), cells: row.Values})
 	if r.skippedAt == nil {
 		r.skippedAt = map[string]int{}
@@ -62,7 +62,7 @@ func (r *importRun) skipRow(t dto.BaseExportTable, row dto.BaseExportRow, cause 
 	}
 	gone := map[string]bool{}
 	for _, id := range assetIDs {
-		if err := r.s.assets.DeleteAsset(context.WithoutCancel(r.ctx), id, r.schema); err == nil {
+		if err := r.s.assets.DeleteAsset(context.WithoutCancel(ctx), id, r.schema); err == nil {
 			gone[id] = true
 		}
 	}

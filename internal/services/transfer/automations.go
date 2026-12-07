@@ -362,7 +362,7 @@ func (r *importRun) automationSQL(text string) string {
 
 // createAutomations creates the trigger functions, then the triggers, after all rows exist so that a trigger never
 // fires while the base is being filled.
-func (r *importRun) createAutomations() error {
+func (r *importRun) createAutomations(ctx context.Context) error {
 	if !r.includeAutomations {
 		return nil
 	}
@@ -370,14 +370,14 @@ func (r *importRun) createAutomations() error {
 		r.auxLeaveOutAll()
 		return nil
 	}
-	if err := r.auxCreateFunctions(); err != nil {
+	if err := r.auxCreateFunctions(ctx); err != nil {
 		return err
 	}
-	return r.auxCreateTriggers()
+	return r.auxCreateTriggers(ctx)
 }
 
 // auxCreate creates one function or trigger unless its table was left out.
-func (r *importRun) auxCreate(table dto.BaseExportTable, kind, title, event, text string) error {
+func (r *importRun) auxCreate(ctx context.Context, table dto.BaseExportTable, kind, title, event, text string) error {
 	label := kindTrigger
 	if kind == tenant.AutomationTypeFunction {
 		label = kindFunction
@@ -386,14 +386,14 @@ func (r *importRun) auxCreate(table dto.BaseExportTable, kind, title, event, tex
 		r.leftOutBecause(label, table.Title, title, tableCause(table.Title), p.entry)
 		return errLeftOut
 	}
-	return r.auxCreateAutomation(table, label, kind, title, event, text)
+	return r.auxCreateAutomation(ctx, table, label, kind, title, event, text)
 }
 
 // auxCreateFunctions creates the trigger functions of every table.
-func (r *importRun) auxCreateFunctions() error {
+func (r *importRun) auxCreateFunctions(ctx context.Context) error {
 	for _, t := range r.plan.file.Schema.Tables {
 		for _, f := range t.Functions {
-			if err := r.auxCreate(t, tenant.AutomationTypeFunction, f.Title, "", f.Context); err != nil {
+			if err := r.auxCreate(ctx, t, tenant.AutomationTypeFunction, f.Title, "", f.Context); err != nil {
 				if err == errLeftOut {
 					continue
 				}
@@ -406,10 +406,10 @@ func (r *importRun) auxCreateFunctions() error {
 }
 
 // auxCreateTriggers creates the triggers of every table.
-func (r *importRun) auxCreateTriggers() error {
+func (r *importRun) auxCreateTriggers(ctx context.Context) error {
 	for _, t := range r.plan.file.Schema.Tables {
 		for _, tr := range t.Triggers {
-			if err := r.auxCreate(t, tenant.AutomationTypeTrigger, tr.Title, tr.Event, tr.Context); err != nil {
+			if err := r.auxCreate(ctx, t, tenant.AutomationTypeTrigger, tr.Title, tr.Event, tr.Context); err != nil {
 				if err == errLeftOut {
 					continue
 				}
@@ -422,8 +422,8 @@ func (r *importRun) auxCreateTriggers() error {
 }
 
 // auxCreateAutomation creates one function or trigger; a failure leaves it out unless the import was cancelled.
-func (r *importRun) auxCreateAutomation(table dto.BaseExportTable, label, kind, title, event, text string) error {
-	a, err := r.s.automations.Create(r.ctx, r.schema, dto.CreateAutomationRequest{
+func (r *importRun) auxCreateAutomation(ctx context.Context, table dto.BaseExportTable, label, kind, title, event, text string) error {
+	a, err := r.s.automations.Create(ctx, r.schema, dto.CreateAutomationRequest{
 		ModelID:   r.tables[table.Key].Model.ID.String(),
 		Title:     title,
 		Type:      kind,
@@ -432,7 +432,7 @@ func (r *importRun) auxCreateAutomation(table dto.BaseExportTable, label, kind, 
 		CreatedBy: r.userID,
 	})
 	if err != nil {
-		if r.ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return err
 		}
 		// the base is kept without it; a trigger that needs a function that failed fails too, and is listed as well

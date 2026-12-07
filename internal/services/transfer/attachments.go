@@ -181,7 +181,7 @@ func fileHeaderFor(name, contentType string, data []byte) (*multipart.FileHeader
 }
 
 // uploadAttachment stores one file as a new asset and returns it.
-func (r *importRun) uploadAttachment(a dto.BaseExportAttachment) (tenant.Assets, error) {
+func (r *importRun) uploadAttachment(ctx context.Context, a dto.BaseExportAttachment) (tenant.Assets, error) {
 	if r.s.assets == nil {
 		return tenant.Assets{}, errors.New("attachments cannot be imported: the asset service is not configured")
 	}
@@ -194,7 +194,7 @@ func (r *importRun) uploadAttachment(a dto.BaseExportAttachment) (tenant.Assets,
 		return tenant.Assets{}, err
 	}
 	defer cleanup()
-	uploaded, err := r.s.assets.Upload(r.ctx, dto.UploadAssetRequest{Files: []*multipart.FileHeader{header}}, r.schema)
+	uploaded, err := r.s.assets.Upload(ctx, dto.UploadAssetRequest{Files: []*multipart.FileHeader{header}}, r.schema)
 	if err != nil {
 		return tenant.Assets{}, fmt.Errorf("upload attachment %q: %w", a.Filename, err)
 	}
