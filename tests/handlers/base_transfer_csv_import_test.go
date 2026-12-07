@@ -84,11 +84,11 @@ func TestImportCSVWithoutJobsRunsOnTheModelOfTheFiles(t *testing.T) {
 	}
 }
 
-// a zip with no .csv or .tsv file is refused at once, in words for the user
+// a zip with no .csv file is refused at once, in words for the user
 func TestImportCSVRefusesAZipWithoutCsvFiles(t *testing.T) {
 	jobs, svc := &fakeJobs{}, &capturingTransfer{}
 	w := uploadCSV(t, jobs, svc, map[string]string{"format": "csv"}, map[string]string{"readme.txt": "hello"})
-	if w.Code != http.StatusBadRequest || !bytes.Contains(w.Body.Bytes(), []byte("no .csv or .tsv file")) {
+	if w.Code != http.StatusBadRequest || !bytes.Contains(w.Body.Bytes(), []byte("no .csv file")) {
 		t.Fatalf("status %d, body %s", w.Code, w.Body.String())
 	}
 	if jobs.imported.filename != "" {
