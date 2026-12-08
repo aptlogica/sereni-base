@@ -7,7 +7,6 @@ package services
 
 import (
 	"context"
-	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -23,6 +22,7 @@ import (
 	antivirusProviderInterface "github.com/aptlogica/sereni-base/internal/providers/antivirus/interfaces"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
+	"github.com/aptlogica/sereni-base/internal/utils/csvutil"
 	"github.com/aptlogica/sereni-base/internal/utils/helpers"
 
 	"github.com/rs/zerolog"
@@ -260,7 +260,11 @@ func (s *importService) ParseCSV(file *multipart.FileHeader, lg *zerolog.Logger)
 	}
 	defer f.Close()
 
-	reader := csv.NewReader(f)
+	reader, err := csvutil.OpenReader(f)
+	if err != nil {
+		lg.Error().Stack().Err(err).Str("file", file.Filename).Msg("Failed to read CSV file")
+		return nil, nil, err
+	}
 	records, err := reader.ReadAll()
 	if err != nil {
 		lg.Error().Stack().Err(err).Str("file", file.Filename).Msg("Failed to parse CSV file")
@@ -325,7 +329,7 @@ func (s *importService) CreateTableForImport(ctx context.Context, schemaName str
 }
 
 // CleanupBaseIfNeeded deletes the auto-created base if it was created and logs errors
-func (s *importService) CleanupBaseIfNeeded(ctx context.Context, schemaName string, baseID string, createdBase bool, lg *zerolog.Logger) {
+func (s *importService) CleanupBaseIfNeeded(ctx context.Context, schemaName, baseID string, createdBase bool, lg *zerolog.Logger) {
 	if createdBase {
 		if delErr := s.baseManagementService.DeleteBase(ctx, schemaName, baseID); delErr != nil {
 			lg.Error().Stack().Err(delErr).Str("baseID", baseID).Msg("Failed to cleanup auto-created base after table creation failure")
@@ -726,7 +730,7 @@ func (s *importService) FindUniqueName(proposedName string, existingNames []stri
 // GetUniqueTableName checks if a table with the given name exists in the schema
 // If it does, appends a number (1, 2, 3, etc.) to make it unique
 // Enforces 50 character limit for table names
-func (s *importService) GetUniqueTableName(ctx context.Context, schemaName string, baseID string, proposedName string, lg *zerolog.Logger) (string, error) {
+func (s *importService) GetUniqueTableName(ctx context.Context, schemaName, baseID, proposedName string, lg *zerolog.Logger) (string, error) {
 	const maxTableNameLength = 50 // UI display limit for table names
 
 	allTables, err := s.tableService.GetModelByBaseID(ctx, schemaName, baseID)
@@ -760,7 +764,7 @@ func (s *importService) GetUniqueTableName(ctx context.Context, schemaName strin
 // GetUniqueBaseName checks if a base with the given name exists in the workspace
 // If it does, appends a number (1, 2, 3, etc.) to make it unique
 // Enforces 50 character limit for base names
-func (s *importService) GetUniqueBaseName(ctx context.Context, schemaName string, workspaceID string, proposedName string, lg *zerolog.Logger) (string, error) {
+func (s *importService) GetUniqueBaseName(ctx context.Context, schemaName, workspaceID, proposedName string, lg *zerolog.Logger) (string, error) {
 	allBases, err := s.baseManagementService.GetBasesByWorkspace(ctx, schemaName, workspaceID)
 	if err != nil {
 		lg.Error().Stack().Err(err).Str("workspaceID", workspaceID).Msg("Failed to fetch existing bases")
@@ -976,7 +980,7 @@ func (s *importService) AddColumnForHeader(params dto.AddColumnsWithConfigParams
 }
 
 // SaveErrorRows writes error rows, empty rows, and duplicate rows to a text log file
-func (s *importService) SaveErrorRows(headers []string, errorRows [][]string, errorMessages []string, emptyRowsWithLineNumbers map[int][]string, duplicateRowsWithLineNumbers map[int][]string, lg *zerolog.Logger) (string, error) {
+func (s *importService) SaveErrorRows(headers []string, errorRows [][]string, errorMessages []string, emptyRowsWithLineNumbers, duplicateRowsWithLineNumbers map[int][]string, lg *zerolog.Logger) (string, error) {
 	// Build the content using helper functions
 	var content strings.Builder
 	content.WriteString("Import Issues Report\n")
@@ -1163,7 +1167,7 @@ func (s *importService) BuildDuplicateRowsHumanSection(duplicateRowsWithLineNumb
 }
 
 // BuildRawCSVSection builds the RAW DATA (CSV Format) block including headers and CSV rows
-func (s *importService) BuildRawCSVSection(headers []string, errorRows [][]string, emptyRowsWithLineNumbers map[int][]string, duplicateRowsWithLineNumbers map[int][]string) string {
+func (s *importService) BuildRawCSVSection(headers []string, errorRows [][]string, emptyRowsWithLineNumbers, duplicateRowsWithLineNumbers map[int][]string) string {
 	var b strings.Builder
 	b.WriteString(strings.Repeat("=", 100))
 	b.WriteString("\n")
@@ -1235,7 +1239,7 @@ func (s *importService) GetDefaultValue(cfg *dto.ColumnConfig) string {
 }
 
 // ValidateNumberField validates integer number fields including range and meta bounds
-func (s *importService) ValidateNumberField(cellVal string, columnName string, meta map[string]interface{}) []string {
+func (s *importService) ValidateNumberField(cellVal, columnName string, meta map[string]interface{}) []string {
 	var errors []string
 
 	// For integer field, reject decimal values
@@ -1261,7 +1265,7 @@ func (s *importService) ValidateNumberField(cellVal string, columnName string, m
 }
 
 // ValidateDecimalField validates floating point decimal fields and meta bounds
-func (s *importService) ValidateDecimalField(cellVal string, columnName string, meta map[string]interface{}) []string {
+func (s *importService) ValidateDecimalField(cellVal, columnName string, meta map[string]interface{}) []string {
 	var errors []string
 	if _, err := strconv.ParseFloat(cellVal, 64); err != nil {
 		errors = append(errors, fmt.Sprintf("Column '%s' [decimal]: Invalid decimal format '%s' - must be a valid floating point number", columnName, cellVal))
@@ -1276,7 +1280,7 @@ func (s *importService) ValidateDecimalField(cellVal string, columnName string, 
 }
 
 // CheckNumericBounds checks meta min/max bounds for numeric values and returns any errors
-func (s *importService) CheckNumericBounds(cellVal string, columnName string, fieldType string, meta map[string]interface{}) []string {
+func (s *importService) CheckNumericBounds(cellVal, columnName, fieldType string, meta map[string]interface{}) []string {
 	if meta == nil {
 		return nil
 	}
@@ -1297,7 +1301,7 @@ func (s *importService) CheckNumericBounds(cellVal string, columnName string, fi
 }
 
 // CheckMinBound checks minimum bound for numeric values
-func (s *importService) CheckMinBound(numVal float64, cellVal string, columnName string, fieldType string, meta map[string]interface{}) []string {
+func (s *importService) CheckMinBound(numVal float64, cellVal, columnName, fieldType string, meta map[string]interface{}) []string {
 	if minVal, ok := meta["min"]; ok {
 		if minFloat, ok2 := minVal.(float64); ok2 && numVal < minFloat {
 			return []string{fmt.Sprintf("Column '%s' [%s]: Value %s is less than minimum %v", columnName, fieldType, cellVal, minFloat)}
@@ -1307,7 +1311,7 @@ func (s *importService) CheckMinBound(numVal float64, cellVal string, columnName
 }
 
 // CheckMaxBound checks maximum bound for numeric values
-func (s *importService) CheckMaxBound(numVal float64, cellVal string, columnName string, fieldType string, meta map[string]interface{}) []string {
+func (s *importService) CheckMaxBound(numVal float64, cellVal, columnName, fieldType string, meta map[string]interface{}) []string {
 	if maxVal, ok := meta["max"]; ok {
 		if maxFloat, ok2 := maxVal.(float64); ok2 && numVal > maxFloat {
 			return []string{fmt.Sprintf("Column '%s' [%s]: Value %s exceeds maximum %v", columnName, fieldType, cellVal, maxFloat)}
@@ -1348,7 +1352,7 @@ func (s *importService) ValidateJSONField(cellVal string, columnName string) []s
 }
 
 // ValidateTextField validates text/longText fields against max_length meta
-func (s *importService) ValidateTextField(cellVal string, columnName string, fieldType string, meta map[string]interface{}) []string {
+func (s *importService) ValidateTextField(cellVal, columnName, fieldType string, meta map[string]interface{}) []string {
 	if meta != nil {
 		if maxLen, ok := meta["max_length"]; ok {
 			if maxLenInt, ok2 := maxLen.(float64); ok2 {
@@ -1475,6 +1479,20 @@ func (s *importService) ProcessDataCell(header string, cfg dto.ColumnConfig, col
 		valueToConvert = cellVal
 	} else {
 		return "", nil, nil, false // Skip empty cells with no default
+	}
+
+	// A number column is an integer column and a decimal column a floating point one: a value that does not fit makes
+	// the row an error row (it is not imported, and the import log names the column and the value), instead of the
+	// value being dropped or rounded by the database
+	var fieldErrs []string
+	switch cfg.UIDT {
+	case "number":
+		fieldErrs = s.ValidateNumberField(valueToConvert, header, cfg.Meta)
+	case "decimal":
+		fieldErrs = s.ValidateDecimalField(valueToConvert, header, cfg.Meta)
+	}
+	if len(fieldErrs) > 0 {
+		return "", nil, fieldErrs, false
 	}
 
 	// Validate type conversion before applying

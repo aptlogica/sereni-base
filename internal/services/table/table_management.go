@@ -9,7 +9,6 @@ import (
 	"context"
 	"fmt"
 	"mime/multipart"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,6 +38,10 @@ type tableManagementService struct {
 }
 
 const (
+	// MaxDBNameLength is the longest name Postgres allows for a column. dbNameSuffixLength is what slugify adds to
+	// the name made from the title: "_", the Unix time (10 digits), "_" and 4 random characters.
+	MaxDBNameLength         = 63
+	dbNameSuffixLength      = 16
 	defaultTitleColumnTitle = "Title"
 	defaultTitleColumnOrder = 1
 	SchemaTableFormat       = "\"%s\".\"%s\""
@@ -385,7 +388,7 @@ func (s tableManagementService) UpdateTable(ctx context.Context, id string, tabl
 	return tableResponse, nil
 }
 
-func (s tableManagementService) GetTableByID(ctx context.Context, id string, schemaName string) (dto.TableResponse, error) {
+func (s tableManagementService) GetTableByID(ctx context.Context, id, schemaName string) (dto.TableResponse, error) {
 	model, err := s.modelService.GetModelByID(ctx, schemaName, id)
 	if err != nil {
 		return dto.TableResponse{}, err
@@ -441,7 +444,7 @@ func (s tableManagementService) GetAllTables(ctx context.Context, schemaName str
 	return tableResponses, nil
 }
 
-func (s tableManagementService) GetModelByBaseID(ctx context.Context, schemaName string, baseID string) ([]dto.TableResponse, error) {
+func (s tableManagementService) GetModelByBaseID(ctx context.Context, schemaName, baseID string) ([]dto.TableResponse, error) {
 	models, err := s.modelService.GetModelByBaseID(ctx, schemaName, baseID)
 	if err != nil {
 		return nil, err
@@ -461,7 +464,7 @@ func (s tableManagementService) GetModelByBaseID(ctx context.Context, schemaName
 	return tableResponses, nil
 }
 
-func (s tableManagementService) GetModelByWorkspaceID(ctx context.Context, schemaName string, workspaceID string) ([]dto.TableResponse, error) {
+func (s tableManagementService) GetModelByWorkspaceID(ctx context.Context, schemaName, workspaceID string) ([]dto.TableResponse, error) {
 	models, err := s.modelService.GetModelByWorkspaceID(ctx, schemaName, workspaceID)
 	if err != nil {
 		return nil, err
@@ -481,7 +484,7 @@ func (s tableManagementService) GetModelByWorkspaceID(ctx context.Context, schem
 	return tableResponses, nil
 }
 
-func (s tableManagementService) deleteTableInDB(ctx context.Context, schemaName string, tableName string) error {
+func (s tableManagementService) deleteTableInDB(ctx context.Context, schemaName, tableName string) error {
 	err := s.repo.TableService.DropTable(ctx, fmt.Sprintf(SchemaTableFormat, schemaName, tableName))
 	if err != nil {
 		return app_errors.LogDatabaseError(err, "failed to drop table")
@@ -491,7 +494,7 @@ func (s tableManagementService) deleteTableInDB(ctx context.Context, schemaName 
 
 func (s tableManagementService) DeleteTable(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	modelID string,
 ) error {
 	model, err := s.modelService.GetModelByID(ctx, schemaName, modelID)
@@ -522,7 +525,7 @@ func (s tableManagementService) DeleteTable(
 	return nil
 }
 
-func (s tableManagementService) deleteColumnsForModel(ctx context.Context, schemaName string, modelID string) error {
+func (s tableManagementService) deleteColumnsForModel(ctx context.Context, schemaName, modelID string) error {
 	columns, err := s.columnsService.GetColumnByModelID(ctx, schemaName, modelID)
 	if err != nil {
 		return err
@@ -546,7 +549,7 @@ func (s tableManagementService) deleteColumnsForModel(ctx context.Context, schem
 	return nil
 }
 
-func (s tableManagementService) deleteViewsForModel(ctx context.Context, schemaName string, modelID string) error {
+func (s tableManagementService) deleteViewsForModel(ctx context.Context, schemaName, modelID string) error {
 	views, err := s.viewService.GetViewsByModelID(ctx, schemaName, modelID)
 	if err != nil {
 		return err
@@ -561,24 +564,29 @@ func (s tableManagementService) deleteViewsForModel(ctx context.Context, schemaN
 	return nil
 }
 
-func (s tableManagementService) slugify(input string) string {
+// slugBase is the part of a database name that comes from a title: spaces become underscores, other symbols are
+// dropped, and a name that is empty or starts with a digit gets "table_" in front.
+func slugBase(input string) string {
 	// Replace spaces with underscores
 	slug := strings.ReplaceAll(input, " ", "_")
 	// Remove special characters, keeping only letters, numbers, and underscores
-	reg := regexp.MustCompile(`[^a-zA-Z0-9_]+`)
-	slug = reg.ReplaceAllString(slug, "")
+	slug = dbNameUnsafe.ReplaceAllString(slug, "")
 	// Ensure it starts with a letter or underscore
 	if slug == "" || (slug[0] >= '0' && slug[0] <= '9') {
 		slug = "table_" + slug
 	}
-	slug = strings.ToLower(slug)
+	return strings.ToLower(slug)
+}
+
+func (s tableManagementService) slugify(input string) string {
+	slug := slugBase(input)
 	timestamp := time.Now().Unix()
 	// Random suffix keeps names unique when two columns with the same title are
 	// created in the same second (e.g. both sides of a self-link).
 	return slug + "_" + fmt.Sprintf("%d", timestamp) + "_" + uuid.NewString()[:4]
 }
 
-func (s tableManagementService) AddColumnInTableDb(schemaName string, tableName string, columnData tenant.Column) error {
+func (s tableManagementService) AddColumnInTableDb(schemaName, tableName string, columnData tenant.Column) error {
 	schematableName := fmt.Sprintf(SchemaTableFormat, schemaName, tableName)
 
 	addColumnReq := dbModels.AddColumnRequest{
@@ -678,6 +686,11 @@ func (s tableManagementService) AddColumn(
 		meta = make(map[string]interface{})
 	}
 
+	// A title the database name can't be made from is refused here, with a message, instead of failing later in the database
+	if err := ValidateColumnTitle(columnData.Title); err != nil {
+		return dto.ColumnResponse{}, err
+	}
+
 	if columnData.UIDT == "links" {
 		return s.addColumnWithRelation(ctx, schemaName, columnData, meta)
 	}
@@ -754,7 +767,7 @@ func (s tableManagementService) AddColumn(
 // select/multiSelect column, and fills a new auto uuid field in every existing record.
 func (s tableManagementService) initNewColumnValues(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	alias string,
 	column tenant.Column,
 	meta map[string]interface{},
@@ -1035,9 +1048,9 @@ func (s tableManagementService) createRelationRecord(
 // updates exactly one array.
 func (s tableManagementService) addLookupColumnInRelation(
 	ctx context.Context,
-	schemaName string,
-	entityRole string,
-	relationID string,
+	schemaName,
+	entityRole,
+	relationID,
 	lookupColumnName string,
 ) error {
 	relationData, err := s.relationshipService.GetRelationByID(ctx, relationID, schemaName)
@@ -1069,9 +1082,9 @@ func (s tableManagementService) addLookupColumnInRelation(
 
 func (s tableManagementService) removeLookupColumnInRelation(
 	ctx context.Context,
-	schemaName string,
-	entityRole string,
-	relationID string,
+	schemaName,
+	entityRole,
+	relationID,
 	lookupColumnName string,
 ) error {
 	relationData, err := s.relationshipService.GetRelationByID(ctx, relationID, schemaName)
@@ -1102,7 +1115,7 @@ func (s tableManagementService) removeLookupColumnInRelation(
 
 func (s tableManagementService) removeLookupColumnFromList(
 	columns []string,
-	columnToRemove string,
+	columnToRemove,
 	columnType string,
 ) []string {
 
@@ -1139,7 +1152,7 @@ type lookupResolution struct {
 // resolveLookupMeta validates lookup meta for a lookup on modelID and returns the resolved link and foreign columns.
 func (s tableManagementService) resolveLookupMeta(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	modelID string,
 	meta map[string]interface{},
 ) (lookupResolution, error) {
@@ -1232,7 +1245,7 @@ func (s tableManagementService) addColumnWithLookup(
 
 func (s tableManagementService) GetColumnById(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	id string,
 ) (dto.ColumnResponse, error) {
 	lg := logger.Get()
@@ -1275,7 +1288,7 @@ func (s tableManagementService) GetAllColumns(
 
 func (s tableManagementService) GetColumnsByModelID(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	modelID string,
 ) ([]dto.ColumnResponse, error) {
 	lg := logger.Get()
@@ -1340,7 +1353,7 @@ func (s tableManagementService) CreateView(
 
 func (s tableManagementService) GetViewByID(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	id string,
 ) (dto.ViewResponse, error) {
 	lg := logger.Get()
@@ -1383,7 +1396,7 @@ func (s tableManagementService) GetAllViews(
 
 func (s tableManagementService) GetViewsByModelID(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	modelID string,
 ) ([]dto.ViewResponse, error) {
 	lg := logger.Get()
@@ -1407,7 +1420,7 @@ func (s tableManagementService) GetViewsByModelID(
 
 func (s tableManagementService) UpdateView(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	id string,
 	req dto.ViewUpdate,
 ) (dto.ViewResponse, error) {
@@ -1438,7 +1451,7 @@ func (s tableManagementService) UpdateView(
 
 func (s tableManagementService) DeleteView(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	id string,
 ) error {
 	_, err := s.viewService.GetViewByID(ctx, schemaName, id)
@@ -1467,7 +1480,7 @@ func (s tableManagementService) allowDelete(columnData dto.ColumnResponse) bool 
 	}
 	return true
 }
-func (s tableManagementService) updateColumnDatatypeInDb(ctx context.Context, schemaName string, tableName string, columnName string, newDataType string, emptyBefore bool) error {
+func (s tableManagementService) updateColumnDatatypeInDb(ctx context.Context, schemaName, tableName, columnName, newDataType string, emptyBefore bool) error {
 	lg := logger.Get()
 	functionName := "convert_column_type"
 	schemaFunctionName := fmt.Sprintf("%s.%s", constant.MasterDatabase, functionName)
@@ -1688,7 +1701,7 @@ func (s tableManagementService) repointLookup(
 
 func (s tableManagementService) UpdateColumn(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	id string,
 	req dto.ColumnUpdate,
 ) (dto.ColumnResponse, error) {
@@ -1733,7 +1746,7 @@ func (s tableManagementService) UpdateColumn(
 // metadata, datatype conversion and the DB default.
 func (s tableManagementService) updatePlainColumn(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	id string,
 	columnData dto.ColumnResponse,
 	req dto.ColumnUpdate,
@@ -1860,7 +1873,7 @@ func (s tableManagementService) prepareIDGeneration(columnData dto.ColumnRespons
 // A primary key field is always filled, since every record needs a key.
 func (s tableManagementService) fillOnAutoStart(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	id string,
 	columnData dto.ColumnResponse,
 	column tenant.Column,
@@ -1892,7 +1905,7 @@ func (s tableManagementService) fillOnAutoStart(
 // (set, or dropped when defaultValue is absent/empty/null), reverting the column metadata if the ALTER fails.
 func (s tableManagementService) applyMetaDefaultIfPresent(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	id string,
 	columnData dto.ColumnResponse,
 	column tenant.Column,
@@ -1930,7 +1943,7 @@ func (s tableManagementService) sanitizeUpdateRequest(columnData dto.ColumnRespo
 
 func (s tableManagementService) handleDatatypeChangeIfNeeded(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	id string,
 	columnData dto.ColumnResponse,
 	column tenant.Column,
@@ -1977,7 +1990,7 @@ func (s tableManagementService) isConversionAllowed(fromUIdt string, toUIdt stri
 	return false
 }
 
-func (s tableManagementService) revertColumnMetadata(ctx context.Context, schemaName string, id string, columnData dto.ColumnResponse) {
+func (s tableManagementService) revertColumnMetadata(ctx context.Context, schemaName, id string, columnData dto.ColumnResponse) {
 	revertReq := dto.ColumnUpdate{
 		DT:   helpers.StringPtr(columnData.DT),
 		UIDT: helpers.StringPtr(columnData.UIDT),
@@ -2003,7 +2016,7 @@ func (s tableManagementService) removeColumnInTableDb(schemaName string, tableNa
 	return nil
 }
 
-func (s tableManagementService) deleteLookups(ctx context.Context, relationId string, modelId string, schemaName string) error {
+func (s tableManagementService) deleteLookups(ctx context.Context, relationId, modelId, schemaName string) error {
 	columns, err := s.columnsService.GetColumnByModelID(ctx, schemaName, modelId)
 	if err != nil {
 		return err
@@ -2183,7 +2196,7 @@ func (s tableManagementService) ReorderColumn(
 	}, nil
 }
 
-func (s tableManagementService) reorderColumnsAfterDelete(ctx context.Context, schemaName string, modelID string, deletedColumn dto.ColumnResponse) error {
+func (s tableManagementService) reorderColumnsAfterDelete(ctx context.Context, schemaName, modelID string, deletedColumn dto.ColumnResponse) error {
 	functionName := "reorder_columns_after_delete"
 	schemaFunctionName := fmt.Sprintf("%s.%s", constant.MasterDatabase, functionName)
 
@@ -2207,7 +2220,7 @@ func (s tableManagementService) reorderColumnsAfterDelete(ctx context.Context, s
 
 func (s tableManagementService) DeleteColumnAndCleanUp(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	id string,
 	columnData dto.ColumnResponse,
 ) error {
@@ -2248,7 +2261,7 @@ func (s tableManagementService) DeleteUsedLookupColumn(ctx context.Context, sche
 	return nil
 }
 
-func (s tableManagementService) HandleLinkedColumnDeletion(ctx context.Context, schemaName string, col dto.ColumnResponse, columnData dto.ColumnResponse) {
+func (s tableManagementService) HandleLinkedColumnDeletion(ctx context.Context, schemaName string, col, columnData dto.ColumnResponse) {
 	relation, ok := col.Meta["relation"].(map[string]interface{})
 	if !ok {
 		return
@@ -2295,7 +2308,7 @@ func (s tableManagementService) DeleteUsedLookupColumnForRelation(ctx context.Co
 
 func (s tableManagementService) DeleteColumn(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	id string,
 ) error {
 	// Check if the column exists
@@ -2388,7 +2401,7 @@ func (s tableManagementService) CreateRow(ctx context.Context, schemaName string
 	}, nil
 }
 
-func (s tableManagementService) GetAllRecords(ctx context.Context, schemaName string, modelID string) (dto.RecordsResponse, error) {
+func (s tableManagementService) GetAllRecords(ctx context.Context, schemaName, modelID string) (dto.RecordsResponse, error) {
 	model, err := s.modelService.GetModelByID(ctx, schemaName, modelID)
 	if err != nil {
 		return dto.RecordsResponse{}, err
@@ -2409,7 +2422,7 @@ func (s tableManagementService) GetAllRecords(ctx context.Context, schemaName st
 	}, nil
 }
 
-func (s tableManagementService) GetRecordsWithLookups(ctx context.Context, schemaName string, tableName string, columnsData []dto.ColumnResponse) (dto.RecordsResponse, error) {
+func (s tableManagementService) GetRecordsWithLookups(ctx context.Context, schemaName, tableName string, columnsData []dto.ColumnResponse) (dto.RecordsResponse, error) {
 	lg := logger.Get()
 	schemaFunctionName := fmt.Sprintf("%s.%s", constant.MasterDatabase, lookupDataFunctionName)
 
@@ -2596,7 +2609,7 @@ func (s tableManagementService) InsertRowData(ctx context.Context, schemaName st
 	return s.UpdateRowValues(ctx, schemaName, req.ModelID, req.RowId, map[string]interface{}{req.ColumnId: value}, req.UpdatedBy)
 }
 
-func (s tableManagementService) CreateRowWithRecords(ctx context.Context, schemaName string, modelAlias string, record map[string]interface{}) (dto.RecordResponse, error) {
+func (s tableManagementService) CreateRowWithRecords(ctx context.Context, schemaName, modelAlias string, record map[string]interface{}) (dto.RecordResponse, error) {
 	lg := logger.Get()
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, modelAlias)
 
@@ -2620,7 +2633,28 @@ func (s tableManagementService) CreateRowWithRecords(ctx context.Context, schema
 	}, nil
 }
 
-func (s tableManagementService) CreateRowsWithRecordsBulk(ctx context.Context, schemaName string, modelAlias string, records []map[string]interface{}) ([]dto.RecordResponse, error) {
+// AlignBulkRecords gives every record the same keys: the keys of all the records together. A record that has no
+// value for a key gets nil (NULL) for it. The bulk insert writes the columns of the first record for every record,
+// so without this a value that only a later record has is silently lost. The records given are not changed.
+func AlignBulkRecords(records []map[string]interface{}) []map[string]interface{} {
+	keys := map[string]struct{}{}
+	for _, record := range records {
+		for key := range record {
+			keys[key] = struct{}{}
+		}
+	}
+	aligned := make([]map[string]interface{}, len(records))
+	for i, record := range records {
+		out := make(map[string]interface{}, len(keys))
+		for key := range keys {
+			out[key] = record[key] // a missing key is nil
+		}
+		aligned[i] = out
+	}
+	return aligned
+}
+
+func (s tableManagementService) CreateRowsWithRecordsBulk(ctx context.Context, schemaName, modelAlias string, records []map[string]interface{}) ([]dto.RecordResponse, error) {
 	lg := logger.Get()
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, modelAlias)
 
@@ -2635,7 +2669,10 @@ func (s tableManagementService) CreateRowsWithRecordsBulk(ctx context.Context, s
 		}
 	}
 
-	createdRecords, err := s.repo.BulkService.BulkInsert(tableName, records)
+	// The bulk insert takes its column list from the first record only. A value that the first record does not
+	// have (an empty cell that import leaves out) would be dropped from every later record, so every record is
+	// given every key of the batch first.
+	createdRecords, err := s.repo.BulkService.BulkInsert(tableName, AlignBulkRecords(records))
 	if err != nil {
 		lg.Error().Stack().Err(err).Msg("Failed to bulk insert rows")
 		return nil, s.recordWriteError(ctx, schemaName, err, "failed to bulk insert rows")
@@ -2652,10 +2689,10 @@ func (s tableManagementService) CreateRowsWithRecordsBulk(ctx context.Context, s
 
 func (s tableManagementService) CreateRowsWithValues(
 	ctx context.Context,
-	schemaName string,
+	schemaName,
 	modelID string,
 	rowsInput []map[string]interface{},
-	createdBy string,
+	createdBy,
 	updatedBy string,
 ) ([]dto.RecordResponse, error) {
 	rows := make([]dto.RecordResponse, 0, len(rowsInput))
@@ -2671,6 +2708,7 @@ func (s tableManagementService) CreateRowsWithValues(
 	// Each record is inserted with its values in one statement; if one fails, the records created before it
 	// by this request are removed, so nothing is half done
 	var created []int
+	restoredID := false
 	for _, row := range rowsInput {
 		inserted, err := s.insertRowValues(ctx, schemaName, model, row, createdBy, updatedBy)
 		if err != nil {
@@ -2684,6 +2722,18 @@ func (s tableManagementService) CreateRowsWithValues(
 		}
 		created = append(created, rowID)
 		rows = append(rows, inserted)
+		if _, given := row[constant.SystemValueKeyPrefix+"id"]; given {
+			restoredID = true
+		}
+	}
+	// Rows that came with their own id do not move the id counter: move it past the largest id, so the next
+	// row created in the app does not get an id that is taken
+	if restoredID {
+		query := fmt.Sprintf("SELECT setval(pg_get_serial_sequence('%s', 'id'), (SELECT COALESCE(MAX(id), 1) FROM %s))", strings.ReplaceAll(tableName, "'", "''"), tableName)
+		if _, err := s.repo.DB.Exec(query); err != nil {
+			s.removeCreatedRows(tableName, created)
+			return nil, fmt.Errorf("move the id counter of %s: %w", tableName, err)
+		}
 	}
 
 	return rows, nil
@@ -2983,8 +3033,8 @@ func (s tableManagementService) uploadAssets(ctx context.Context, schemaName str
 
 func (s tableManagementService) getColumnNameAndTableName(
 	ctx context.Context,
-	schemaName string,
-	columnId string,
+	schemaName,
+	columnId,
 	modelId string,
 ) (string, string, error) {
 	columnData, err := s.GetColumnById(ctx, schemaName, columnId)
@@ -3014,7 +3064,7 @@ func (s tableManagementService) mergeAttachmentValues(existing interface{}, asse
 	return attachmentValue
 }
 
-func (s tableManagementService) BulkUpdateColumns(ctx context.Context, schemaName string, modelID string, columnID string, updates []dto.UpdateColumnsRequest) error {
+func (s tableManagementService) BulkUpdateColumns(ctx context.Context, schemaName, modelID, columnID string, updates []dto.UpdateColumnsRequest) error {
 	if len(updates) == 0 {
 		return nil
 	}
@@ -3050,7 +3100,7 @@ func (s tableManagementService) BulkUpdateColumns(ctx context.Context, schemaNam
 	return nil
 }
 
-func (s tableManagementService) ResetColumnValues(ctx context.Context, schemaName string, modelID string, columnID string) error {
+func (s tableManagementService) ResetColumnValues(ctx context.Context, schemaName, modelID, columnID string) error {
 	fetchedModel, err := s.modelService.GetModelByID(ctx, schemaName, modelID)
 	if err != nil {
 		return err

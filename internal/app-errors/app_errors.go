@@ -186,6 +186,8 @@ var (
 	LinkColumnNotWritable          = errors.New("field is not directly writable")
 	InvalidDisplayColumn           = errors.New("field can't be used as the display column")
 	DisplayColumnInUse             = errors.New("field is used as a display column by a link")
+	// ColumnTitleInvalid wraps the reason a column title can't be used (empty, or too long for its database name)
+	ColumnTitleInvalid = errors.New("invalid column title")
 )
 
 // automations (triggers & webhooks)
@@ -302,3 +304,14 @@ func (e *APIError) Error() string {
 	}
 	return e.Code
 }
+
+// Transfer jobs (background base exports and imports)
+var (
+	TransferJobNotFound  = errors.New("export not found")
+	TransferJobNotReady  = errors.New("export is not ready")
+	TransferJobExpired   = errors.New("export expired")
+	TransferLimitReached = errors.New("too many active exports")
+
+	// BaseNameExists is returned by an import that is given a base name the workspace already uses
+	BaseNameExists = errors.New("a base with this name already exists")
+)
