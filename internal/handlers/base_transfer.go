@@ -13,7 +13,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -852,17 +851,8 @@ func (h *BaseTransferHandler) getJob(c *gin.Context, jobType string, success res
 	response.SendSuccess(c, success, job)
 }
 
-// importLogUnsafe is what a file name cannot hold
-var importLogUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
-
-// importLogFileName is the name of the error log of an import: after the new base when it is known
-func importLogFileName(baseTitle string) string {
-	name := strings.Trim(importLogUnsafe.ReplaceAllString(baseTitle, "_"), "_")
-	if name == "" {
-		return "import_error_rows_report.txt"
-	}
-	return name + "_import_error_rows_report.txt"
-}
+// importLogFileName is the name of every import error log download
+const importLogFileName = "import_error_rows_report.log"
 
 // GetImportJobLog downloads the error log of an import of the current user as a text file: the rows that were left
 // out and the warnings of a finished import, or what went wrong in a failed one. A job that has no log answers 404.
@@ -887,7 +877,7 @@ func (h *BaseTransferHandler) GetImportJobLog(c *gin.Context) {
 		response.SendError(c, responseConst.BaseError.TransferJobNotFound)
 		return
 	}
-	c.Header(headerContentDisposition, fmt.Sprintf(`attachment; filename="%s"`, importLogFileName(job.BaseTitle)))
+	c.Header(headerContentDisposition, fmt.Sprintf(`attachment; filename="%s"`, importLogFileName))
 	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(result.ErrorLog))
 }
 

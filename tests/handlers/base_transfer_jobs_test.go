@@ -338,7 +338,7 @@ func TestGetImportJobLogDownloadsTheLogAsText(t *testing.T) {
 	}}
 	w := jobRequest(t, jobs, get, "/", jobID)
 	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") ||
-		!strings.Contains(w.Header().Get("Content-Disposition"), `filename="Sales_CRM_2024_import_error_rows_report.txt"`) ||
+		!strings.Contains(w.Header().Get("Content-Disposition"), `filename="import_error_rows_report.log"`) ||
 		!strings.Contains(w.Body.String(), "- cover image was not imported") {
 		t.Fatalf("status %d, headers %v, body %s", w.Code, w.Header(), w.Body.String())
 	}
@@ -346,7 +346,7 @@ func TestGetImportJobLogDownloadsTheLogAsText(t *testing.T) {
 	// a failed import has no base title: the plain name
 	jobs.job.BaseTitle = ""
 	w = jobRequest(t, jobs, get, "/", jobID)
-	if !strings.Contains(w.Header().Get("Content-Disposition"), `filename="import_error_rows_report.txt"`) {
+	if !strings.Contains(w.Header().Get("Content-Disposition"), `filename="import_error_rows_report.log"`) {
 		t.Fatalf("headers %v", w.Header())
 	}
 

@@ -230,7 +230,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("database.driver", "postgres")
 
 	viper.SetDefault("auth.url", "http://localhost:8081")
-	viper.SetDefault("transfer.ttl_minutes", 3)
+	viper.SetDefault("transfer.ttl_minutes", 1440)
 	viper.SetDefault("transfer.storage", "storage")
 	viper.SetDefault("transfer.max_per_user", 2)
 	viper.SetDefault("transfer.download_url", "http://localhost:5050/exports/%s")
