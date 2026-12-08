@@ -91,6 +91,10 @@ func (s *baseAPIService) UpdateSettings(ctx context.Context, schemaName, baseID,
 
 // settings reads base_api.settings of a base
 func (s *baseAPIService) settings(ctx context.Context, schemaName, baseID string) baseSettings {
+	if s.repo == nil || s.repo.DB == nil {
+		// No raw connection (a repository without one, as in unit tests): the defaults, everything off
+		return baseSettings{}
+	}
 	var raw []byte
 	err := s.repo.DB.QueryRow(fmt.Sprintf(`SELECT settings::text FROM %s.base_api WHERE base_id::text = $1`,
 		pq.QuoteIdentifier(schemaName)), baseID).Scan(&raw)

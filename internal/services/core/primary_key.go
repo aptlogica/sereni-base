@@ -486,9 +486,13 @@ func (s *primaryKeyService) replaceKey(ctx context.Context, t keyTable, newCols 
 	}
 	statements = append(statements, fmt.Sprintf("ALTER TABLE %s ADD PRIMARY KEY (%s)", t.table, quotedList(newCols)))
 
-	// The library's SetPrimaryKey keeps NOT NULL on fields leaving the key, so the statements are built here
-	if err := s.repo.SchemaService.ApplySQL(ctx, statements...); err != nil {
+	// The library's SetPrimaryKey keeps NOT NULL on fields leaving the key, so the statements are built here.
+	// Rebuilding the key scans the table under a lock, so the transaction gives up after ddlLimits.
+	if err := s.repo.SchemaService.ApplySQL(ctx, withDDLLimits(statements...)...); err != nil {
 		logger.Get().Error().Err(err).Strs("statements", statements).Msg("failed to update primary key")
+		if timedOut := ddlTimeoutError(app_errors.PrimaryKeyUpdateFailed, err); timedOut != nil {
+			return timedOut
+		}
 		return fmt.Errorf("%w: %s", app_errors.PrimaryKeyUpdateFailed, postgresMessage(t, err))
 	}
 	return nil

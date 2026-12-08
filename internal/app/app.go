@@ -63,7 +63,7 @@ type App struct {
 
 func New(cfg *config.Config) (*App, error) {
 	// The public API has no authentication yet, so it must never be open in production
-	if cfg.PublicAPI.OpenAccess && (cfg.Server.Env == "prod" || cfg.Server.Env == "production") {
+	if env := strings.ToLower(strings.TrimSpace(cfg.Server.Env)); cfg.PublicAPI.OpenAccess && (env == "prod" || env == "production") {
 		return nil, fmt.Errorf("PUBLIC_API_OPEN_ACCESS must be false when SERVER_ENV is %s", cfg.Server.Env)
 	}
 
@@ -248,7 +248,8 @@ func New(cfg *config.Config) (*App, error) {
 				Tables:      tableManagementService,
 				Constraints: tableConstraintService,
 				PrimaryKeys: primaryKeyService,
-			})
+			}).
+			WithSchemaWritesDisabled(cfg.PublicAPI.SchemaWritesDisabled)
 		var err error
 		if logShipper, err = configurePublicAPILog(publicAPI, cfg); err != nil {
 			return nil, err

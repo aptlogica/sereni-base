@@ -170,6 +170,10 @@ func respondError(c *gin.Context, err error) {
 			apiErr = NewError(CodeInternalError, "Something went wrong on our side. Please try again.")
 		}
 	}
+	// unavailable is always temporary: tell the client when to try again, unless the handler already did
+	if apiErr.Code == CodeUnavailable && c.Writer.Header().Get("Retry-After") == "" {
+		c.Header("Retry-After", "5")
+	}
 	// for the access log
 	c.Set(ctxErrorCode, string(apiErr.Code))
 	c.Set(ctxErrorMessage, apiErr.Message)

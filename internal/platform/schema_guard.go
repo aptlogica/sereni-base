@@ -7,11 +7,13 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
 	"time"
 
+	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
@@ -20,6 +22,13 @@ import (
 
 // schemaLockWait is how long a schema write waits for another one on the same base before answering 503
 const schemaLockWait = 30 * time.Second
+
+// dbLockPoll is how often a waiting schema write tries the Postgres lock again
+const dbLockPoll = 200 * time.Millisecond
+
+// schemaLockKeyPrefix names the Postgres advisory lock of a base's schema writes: the lock key is
+// hashtextextended(prefix || base ID, 0), so it can't collide with other advisory locks of the app by accident
+const schemaLockKeyPrefix = "sereni:schema-write:"
 
 // SchemaServices are the app services the base management routes call. They are the same services the
 // dashboard uses, so every rule the app enforces applies here too.
@@ -79,16 +88,72 @@ func (l *schemaLocks) acquire(ctx context.Context, key string, wait time.Duratio
 	}
 }
 
+// acquireDBLock takes the base's schema lock in Postgres, so schema writes on one base never run at the same
+// time on two server instances. It is a transaction-level advisory lock: Postgres releases it when the
+// transaction ends, also when the connection drops, so a lock is never left behind. A waiting request holds
+// no connection between tries; only the holder keeps one, for the length of its request. ok is false when
+// wait ran out (or the request ended) before the lock was free.
+func (a *API) acquireDBLock(ctx context.Context, baseID string, wait time.Duration) (release func(), ok bool, err error) {
+	deadline := time.Now().Add(wait)
+	for {
+		tx, err := a.db.Begin()
+		if err != nil {
+			return nil, false, err
+		}
+		var got bool
+		if err := tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))`,
+			schemaLockKeyPrefix+baseID).Scan(&got); err != nil {
+			_ = tx.Rollback()
+			return nil, false, err
+		}
+		if got {
+			return func() { _ = tx.Rollback() }, true, nil
+		}
+		_ = tx.Rollback()
+		if !time.Now().Before(deadline) {
+			return nil, false, nil
+		}
+		timer := time.NewTimer(dbLockPoll)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, false, nil
+		case <-timer.C:
+		}
+	}
+}
+
 // ---- Middleware ----
 
-// schemaWrite guards every base management write route: the per-base switch, and a per-base lock so two
-// schema changes never interleave. After a successful write it queues a cache refresh.
+// schemaWrite guards every base management write route: the server-wide kill switch, the per-base switch,
+// and a per-base lock so two schema changes never interleave. After a successful write it queues a cache
+// refresh.
 //
 // There is no secret key check yet: like every route of the base API today, these routes run without
 // authentication (the API only exists with PUBLIC_API_OPEN_ACCESS=true, which prod refuses). The security
 // task adds the secret key check (and its error message) in front of requireFeature.
 func (a *API) schemaWrite() []gin.HandlerFunc {
-	return []gin.HandlerFunc{a.requireFeature(featureBaseManagement), a.lockSchema()}
+	return []gin.HandlerFunc{a.schemaWritesSwitch(), a.requireFeature(featureBaseManagement), a.lockSchema()}
+}
+
+// WithSchemaWritesDisabled sets the server-wide kill switch (PUBLIC_API_SCHEMA_WRITES_DISABLED): while it is
+// on, every base management write answers 403 feature_disabled, whatever each base's own setting says.
+// Reads are not affected. It can be called at any time; the next request sees the new value.
+func (a *API) WithSchemaWritesDisabled(disabled bool) *API {
+	a.schemaWritesOff.Store(disabled)
+	return a
+}
+
+// schemaWritesSwitch answers 403 feature_disabled while the kill switch is on; it is read on every request
+func (a *API) schemaWritesSwitch() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if a.schemaWritesOff.Load() {
+			respondError(c, NewError(CodeFeatureDisabled,
+				"Schema changes through the API are turned off on this server for now. Try again later."))
+			return
+		}
+		c.Next()
+	}
 }
 
 // requireFeature answers 403 feature_disabled while the feature is off for the base
@@ -103,16 +168,35 @@ func (a *API) requireFeature(feature string) gin.HandlerFunc {
 	}
 }
 
+// lockSchema runs one schema write per base at a time. The in-process lock comes first (inside one server it
+// costs no database round trip), then the Postgres lock, which holds across server instances. Both share
+// the one schemaLockWait: a request that can't get both in time answers 503 with Retry-After.
 func (a *API) lockSchema() gin.HandlerFunc {
+	busy := func(c *gin.Context) {
+		c.Header("Retry-After", "5")
+		respondError(c, NewError(CodeUnavailable, "Another schema change on this base is still running. Try again shortly."))
+	}
 	return func(c *gin.Context) {
 		base := currentBase(c)
-		release, ok := a.locks.acquire(c.Request.Context(), base.ID, schemaLockWait)
+		ctx := c.Request.Context()
+		start := time.Now()
+		release, ok := a.locks.acquire(ctx, base.ID, schemaLockWait)
 		if !ok {
-			c.Header("Retry-After", "5")
-			respondError(c, NewError(CodeUnavailable, "Another schema change on this base is still running. Try again shortly."))
+			busy(c)
 			return
 		}
 		defer release()
+		dbRelease, ok, err := a.acquireDBLock(ctx, base.ID, schemaLockWait-time.Since(start))
+		if err != nil {
+			logger.Get().Error().Err(err).Str("base_id", base.ID).Msg("could not take the schema lock in Postgres")
+			busy(c)
+			return
+		}
+		if !ok {
+			busy(c)
+			return
+		}
+		defer dbRelease()
 		c.Next()
 		if !c.IsAborted() && c.Writer.Status() < http.StatusBadRequest && a.refresher != nil {
 			a.refresher.enqueue(base)
@@ -149,6 +233,11 @@ func guardedError(err error) error {
 	}
 	if _, ok := err.(*Error); ok {
 		return err
+	}
+	// A schema change that hit its lock or statement time limit: nothing changed, trying again works
+	if errors.Is(err, app_errors.SchemaChangeTimedOut) || app_errors.IsSchemaChangeTimeout(err) {
+		return NewError(CodeUnavailable,
+			"The table is busy, or too large to change within the time limit. Nothing was changed. Try again shortly.")
 	}
 	if stopped := stoppedWriteError(err); stopped != nil {
 		return stopped

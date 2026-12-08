@@ -742,15 +742,27 @@ var DefinedFunctions = []Function{
 		`,
 	},
 	{
+		// Closes the gap a deleted column leaves, while every position is a whole number. Moved columns get
+		// fractional positions (halfway between two others); shifting those by 1 could pass a column over another,
+		// so then the gap is left: it doesn't change the order.
 		FunctionName:   "reorder_columns_after_delete",
-		FunctionParams: "p_schema_name TEXT, p_model_id TEXT, p_order_index INT",
+		FunctionParams: "p_schema_name TEXT, p_model_id TEXT, p_order_index DOUBLE PRECISION",
 		FunctionSQL: `
 			RETURNS VOID
 			LANGUAGE plpgsql AS
 			$$
 			DECLARE
 				sql TEXT;
+				fractional BOOLEAN;
 			BEGIN
+				EXECUTE format(
+					'SELECT EXISTS (SELECT 1 FROM %I.columns WHERE model_id = $1 AND order_index <> trunc(order_index))',
+					p_schema_name
+				) INTO fractional USING p_model_id;
+				IF fractional OR p_order_index <> trunc(p_order_index) THEN
+					RETURN;
+				END IF;
+
 				sql := format(
 					'UPDATE %I.columns
 					SET order_index = order_index - 1
@@ -1250,6 +1262,8 @@ var DroppedFunctions = []string{
 	"key_fill_defaults() CASCADE",
 	// Replaced by base_api_bump_schema_version; CASCADE drops the triggers that used it (they are reinstalled right after)
 	"workspace_api_bump_schema_version() CASCADE",
+	// Column positions are DOUBLE PRECISION now (moved columns get fractional positions)
+	"reorder_columns_after_delete(TEXT, TEXT, INT)",
 }
 
 // LinkColumnsToMigrateQuery lists link columns still stored as row ids (INT / INT[]) with their table and target table

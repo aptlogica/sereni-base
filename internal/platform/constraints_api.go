@@ -130,6 +130,7 @@ func (a *API) parseConstraintBody(c *gin.Context, tc *tableContext, body map[str
 			}
 			out.Check.Condition = sql
 			out.Check.Where = where
+			out.Check.Compiled = true
 			out.Check.Category, _ = obj["category"].(string)
 			if out.Check.Category == "" {
 				out.Check.Category = "custom"
@@ -306,9 +307,17 @@ func (a *API) updateConstraint(c *gin.Context) {
 	// A check left out stays as it is, so a title or columns change doesn't have to repeat it
 	if kind == "check" && in.Check.Condition == "" {
 		in.Check = existing.CheckInput
+		// Kept as installed; one built from a where tree was compiled by the platform
+		in.Check.Compiled = existing.Where != nil
 	}
 	if in.Title == "" {
 		in.Title = existing.Title
+	}
+	// A unique key's columns left out stay as they are too, so a title change doesn't have to repeat them
+	if _, given := body["columns"]; kind == "unique" && !given && len(in.ColumnIDs) == 0 {
+		for _, col := range existing.Columns {
+			in.ColumnIDs = append(in.ColumnIDs, col.ID)
+		}
 	}
 	updated, err := a.schemaSvc.Constraints.Update(c, a.schema, existing.ID, dto.UpdateTableConstraintRequest{
 		Title: in.Title, ColumnIDs: in.ColumnIDs, CheckInput: in.Check, UpdatedBy: a.actor(c, tc.base),

@@ -110,6 +110,9 @@ func CreateMasterSchema(dbService *pkg.DatabaseService) {
 	createTableUsingSchema(dbService, tenant.WorkspaceMember{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.Model{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.Column{}.TableSchema(appConstant.MasterDatabase))
+	if err := MigrateColumnOrderType(dbService, appConstant.MasterDatabase); err != nil {
+		fmt.Printf("⚠ Warning: column order migration failed: %v\n", err)
+	}
 	createTableUsingSchema(dbService, tenant.View{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.Relation{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.Automation{}.TableSchema(appConstant.MasterDatabase))
@@ -124,4 +127,26 @@ func CreateMasterSchema(dbService *pkg.DatabaseService) {
 	if err := MigrateLinkKeys(dbService, appConstant.MasterDatabase); err != nil {
 		fmt.Printf("⚠ Warning: link key migration failed: %v\n", err)
 	}
+}
+
+// MigrateColumnOrderType widens columns.order_index from real to double precision. A real holds about 7
+// significant digits, so after ~20 moves into the same gap two columns got the same position. Runs only while
+// the column is still real; safe on every start.
+func MigrateColumnOrderType(repo *pkg.DatabaseService, schemaName string) error {
+	if repo == nil || repo.DB == nil {
+		return nil
+	}
+	_, err := repo.DB.Exec(fmt.Sprintf(`DO $$
+		BEGIN
+			IF EXISTS (SELECT 1 FROM information_schema.columns
+				WHERE table_schema = '%[1]s' AND table_name = 'columns' AND column_name = 'order_index' AND data_type = 'real') THEN
+				-- Its WHEN clause reads order_index; InstallSchemaVersionTriggers puts it back right after
+				DROP TRIGGER IF EXISTS sb_schema_version_update ON %[2]s.columns;
+				ALTER TABLE %[2]s.columns ALTER COLUMN order_index TYPE double precision;
+			END IF;
+		END $$;`, escapeLiteral(schemaName), quoteIdent(schemaName)))
+	if err != nil {
+		return fmt.Errorf("widen columns.order_index: %w", err)
+	}
+	return nil
 }

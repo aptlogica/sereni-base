@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	pgInterfaces "github.com/aptlogica/go-postgres-rest/pkg/database/interfaces"
@@ -43,6 +44,8 @@ type API struct {
 	schemaSvc *SchemaServices
 	refresher *cacheRefresher
 	locks     schemaLocks
+	// schemaWritesOff is the server-wide kill switch of schema writes (see WithSchemaWritesDisabled)
+	schemaWritesOff atomic.Bool
 
 	// Access log; nil turns it off (see WithLogSink)
 	logSink LogSink
@@ -100,6 +103,10 @@ func (a *API) Register(api *gin.RouterGroup) {
 	records.Handle(MethodQuery, "/query", a.queryRecords)
 	records.POST("/aggregate", a.aggregateRecords)
 	records.Handle(MethodQuery, "/aggregate", a.aggregateRecords)
+
+
+
+	
 }
 
 // MethodQuery is the HTTP QUERY method: safe and idempotent like GET, with a body like POST

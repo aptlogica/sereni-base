@@ -68,16 +68,18 @@ func checkInput(in dto.CheckInput) (dto.CheckInput, error) {
 	if !checkCategories[category] {
 		return dto.CheckInput{}, app_errors.WithMessage(app_errors.CheckCategoryUnknown, fmt.Sprintf("Unknown category %q", category))
 	}
-	condition, err := checkCondition(in.Condition)
+	condition, err := checkCondition(in.Condition, in.Compiled)
 	if err != nil {
 		return dto.CheckInput{}, err
 	}
-	return dto.CheckInput{Category: category, Condition: condition, Where: in.Where}, nil
+	return dto.CheckInput{Category: category, Condition: condition, Where: in.Where, Compiled: in.Compiled}, nil
 }
 
 // checkCondition makes sure the condition stays inside CHECK (...): one expression, no statement
-// separators or comments, balanced parentheses and closed quotes. Postgres checks the rest.
-func checkCondition(text string) (string, error) {
+// separators or comments, balanced parentheses and closed quotes. Postgres checks the rest. compiled is true
+// for a condition the API platform built from a where tree: its values are quoted by the compiler, so text
+// like e' or \' inside them is data, not an escape string. Every other check still runs.
+func checkCondition(text string, compiled bool) (string, error) {
 	condition := strings.TrimSpace(text)
 	message := ""
 	switch {
@@ -85,7 +87,7 @@ func checkCondition(text string) (string, error) {
 		message = "Condition is required."
 	case len(condition) > maxConditionLength:
 		message = fmt.Sprintf("The condition is too long (at most %d characters).", maxConditionLength)
-	case strings.Contains(condition, `\'`), escapeStringRegexp.MatchString(condition):
+	case !compiled && (strings.Contains(condition, `\'`) || escapeStringRegexp.MatchString(condition)):
 		message = `Escape strings (E'...' or \') aren't allowed.`
 	default:
 		var code []byte

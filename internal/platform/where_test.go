@@ -158,7 +158,7 @@ func TestWhereErrors(t *testing.T) {
 		`{"conditions": [{"field": "Amount", "value": "cheap"}]}`:                                                                                     `"cheap" is not a valid value for this field. Use a number, like 12.5.`,
 		`{"conditions": [{"field": "Amount", "op": "in", "value": [1, "x"]}]}`:                                                                        `"x" is not a valid value for this field. Use a number`,
 		`{"conditions": [{"field": "created_at", "op": "gte", "value": "2026-11-01"}]}`:                                                               `"2026-11-01" is not a valid value for this field. Use a date-time with a time zone (RFC 3339), like 2026-11-01T00:00:00Z`,
-		`{"conditions": [{"field": "id", "value": "12"}]}`:                                                                                            `Use a record ID like rec_12.`,
+		`{"conditions": [{"field": "id", "value": "12"}]}`:                                                                                            `Use a record ID like rec_0190f1a2b3c47d4e8f50123456789a12.`,
 		`{"conditions": [{"field": "Amount", "value": null}]}`:                                                                                        `value can't be null`,
 		`{"conditions": [{"field": "Amount", "value": [1, 2]}]}`:                                                                                      `a list of values works only with the in operator.`,
 		`{"conditions": [{"field": "Amount", "value": 1, "match": "all"}]}`:                                                                           `Use one or the other.`,

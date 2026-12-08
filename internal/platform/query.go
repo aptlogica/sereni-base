@@ -541,7 +541,7 @@ func buildCondition(fields []*field, c filterCondition, links linkResolver) (fil
 		// Link cells hold the linked records' primary key objects
 		arrays, ok, err := links.keys(f, strings.TrimSpace(value))
 		if errors.Is(err, errBadRecordRef) {
-			return bad("the value must be the ID of a record in the linked table, like rec_12 (or its key value when the table's primary key is other fields).")
+			return bad("the value must be the ID of a record in the linked table, like rec_0190f1a2b3c47d4e8f50123456789a12 (or its key value when the table's primary key is other fields).")
 		}
 		if err != nil {
 			return filterTerm{}, err
@@ -728,7 +728,7 @@ const (
 	hintNumber   = " Use a number, like 12.5."
 	hintDate     = " Use a date as YYYY-MM-DD, like 2026-11-01."
 	hintDateTime = " Use a date-time with a time zone (RFC 3339), like 2026-11-01T00:00:00Z or 2026-11-01T09:30:00+05:30."
-	hintRecordID = " Use a record ID like rec_12."
+	hintRecordID = " Use a record ID like rec_0190f1a2b3c47d4e8f50123456789a12."
 )
 
 // systemHint is the value hint of id, created_at or updated_at

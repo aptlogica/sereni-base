@@ -211,8 +211,10 @@ func TestTableConstraintService_Create(t *testing.T) {
 		f := newConstraintFixture(t)
 		f.expectNoOtherKeys()
 		f.expectNoDuplicates()
+		expectUniqueKeyTx(f.sql)
 		f.sql.ExpectExec(`^ALTER TABLE "tenant_1"\."employee" ADD CONSTRAINT "uq_employee_[0-9a-f]{8}" UNIQUE \("emp_code", "email"\)$`).
 			WillReturnResult(sqlmock.NewResult(0, 0))
+		f.sql.ExpectCommit()
 
 		var stored map[string]interface{}
 		f.table.On("CreateRecord", constraintsTable, mock.Anything).
@@ -259,7 +261,9 @@ func TestTableConstraintService_Create(t *testing.T) {
 		f := newConstraintFixture(t)
 		f.expectNoOtherKeys()
 		f.expectNoDuplicates()
+		expectUniqueKeyTx(f.sql)
 		f.sql.ExpectExec("ADD CONSTRAINT").WillReturnError(&pq.Error{Code: "23505", Message: "could not create unique index"})
+		f.sql.ExpectRollback()
 
 		_, err := f.svc.Create(context.Background(), constraintSchema, request)
 		assert.ErrorIs(t, err, app_errors.ConstraintDuplicateValues)
@@ -269,7 +273,9 @@ func TestTableConstraintService_Create(t *testing.T) {
 		f := newConstraintFixture(t)
 		f.expectNoOtherKeys()
 		f.expectNoDuplicates()
+		expectUniqueKeyTx(f.sql)
 		f.sql.ExpectExec("ADD CONSTRAINT").WillReturnError(&pq.Error{Code: "54000", Message: "index row size exceeds maximum"})
+		f.sql.ExpectRollback()
 
 		_, err := f.svc.Create(context.Background(), constraintSchema, request)
 		assert.ErrorIs(t, err, app_errors.ConstraintFailed)
@@ -280,7 +286,9 @@ func TestTableConstraintService_Create(t *testing.T) {
 		f := newConstraintFixture(t)
 		f.expectNoOtherKeys()
 		f.expectNoDuplicates()
+		expectUniqueKeyTx(f.sql)
 		f.sql.ExpectExec("ADD CONSTRAINT").WillReturnError(&pq.Error{Code: "54011", Message: "cannot use more than 32 columns in an index"})
+		f.sql.ExpectRollback()
 
 		_, err := f.svc.Create(context.Background(), constraintSchema, request)
 		assert.ErrorIs(t, err, app_errors.ConstraintFailed)
@@ -293,7 +301,9 @@ func TestTableConstraintService_Create(t *testing.T) {
 		f := newConstraintFixture(t)
 		f.expectNoOtherKeys()
 		f.expectNoDuplicates()
+		expectUniqueKeyTx(f.sql)
 		f.sql.ExpectExec("ADD CONSTRAINT").WillReturnResult(sqlmock.NewResult(0, 0))
+		f.sql.ExpectCommit()
 		f.sql.ExpectExec(`^ALTER TABLE "tenant_1"\."employee" DROP CONSTRAINT IF EXISTS "uq_employee_[0-9a-f]{8}"$`).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.table.On("CreateRecord", constraintsTable, mock.Anything).Return(nil, errors.New("db down"))
 
@@ -306,7 +316,9 @@ func TestTableConstraintService_Create(t *testing.T) {
 		f := newConstraintFixtureFor(t, long)
 		f.expectNoOtherKeys()
 		f.expectNoDuplicates()
+		expectUniqueKeyTx(f.sql)
 		f.sql.ExpectExec("ADD CONSTRAINT").WillReturnResult(sqlmock.NewResult(0, 0))
+		f.sql.ExpectCommit()
 
 		name := ""
 		f.table.On("CreateRecord", constraintsTable, mock.Anything).
@@ -329,6 +341,7 @@ func TestTableConstraintService_Update(t *testing.T) {
 		f.table.On("GetTableData", constraintsTable, mock.MatchedBy(byModel)).Return([]map[string]interface{}{savedKey(constraintID, []string{emailCol.ID.String()})}, nil)
 		f.expectNoDuplicates()
 		f.sql.ExpectBegin()
+		expectDDLLimits(f.sql)
 		f.sql.ExpectExec(`^ALTER TABLE "tenant_1"\."employee" DROP CONSTRAINT IF EXISTS "` + constraintPGName + `"$`).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.sql.ExpectExec(`^ALTER TABLE "tenant_1"\."employee" ADD CONSTRAINT "` + constraintPGName + `" UNIQUE \("email", "emp_code"\)$`).WillReturnResult(sqlmock.NewResult(0, 0))
 		f.sql.ExpectCommit()
@@ -483,7 +496,9 @@ func TestTableConstraintService_DefaultValueConflict(t *testing.T) {
 		f.withDefaults(withDefault(emailCol, "a@b.c"), codeCol)
 		f.expectNoOtherKeys()
 		f.expectNoDuplicates()
+		expectUniqueKeyTx(f.sql)
 		f.sql.ExpectExec(`ADD CONSTRAINT`).WillReturnResult(sqlmock.NewResult(0, 0))
+		f.sql.ExpectCommit()
 		f.table.On("CreateRecord", constraintsTable, mock.Anything).
 			Return(savedKey(constraintID, []string{emailCol.ID.String(), codeCol.ID.String()}), nil)
 
@@ -498,7 +513,9 @@ func TestTableConstraintService_DefaultValueConflict(t *testing.T) {
 		f.withDefaults(withDefault(emailCol, "  "), codeCol)
 		f.expectNoOtherKeys()
 		f.expectNoDuplicates()
+		expectUniqueKeyTx(f.sql)
 		f.sql.ExpectExec(`ADD CONSTRAINT`).WillReturnResult(sqlmock.NewResult(0, 0))
+		f.sql.ExpectCommit()
 		f.table.On("CreateRecord", constraintsTable, mock.Anything).
 			Return(savedKey(constraintID, []string{emailCol.ID.String()}), nil)
 

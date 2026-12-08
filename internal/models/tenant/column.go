@@ -105,7 +105,7 @@ func (tbl Column) TableSchema(prefix string) models.CreateTableRequest {
 			CreateBooleanColumn("virtual"),
 			CreateBooleanColumn("system"),
 			CreateBooleanColumn("deleted"),
-			{Name: "order_index", DataType: "real"},
+			{Name: "order_index", DataType: "double precision"},
 			{Name: "created_by", DataType: "varchar"},
 			{Name: "last_modified_by", DataType: "varchar"},
 			CreateTimestampColumn("created_time", true, false),

@@ -8,7 +8,8 @@ import (
 )
 
 func TestAppNew_RefusesOpenPublicAPIInProduction(t *testing.T) {
-	for _, env := range []string{"prod", "production"} {
+	// Order 43 (S4): spelled any way, production refuses open access
+	for _, env := range []string{"prod", "production", "PROD", "Production", " prod "} {
 		cfg := validConfig()
 		cfg.Server.Env = env
 		cfg.PublicAPI.OpenAccess = true

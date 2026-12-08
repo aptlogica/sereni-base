@@ -412,7 +412,9 @@ func TestTableConstraintService_UniqueKeyIgnoresChecks(t *testing.T) {
 	f.table.On("GetTableData", constraintsTable, mock.MatchedBy(byModel)).
 		Return([]map[string]interface{}{savedCheck("Email not empty", emailCol.ID.String())}, nil).Once()
 	f.expectNoDuplicates()
+	expectUniqueKeyTx(f.sql)
 	f.sql.ExpectExec(`UNIQUE \("email"\)`).WillReturnResult(sqlmock.NewResult(0, 0))
+	f.sql.ExpectCommit()
 	f.table.On("CreateRecord", constraintsTable, mock.Anything).Return(savedKey(constraintID, []string{emailCol.ID.String()}), nil)
 
 	_, err := f.svc.Create(context.Background(), constraintSchema, dto.CreateTableConstraintRequest{

@@ -57,6 +57,27 @@ func AutomationError(err error) (message string, rejected bool, ok bool) {
 	return "", false, false
 }
 
+// SchemaChangeTimedOut: a schema change (DDL) gave up waiting for a table lock, or ran longer than its
+// statement limit. Nothing was changed; trying again later works.
+var SchemaChangeTimedOut = errors.New("the schema change timed out")
+
+// schemaTimeoutCodes are lock_not_available (lock_timeout) and query_canceled (statement_timeout)
+var schemaTimeoutCodes = map[string]bool{"55P03": true, "57014": true}
+
+// IsSchemaChangeTimeout tells whether a schema change failed because it hit lock_timeout or statement_timeout
+func IsSchemaChangeTimeout(err error) bool {
+	if err == nil {
+		return false
+	}
+	if dbErr, ok := DBError(err); ok {
+		return schemaTimeoutCodes[dbErr.Code]
+	}
+	// Layers that keep only the text of the error
+	msg := err.Error()
+	return strings.Contains(msg, "canceling statement due to lock timeout") ||
+		strings.Contains(msg, "canceling statement due to statement timeout")
+}
+
 // IsDatabaseBusy tells whether a write failed only because of other writes at the same time
 func IsDatabaseBusy(err error) bool {
 	if err == nil {

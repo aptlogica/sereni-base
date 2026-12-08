@@ -8,6 +8,7 @@ package platform
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"sort"
 	"strings"
@@ -192,7 +193,7 @@ func (a *API) applyNewColumnConstraints(ctx context.Context, table *tableInfo, c
 		}
 		if _, err := a.schemaSvc.Constraints.Create(ctx, a.schema, dto.CreateTableConstraintRequest{
 			ModelID: table.ID, Type: "check", Title: col.Title + " check", ColumnIDs: []string{col.ID.String()},
-			CheckInput: dto.CheckInput{Category: category, Condition: sql, Where: where}, CreatedBy: actor,
+			CheckInput: dto.CheckInput{Category: category, Condition: sql, Where: where, Compiled: true}, CreatedBy: actor,
 		}); err != nil {
 			return prefixDetails(constraintError(err), "constraints.check")
 		}
@@ -586,7 +587,13 @@ func (a *API) reorderColumn(c *gin.Context) {
 	default:
 		position = target.Order + 1
 	}
-	if _, err := a.schemaSvc.Tables.UpdateColumn(c, a.schema, src.ID, dto.ColumnUpdate{OrderIndex: &position, UpdatedBy: a.actor(c, tc.base)}); err != nil {
+	if hasNeighbour && !strictlyBetween(position, neighbour, target.Order) {
+		// The gap is used up (many moves into the same place): give every column a whole position instead
+		if err := a.renumberColumns(c, tc, metas, src, target, hasBefore); err != nil {
+			respondError(c, guardedError(err))
+			return
+		}
+	} else if _, err := a.schemaSvc.Tables.UpdateColumn(c, a.schema, src.ID, dto.ColumnUpdate{OrderIndex: &position, UpdatedBy: a.actor(c, tc.base)}); err != nil {
 		respondError(c, guardedError(err))
 		return
 	}
@@ -604,4 +611,39 @@ func (a *API) reorderColumn(c *gin.Context) {
 			Type: (&field{Type: strings.ToLower(f.UIDT)}).APIType()})
 	}
 	respond(c, http.StatusOK, out)
+}
+
+// strictlyBetween tells whether p lies strictly between a and b, i.e. a midpoint still makes a new position
+func strictlyBetween(p, a, b float64) bool {
+	lo, hi := math.Min(a, b), math.Max(a, b)
+	return p > lo && p < hi
+}
+
+// renumberColumns moves src before or after target by giving every column a whole position (1, 2, 3, ...) in
+// the new order. metas are in their current order. Only columns whose position changes are written.
+func (a *API) renumberColumns(c *gin.Context, tc *tableContext, metas []*columnMeta, src, target *columnMeta, before bool) error {
+	ordered := make([]*columnMeta, 0, len(metas))
+	for _, m := range metas {
+		if m.ID == src.ID {
+			continue
+		}
+		if m.ID == target.ID && before {
+			ordered = append(ordered, src)
+		}
+		ordered = append(ordered, m)
+		if m.ID == target.ID && !before {
+			ordered = append(ordered, src)
+		}
+	}
+	actor := a.actor(c, tc.base)
+	for i, m := range ordered {
+		position := float64(i + 1)
+		if m.Order == position && m.ID != src.ID {
+			continue
+		}
+		if _, err := a.schemaSvc.Tables.UpdateColumn(c, a.schema, m.ID, dto.ColumnUpdate{OrderIndex: &position, UpdatedBy: actor}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

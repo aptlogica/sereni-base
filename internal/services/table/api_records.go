@@ -21,6 +21,7 @@ import (
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	"github.com/aptlogica/sereni-base/internal/rowkey"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 // Record writes for the workspace public API (internal/platform). They run the same guards as the app's own
@@ -133,12 +134,34 @@ func (s tableManagementService) UpdateRecordsForAPI(ctx context.Context, schemaN
 				return nil, i, app_errors.ErrRecordNotFound
 			}
 			if err != nil {
+				if s.keyNamesNoRecord(table, key, u.RowID, err) {
+					return nil, i, app_errors.ErrRecordNotFound
+				}
 				return nil, i, err
 			}
 			out = append(out, withRowKey(key, row))
 		}
 		return out, 0, nil
 	})
+}
+
+// keyNamesNoRecord tells whether a write failed because its row key can't be a value of the key columns
+// (rec_999999 on a table with uuid ids: 22P02), so no record has it. It runs only after a data exception, and
+// outside the failed transaction: the key compared as text matches no row.
+func (s tableManagementService) keyNamesNoRecord(table string, key rowkey.Key, rowKey string, err error) bool {
+	var pqErr *pq.Error
+	if !errors.As(err, &pqErr) || pqErr.Code.Class() != "22" || s.repo.DB == nil {
+		return false
+	}
+	cond, args, cErr := key.InPredicate("t", []string{rowKey}, 1)
+	if cErr != nil {
+		return true
+	}
+	var exists bool
+	if qErr := s.repo.DB.QueryRow(fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s AS t WHERE %s)`, table, cond), args...).Scan(&exists); qErr != nil {
+		return false
+	}
+	return !exists
 }
 
 // DeleteRecordsForAPI deletes records in one statement. ids are row keys. When some of the records don't exist,

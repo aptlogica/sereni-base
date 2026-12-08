@@ -46,6 +46,10 @@ type CheckInput struct {
 	// The structured condition the API platform compiled Condition from. Kept so it can be returned as
 	// it was given; constraints made in the app have none.
 	Where map[string]interface{} `json:"where,omitempty"`
+	// Compiled is set by the API platform when it built Condition from Where itself: every value in it is
+	// quoted by the compiler, so the guards for hand-written SQL that look inside quoted text don't apply.
+	// Never read from a request.
+	Compiled bool `json:"-"`
 }
 
 // ConstraintColumn is a column of a constraint, resolved from its ID

@@ -647,7 +647,7 @@ paths:
             Empty, `null`, `{}` or a group without conditions filters nothing.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WhereGroup" }
+              schema: { $ref: "#/components/schemas/Where" }
         - $ref: "#/components/parameters/Search"
         - $ref: "#/components/parameters/Expand"
         - $ref: "#/components/parameters/Keys"
@@ -802,7 +802,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                where: { $ref: "#/components/schemas/WhereGroup" }
+                where: { $ref: "#/components/schemas/Where" }
                 sort:
                   description: Field names or IDs; `-` for descending. A list, or one comma-separated text.
                   oneOf:
@@ -932,7 +932,7 @@ paths:
               additionalProperties: false
               required: [metrics]
               properties:
-                where: { $ref: "#/components/schemas/WhereGroup" }
+                where: { $ref: "#/components/schemas/Where" }
                 search: { type: string, maxLength: 200 }
                 group_by:
                   type: array
@@ -1261,7 +1261,7 @@ components:
               properties:
                 category: { type: string, description: "Optional, e.g. text or number_date. Default custom." }
                 where: { $ref: "#/components/schemas/CheckCondition" }
-        empty_first: { type: boolean, description: On a type change, empty the column first }
+        empty_first: { type: boolean, description: "On a type change, empty the column first" }
     ColumnWrite:
       type: object
       properties:
@@ -1327,6 +1327,9 @@ components:
         use that column only, otherwise `422 validation_failed`. Existing records must already pass, otherwise
         nothing is added and the answer is `422`. A wrong part is named by its path in `details`, e.g.
         `where.all[1].op`.
+      minProperties: 1
+      maxProperties: 1
+      additionalProperties: false
       properties:
         all: { type: array, minItems: 1, items: { $ref: "#/components/schemas/CheckConditionItem" } }
         any: { type: array, minItems: 1, items: { $ref: "#/components/schemas/CheckConditionItem" } }
@@ -1571,6 +1574,11 @@ components:
         fields: { $ref: "#/components/schemas/Fields" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    Where:
+      description: A filter tree (`WhereGroup`), or a single condition (`WhereCondition`) on its own.
+      oneOf:
+        - $ref: "#/components/schemas/WhereGroup"
+        - $ref: "#/components/schemas/WhereCondition"
     WhereGroup:
       type: object
       description: |

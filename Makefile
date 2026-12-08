@@ -43,6 +43,15 @@ help:
 	@echo "    make test-public-api    - Run the workspace public API against Postgres (needs PLATFORM_TEST_PG_PASSWORD)"
 	@echo "    make test-coverage      - Run tests with coverage report"
 	@echo ""
+	@echo "  Phase 1, Step 1a (Postgres tests need PLATFORM_TEST_PG_PASSWORD=...):"
+	@echo "    make test-step1a          - All Step 1a tests"
+	@echo "    make test-step1a-nodb     - Only the tests that need no database"
+	@echo "    make test-step1a-routes   - Order 3: schema write routes and guards"
+	@echo "    make test-step1a-bulk     - Order 2: bulk all-or-nothing, OpenAPI vs routes"
+	@echo "    make test-step1a-compiler - Order 42: condition compiler and fuzz seeds"
+	@echo "    make fuzz-step1a          - Order 42: run the fuzzer (FUZZTIME=2m)"
+	@echo "    make test-step1a-lock     - Order 43: lock across instances, time limits, kill switch"
+	@echo ""
 	@echo "  Docker Management:"
 	@echo "    make up                 - Start all services"
 	@echo "    make down               - Stop all services (keep data)"
@@ -129,6 +138,59 @@ ifeq ($(PLATFORM_TEST_PG_PASSWORD),)
 	$(error Set PLATFORM_TEST_PG_PASSWORD, e.g. make test-public-api PLATFORM_TEST_PG_PASSWORD=postgres)
 endif
 	go test -v -count=1 -timeout=5m ./tests/platform/ -run TestPublicAPIAgainstPostgres
+
+# ============================================================================
+# Phase 1, Step 1a tests (SERENI-DOCUMENTATION/phase-1-step-1a-plan.md)
+# ============================================================================
+# Tests in tests/step1a that need Postgres skip unless PLATFORM_TEST_PG_PASSWORD is set; PLATFORM_TEST_PG_HOST,
+# _PORT, _USER and _DB default to localhost, 5432, postgres and serenibase. Each test uses its own throwaway
+# schema. On an empty database add PLATFORM_TEST_PG_SETUP=1. Example:
+#   make test-step1a PLATFORM_TEST_PG_PASSWORD=postgres
+STEP1A_PKG   := ./tests/step1a/
+FUZZTIME     ?= 2m
+STEP1A_FLAGS := -v -count=1 -timeout=15m
+
+.PHONY: test-step1a test-step1a-nodb test-step1a-routes test-step1a-bulk test-step1a-compiler fuzz-step1a test-step1a-lock
+
+# Everything of Step 1a: the Postgres tests, the contract and config tests, and the mock unit tests of order 43
+test-step1a: ## Run all Step 1a tests (Postgres tests need PLATFORM_TEST_PG_PASSWORD)
+	go test $(STEP1A_FLAGS) $(STEP1A_PKG)
+	go test -v -count=1 ./tests/services/core/ -run "DDL|TimesOut|IsSchemaChangeTimeout|SetsLimitsFirst|TableConstraintService_|PrimaryKeyService_"
+	go test -v -count=1 ./tests/app/ -run "OpenPublicAPI"
+	go test -v -count=1 ./tests/router/ -run "TestBaseAPISettings"
+
+# Only the tests that need no database: openapi.yaml vs routes, kill switch config, mock unit tests, prod check
+test-step1a-nodb: ## Run the Step 1a tests that need no database
+	go test $(STEP1A_FLAGS) $(STEP1A_PKG) -run "TestOpenAPIContract|TestKillSwitch_ReadFromEnvironment"
+	go test -v -count=1 ./tests/services/core/ -run "DDL|TimesOut|IsSchemaChangeTimeout|SetsLimitsFirst|TableConstraintService_|PrimaryKeyService_"
+	go test -v -count=1 ./tests/app/ -run "OpenPublicAPI"
+	go test -v -count=1 ./tests/router/ -run "TestBaseAPISettings"
+
+# Order 3: the 14 base management routes and their guards (Postgres), and who may switch base management on (no database)
+test-step1a-routes: ## Order 3: schema write routes and guards (Postgres)
+	go test $(STEP1A_FLAGS) $(STEP1A_PKG) -run "TestSchemaRoutes|TestSchemaGuards_BaseManagementOff|TestSchemaGuards_ActorFallback"
+	go test -v -count=1 ./tests/router/ -run "TestBaseAPISettings"
+
+# Order 2: bulk writes are all-or-nothing (Postgres); openapi.yaml matches the routes (no database)
+test-step1a-bulk: ## Order 2: bulk atomicity (Postgres) and the OpenAPI contract
+	go test $(STEP1A_FLAGS) $(STEP1A_PKG) -run "TestBulkWrites|TestOpenAPIContract"
+
+# Order 42: the check condition compiler: rejections, exact escaping and the fuzz seeds (Postgres)
+test-step1a-compiler: ## Order 42: condition compiler tests and fuzz seeds (Postgres)
+	go test $(STEP1A_FLAGS) $(STEP1A_PKG) -run "TestConditionCompiler"
+
+# Order 42: run the fuzzer itself for FUZZTIME (default 2m), e.g. make fuzz-step1a FUZZTIME=10m
+fuzz-step1a: ## Order 42: fuzz the condition compiler against Postgres for FUZZTIME
+ifeq ($(PLATFORM_TEST_PG_PASSWORD),)
+	$(error Set PLATFORM_TEST_PG_PASSWORD, e.g. make fuzz-step1a PLATFORM_TEST_PG_PASSWORD=postgres FUZZTIME=5m)
+endif
+	go test -v -run "^$$" -fuzz FuzzCheckCondition -fuzztime $(FUZZTIME) -parallel 1 $(STEP1A_PKG)
+
+# Order 43: schema lock across server instances, DDL time limits (waits ~20s), kill switch, prod check
+test-step1a-lock: ## Order 43: lock across instances, time limits, kill switch (Postgres)
+	go test $(STEP1A_FLAGS) $(STEP1A_PKG) -run "TestSchemaLock|TestSchemaChange_TimeLimits|TestSchemaGuards_KillSwitch|TestKillSwitch"
+	go test -v -count=1 ./tests/services/core/ -run "DDL|TimesOut|IsSchemaChangeTimeout|SetsLimitsFirst"
+	go test -v -count=1 ./tests/app/ -run "OpenPublicAPI"
 
 # ============================================================================
 # Docker Management Commands

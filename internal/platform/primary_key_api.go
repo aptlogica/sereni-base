@@ -26,14 +26,24 @@ type primaryKeyOut struct {
 	Fields  []primaryKeyColumnOut `json:"candidates"`
 }
 
-func primaryKeyOutOf(r dto.PrimaryKeyResponse) primaryKeyOut {
+// primaryKeyOutOf names each key column by its title, as every other response does; the service gives the
+// physical column names. metas are the table's columns.
+func primaryKeyOutOf(r dto.PrimaryKeyResponse, metas []*columnMeta) primaryKeyOut {
 	out := primaryKeyOut{Columns: []columnRefOut{}, Fields: []primaryKeyColumnOut{}}
+	titles := make(map[string]string, len(metas))
+	for _, m := range metas {
+		titles[m.ID] = m.Title
+	}
 	for i, id := range r.ColumnIDs {
-		name := ""
+		columnName := ""
 		if i < len(r.ColumnNames) {
-			name = r.ColumnNames[i]
+			columnName = r.ColumnNames[i]
 		}
-		out.Columns = append(out.Columns, columnRefOut{ID: EncodeUUID(PrefixField, id), Name: name, ColumnName: name})
+		name, ok := titles[id]
+		if !ok {
+			name = columnName
+		}
+		out.Columns = append(out.Columns, columnRefOut{ID: EncodeUUID(PrefixField, id), Name: name, ColumnName: columnName})
 	}
 	for _, f := range r.Columns {
 		out.Fields = append(out.Fields, primaryKeyColumnOut{
@@ -55,7 +65,12 @@ func (a *API) getPrimaryKey(c *gin.Context) {
 		respondError(c, guardedError(err))
 		return
 	}
-	respond(c, http.StatusOK, primaryKeyOutOf(pk))
+	metas, err := a.columnMetas(c, tc.table)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respond(c, http.StatusOK, primaryKeyOutOf(pk, metas))
 }
 
 // PUT /tables/{table}/primary-key: {"columns": ["SKU", "Region"]}
@@ -104,5 +119,5 @@ func (a *API) setPrimaryKey(c *gin.Context) {
 		respondError(c, guardedError(err))
 		return
 	}
-	respond(c, http.StatusOK, primaryKeyOutOf(pk))
+	respond(c, http.StatusOK, primaryKeyOutOf(pk, metas))
 }

@@ -165,8 +165,8 @@ func (r recordRef) label() string {
 	return string(b)
 }
 
-// recordFromPath reads the {record} path segment. With the default key that is the record ID (rec_12) or its
-// number; with a key of one other field, that field's value; records/by-key?key[SKU]=A1&key[Region]=EU names
+// recordFromPath reads the {record} path segment. With the default key that is the record ID (rec_ + the uuid
+// without dashes; rec_<n> on older tables) or its bare id; with a key of one other field, that field's value; records/by-key?key[SKU]=A1&key[Region]=EU names
 // each key field. A record ID is refused when the key is other fields.
 func (a *API) recordFromPath(c *gin.Context, tc *tableContext) (string, error) {
 	k, err := a.recordKeyOf(c, tc)
@@ -331,7 +331,7 @@ func keyObjectValues(k *recordKey, key map[string]interface{}) ([]string, *Error
 		given[pos] = true
 		switch v := key[ref].(type) {
 		case string:
-			// The record ID in a key may be given as rec_12 or 12
+			// The record ID in a key may be given as rec_<id> or the bare id
 			if k.cols[pos] == idColumn {
 				if id, ok := DecodeRecordID(v); ok {
 					v = fmt.Sprint(id)

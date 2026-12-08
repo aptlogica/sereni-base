@@ -374,9 +374,11 @@ func setupBaseRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 		base.GET("/:id/api/logs/count",
 			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Read, baseParam),
 			handlers.BaseAPILogs.CountLogs)
-		// Base management switch: owners and co-owners only
+		// Base management switch: owners and co-owners of the base's own workspace (or system-wide) only
 		base.PATCH("/:id/api/settings",
-			adminOnly(middlewares),
+			middleware.NewObjectRoleGuard(
+				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
+				middlewares.AccessMemberService, baseParam),
 			handlers.BaseAPI.UpdateBaseAPISettings)
 
 		// All access operations

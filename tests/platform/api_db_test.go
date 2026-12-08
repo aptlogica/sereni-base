@@ -394,7 +394,7 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		require.Equal(t, http.StatusCreated, code, res.Error)
 		first = record(res.Data)
 		f := first.Fields
-		assert.Regexp(t, `^rec_\d+$`, first.ID)
+		assert.Regexp(t, `^rec_[0-9a-f]{32}$`, first.ID, "new tables have uuid record IDs")
 		assert.Equal(t, 12.5, f["Price"])
 		assert.Equal(t, float64(3), f["Qty"])
 		assert.Equal(t, "Open", f["Status"])
@@ -993,12 +993,17 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 
 		// The key is SKU + Region, so a record is found by naming its key fields, not by its record ID
 		assert.Equal(t, map[string]interface{}{"SKU": "A1", "Region": "IN"}, prods[0].Key, "records carry their key")
+		// The record's id here is its row key, and the path takes it; a record ID (rec_…) is refused
 		code, res, _ = call("GET", productsPath+"/records/"+prods[0].ID, nil)
+		require.Equal(t, http.StatusOK, code, res.Error)
+		assert.Equal(t, prods[0].ID, record(res.Data).ID)
+		recID := platform.EncodeRecordID(uuid.NewString())
+		code, res, _ = call("GET", productsPath+"/records/"+recID, nil)
 		require.Equal(t, http.StatusBadRequest, code, res.Error)
-		assert.Equal(t, fmt.Sprintf(`%q is a record ID, but the primary key of this table is SKU + Region. Use records/by-key?key[SKU]=…&key[Region]=….`, prods[0].ID), res.Error.Message)
+		assert.Equal(t, fmt.Sprintf(`%q is not a record of this table: its primary key is SKU + Region. Use records/by-key?key[SKU]=…&key[Region]=….`, recID), res.Error.Message)
 		code, res, _ = call("GET", productsPath+"/records/A1", nil)
 		require.Equal(t, http.StatusBadRequest, code, res.Error)
-		assert.Equal(t, "The primary key of this table is SKU + Region, so name each key field: use records/by-key?key[SKU]=…&key[Region]=….", res.Error.Message)
+		assert.Equal(t, `"A1" is not a record of this table: its primary key is SKU + Region. Use records/by-key?key[SKU]=…&key[Region]=….`, res.Error.Message)
 		code, res, _ = call("GET", productsPath+"/records/by-key?key[SKU]=A1&key[Region]=IN", nil)
 		require.Equal(t, http.StatusOK, code, res.Error)
 		assert.Equal(t, prods[0].ID, record(res.Data).ID)
@@ -1065,10 +1070,10 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		}
 		code, res, _ = call("PATCH", productsPath+"/records", map[string]interface{}{"records": []interface{}{
 			map[string]interface{}{"key": map[string]interface{}{"SKU": "A1", "Region": "IN"}, "fields": map[string]interface{}{"Size": "M"}},
-			map[string]interface{}{"id": odd.ID, "fields": map[string]interface{}{"Size": "M"}},
+			map[string]interface{}{"id": recID, "fields": map[string]interface{}{"Size": "M"}},
 		}})
 		require.Equal(t, http.StatusBadRequest, code, res.Error)
-		assert.Equal(t, fmt.Sprintf(`records[1]: %q is a record ID, but the primary key of this table is SKU + Region. Use "key": {"SKU": …, "Region": …} instead of "id".`, odd.ID), res.Error.Message)
+		assert.Equal(t, fmt.Sprintf(`records[1]: %q is not a record of this table: its primary key is SKU + Region. Use "key": {"SKU": …, "Region": …} instead of "id".`, recID), res.Error.Message)
 		code, res, _ = call("PATCH", productsPath+"/records", map[string]interface{}{"records": []interface{}{
 			map[string]interface{}{"key": map[string]interface{}{"SKU": "A1", "Region": "IN"}, "fields": map[string]interface{}{"Size": "M"}},
 			map[string]interface{}{"key": map[string]interface{}{"SKU": "Z9", "Region": "XX"}, "fields": map[string]interface{}{"Size": "M"}},
@@ -1076,7 +1081,7 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		require.Equal(t, http.StatusNotFound, code, res.Error)
 		require.Len(t, res.Error.Details, 1)
 		assert.Equal(t, `{"Region":"XX","SKU":"Z9"}`, res.Error.Details[0].ID)
-		code, res, _ = call("POST", productsPath+"/records/delete", map[string]interface{}{"ids": []interface{}{odd.ID}})
+		code, res, _ = call("POST", productsPath+"/records/delete", map[string]interface{}{"ids": []interface{}{recID}})
 		require.Equal(t, http.StatusBadRequest, code, res.Error)
 		assert.Contains(t, res.Error.Message, `Use "keys": [{"SKU": …, "Region": …}] instead of "ids".`)
 		oddKey := map[string]interface{}{"SKU": "B_1/x y", "Region": "IN"}
@@ -1086,7 +1091,7 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		require.Equal(t, http.StatusOK, code, res.Error)
 		assert.JSONEq(t, fmt.Sprintf(`[{"id": %q, "key": {"SKU": "B_1/x y", "Region": "IN"}, "deleted": true}]`, odd.ID), string(res.Data))
 
-		// Links to a table with a custom key: write, read back as rec_ IDs, and filter by the linked record
+		// Links to a table with a custom key: write, read back as row keys, and filter by the linked record
 		shipmentsPath := base + "/tables/Shipments"
 		code, res, _ = call("POST", shipmentsPath+"/records", map[string]interface{}{"fields": map[string]interface{}{"Product": []interface{}{prods[1].ID}}})
 		require.Equal(t, http.StatusCreated, code, res.Error)
@@ -1114,12 +1119,15 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		// Changing the key values of a linked record keeps the link (the app's key sync triggers rewrite it)
 		code, res, _ = call("PATCH", productsPath+"/records/by-key?key[SKU]=A1&key[Region]=US", map[string]interface{}{"fields": map[string]interface{}{"SKU": "A2"}})
 		require.Equal(t, http.StatusOK, code, res.Error)
+		// The record's id is its row key, so it follows the new key values
+		renamedID := record(res.Data).ID
+		assert.NotEqual(t, prods[1].ID, renamedID)
 		code, res, _ = call("GET", shipmentsPath+"/records/"+shipment.ID, nil)
 		require.Equal(t, http.StatusOK, code, res.Error)
 		linked, _ = record(res.Data).Fields["Product"].([]interface{})
 		require.Len(t, linked, 1)
-		assert.Equal(t, prods[1].ID, linked[0].(map[string]interface{})["id"])
-		code, res, _ = call("GET", shipmentsPath+"/records?filter[Product][contains]="+prods[1].ID, nil)
+		assert.Equal(t, renamedID, linked[0].(map[string]interface{})["id"])
+		code, res, _ = call("GET", shipmentsPath+"/records?filter[Product][contains]="+renamedID, nil)
 		require.Equal(t, http.StatusOK, code, res.Error)
 		assert.Len(t, records(res.Data), 1)
 		// A field of the linked records, on a table with a custom key: matched through the key columns (G6)
@@ -1133,7 +1141,7 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		code, res, _ = call("POST", shipmentsPath+"/records/aggregate", map[string]interface{}{
 			"group_by": []string{"Product"}, "metrics": []interface{}{map[string]interface{}{"op": "count"}}})
 		require.Equal(t, http.StatusOK, code, res.Error)
-		assert.JSONEq(t, fmt.Sprintf(`[{"group": {"Product": {"id": %q}}, "values": {"count": 1}}]`, prods[1].ID), string(res.Data))
+		assert.JSONEq(t, fmt.Sprintf(`[{"group": {"Product": {"id": %q}}, "values": {"count": 1}}]`, renamedID), string(res.Data))
 
 		// With a link in place, the app refuses to change the key again, so stored links can't break
 		_, err := pkSvc.Update(ctx, s, products.Model.ID.String(), dto.UpdatePrimaryKeyRequest{ColumnIDs: []string{sku.ID.String()}})
@@ -1294,9 +1302,11 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		code, res, _ = call("POST", devicesPath+"/records", map[string]interface{}{"fields": map[string]interface{}{
 			"Device ID": uuid.NewString(), "Label": "Watch"}})
 		assert.Equal(t, http.StatusUnprocessableEntity, code, "an auto UUID can't be written: %+v", res.Error)
-		code, res, _ = call("GET", devicesPath+"/records/"+devs[0].ID, nil)
-		require.Equal(t, http.StatusBadRequest, code, "the key is Device ID, not the record ID: %+v", res.Error)
-		assert.Contains(t, res.Error.Message, "Use records/<Device ID> or records/by-key?key[Device ID]=….")
+		// The key is Device ID: a record ID (rec_…) is not a Device ID value, so it finds nothing
+		recID := platform.EncodeRecordID(uuid.NewString())
+		code, res, _ = call("GET", devicesPath+"/records/"+recID, nil)
+		require.Equal(t, http.StatusNotFound, code, "the key is Device ID, not the record ID: %+v", res.Error)
+		assert.Equal(t, fmt.Sprintf(`No record with Device ID %q.`, recID), res.Error.Message)
 		// The UUID key in the path finds the record; a value that isn't a UUID finds nothing
 		code, res, _ = call("GET", devicesPath+"/records/"+devs[1].Fields["Device ID"].(string), nil)
 		require.Equal(t, http.StatusOK, code, res.Error)
@@ -1348,11 +1358,12 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		customersTable := fmt.Sprintf(`"%s".%q`, s, customers.Model.Alias)
 		rows, err := db.DB.Query(fmt.Sprintf(`INSERT INTO %s SELECT FROM generate_series(1, 101) RETURNING id`, customersTable))
 		require.NoError(t, err)
-		var links []map[string]int64
+		// Links are stored as key objects of the linked rows: {"id": "<uuid>"}
+		var links []map[string]string
 		for rows.Next() {
-			var id int64
+			var id string
 			require.NoError(t, rows.Scan(&id))
-			links = append(links, map[string]int64{"id": id})
+			links = append(links, map[string]string{"id": id})
 		}
 		require.NoError(t, rows.Err())
 		require.Len(t, links, 101)
@@ -1772,7 +1783,7 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		assert.Equal(t, want, got)
 
 		// Date-times apart by microseconds, one shared: each record once
-		exec(fmt.Sprintf(`UPDATE %s SET %s = TIMESTAMP '2026-11-03 10:15:00' + (id %% 4) * INTERVAL '1 microsecond'`,
+		exec(fmt.Sprintf(`UPDATE %s SET %s = TIMESTAMP '2026-11-03 10:15:00' + (abs(hashtext(id::text)) %% 4) * INTERVAL '1 microsecond'`,
 			pagesTable, quoteIdent(pagesAt.ColumnName)))
 		for _, sort := range []string{"sort=At", "sort=-At"} {
 			assert.Equal(t, all(sort), walk(sort, nil), sort)

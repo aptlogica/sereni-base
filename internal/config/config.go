@@ -129,6 +129,9 @@ type PublicAPIConfig struct {
 	// refuses to start with it on when SERVER_ENV is prod.
 	OpenAccess         bool `mapstructure:"open_access"`
 	RateLimitPerMinute int  `mapstructure:"rate_limit_per_minute"`
+	// SchemaWritesDisabled is the kill switch of base management: on, every schema write through the API
+	// answers 403 feature_disabled on every base, whatever the base's own setting says. Reads still work.
+	SchemaWritesDisabled bool `mapstructure:"schema_writes_disabled"`
 	// Comma-separated workspace slugs whose bases all get the API enabled at startup when open access is on
 	SeedWorkspaces string `mapstructure:"seed_workspaces"`
 	// LogMode is "all" (default): every request is logged; "errors": only those that end with status 400 or
@@ -226,6 +229,7 @@ func Load() (*Config, error) {
 	// Public API Config
 	viper.BindEnv("public_api.open_access", "PUBLIC_API_OPEN_ACCESS")
 	viper.BindEnv("public_api.rate_limit_per_minute", "PUBLIC_API_RATE_LIMIT_PER_MINUTE")
+	viper.BindEnv("public_api.schema_writes_disabled", "PUBLIC_API_SCHEMA_WRITES_DISABLED")
 	viper.BindEnv("public_api.seed_workspaces", "PUBLIC_API_SEED_WORKSPACES")
 	viper.BindEnv("public_api.log_mode", "PUBLIC_API_LOG_MODE")
 	viper.BindEnv("public_api.log_service_url", "LOG_SERVICE_URL")
