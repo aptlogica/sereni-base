@@ -386,6 +386,12 @@ type ExportFieldInfo struct {
 	UIDT  string `json:"uidt"`
 	// Options are the choices of a select or multi-select field
 	Options []string `json:"options,omitempty"`
+	// LinkedTable is the title of the table a link field points at
+	LinkedTable string `json:"linked_table,omitempty"`
+	// LinkedTableID is the id of that table and DisplayColumnID the column of it the link shows (empty when the link
+	// has none). A dialog uses them to let the user pick a linked row by name.
+	LinkedTableID   string `json:"linked_table_id,omitempty"`
+	DisplayColumnID string `json:"display_column_id,omitempty"`
 }
 
 // ExportTableInfo is a table that can be picked for an export

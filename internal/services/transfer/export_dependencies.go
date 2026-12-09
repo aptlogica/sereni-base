@@ -34,7 +34,9 @@ func (s *baseTransferService) ExportDependencies(ctx context.Context, schemaName
 	byID := map[string]*exportTable{}
 	for _, t := range tables {
 		byID[t.model.ID.String()] = t
-		out.Tables = append(out.Tables, auxTableInfo(t))
+	}
+	for _, t := range tables {
+		out.Tables = append(out.Tables, auxTableInfo(t, byID))
 	}
 	add := auxDependencyAdder(out)
 
@@ -74,11 +76,19 @@ func auxDependencyAdder(out *dto.ExportDependencies) func(from, to *exportTable,
 }
 
 // auxTableInfo describes a table and its filterable fields.
-func auxTableInfo(t *exportTable) dto.ExportTableInfo {
+func auxTableInfo(t *exportTable, byID map[string]*exportTable) dto.ExportTableInfo {
 	info := dto.ExportTableInfo{ID: t.model.ID.String(), Title: t.model.Title, Fields: []dto.ExportFieldInfo{}}
 	for _, c := range t.columns {
 		if isFilterableField(c) {
-			info.Fields = append(info.Fields, dto.ExportFieldInfo{ID: c.ID.String(), Title: c.Title, UIDT: c.UIDT, Options: filterOptions(c)})
+			field := dto.ExportFieldInfo{ID: c.ID.String(), Title: c.Title, UIDT: c.UIDT, Options: filterOptions(c)}
+			if c.UIDT == uidtLinks {
+				if target := byID[idString(nestedString(c.Meta, "relation", "with"))]; target != nil {
+					field.LinkedTable = target.model.Title
+					field.LinkedTableID = target.model.ID.String()
+					field.DisplayColumnID = idString(c.Meta["display_column_id"])
+				}
+			}
+			info.Fields = append(info.Fields, field)
 		}
 	}
 	return info

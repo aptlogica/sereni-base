@@ -44,14 +44,14 @@ func unionOf(a, b map[string]struct{}) map[string]struct{} {
 	return out
 }
 
-// loadLinkTexts reads, for every link that becomes text, the display text of the rows of the table it points at.
+// loadLinkTexts reads, for every link in the set (a link that becomes text, or one a row filter uses), the display text of the rows of the table it points at.
 // The result is by link field id, then by the key a link cell holds (the primary key value of the linked row).
-func (s *baseTransferService) loadLinkTexts(ctx context.Context, schemaName string, tables []*exportTable, asText map[string]struct{}, warnings *[]string) (map[string]map[string]string, error) {
+func (s *baseTransferService) loadLinkTexts(ctx context.Context, schemaName string, tables []*exportTable, wanted map[string]struct{}, warnings *[]string) (map[string]map[string]string, error) {
 	out := map[string]map[string]string{}
 	read := map[string]map[string]string{} // target table + display column -> texts
 	for _, t := range tables {
 		for _, c := range t.columns {
-			if _, ok := asText[c.ID.String()]; !ok || c.UIDT != uidtLinks {
+			if _, ok := wanted[c.ID.String()]; !ok || c.UIDT != uidtLinks {
 				continue
 			}
 			target := idString(nestedString(c.Meta, "relation", "with"))
