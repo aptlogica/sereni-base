@@ -67,9 +67,9 @@ var apiTypeNames = map[string]string{
 	typeCreatedBy: "created_by", typeLastModifiedBy: "last_modified_by",
 }
 
-// Types the API never writes: computed, set by the system, or (attachments, users) not supported yet
+// Types the API never writes: computed, set by the system, or (attachments) not supported yet
 var readOnlyTypes = map[string]bool{
-	typeLookup: true, typeFormula: true, typeAttachment: true, typeUser: true,
+	typeLookup: true, typeFormula: true, typeAttachment: true,
 	typeCreatedTime: true, typeLastModifiedTime: true, typeCreatedBy: true, typeLastModifiedBy: true,
 }
 
@@ -418,8 +418,48 @@ func dbValue(f *field, v interface{}) (value interface{}, issue string) {
 			return nil, "must be a valid UUID"
 		}
 		return value, ""
+	case typeUser:
+		return userValue(f, v)
 	}
 	return nil, "can't be written through the API"
+}
+
+// userValue reads a user field's value: one user ID, or a list of IDs when the field allows several. It is
+// stored as the app stores it, the IDs joined with commas. Whether the IDs name real users is not checked yet.
+func userValue(f *field, v interface{}) (interface{}, string) {
+	if !f.Multiple {
+		s, ok := v.(string)
+		if !ok {
+			return nil, "must be a user ID"
+		}
+		s = strings.TrimSpace(s)
+		if strings.Contains(s, ",") {
+			return nil, "holds one user only"
+		}
+		return s, ""
+	}
+	const invalid = "must be a list of user IDs"
+	list, ok := v.([]interface{})
+	if !ok {
+		return nil, invalid
+	}
+	ids := make([]string, 0, len(list))
+	seen := map[string]bool{}
+	for _, item := range list {
+		s, ok := item.(string)
+		if !ok {
+			return nil, invalid
+		}
+		s = strings.TrimSpace(s)
+		if s == "" || strings.Contains(s, ",") {
+			return nil, invalid
+		}
+		if !seen[s] {
+			seen[s] = true
+			ids = append(ids, s)
+		}
+	}
+	return strings.Join(ids, ","), ""
 }
 
 // timeIssue says what a time value must look like

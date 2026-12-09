@@ -406,7 +406,8 @@ func TestAPICreateManyConvertsValues(t *testing.T) {
 	w, res := m.do("POST", ordersURL+"/records", map[string]interface{}{"records": []interface{}{
 		map[string]interface{}{"fields": map[string]interface{}{
 			"Title": "A", "Price": 10.25, "Tags": []string{"red", "blue"}, "Took": 45, "Extra": []int{1, 2},
-			"At": "2026-11-03T10:15:00+05:30", "fld_aaaaaaaa00000000000000000000000d": "by id"}},
+			"At": "2026-11-03T10:15:00+05:30", "fld_aaaaaaaa00000000000000000000000d": "by id",
+			"Owners": []string{"u1", "u2"}}},
 	}})
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	require.Len(t, m.writer.created, 1)
@@ -417,6 +418,7 @@ func TestAPICreateManyConvertsValues(t *testing.T) {
 	assert.Equal(t, "[1,2]", values["extra_x"], "json is stored as text")
 	assert.Equal(t, "2026-11-03 04:45:00 +0000 UTC", values["at_x"].(interface{ String() string }).String())
 	assert.Equal(t, "by id", values["dup_1"])
+	assert.Equal(t, "u1,u2", values["owners_x"], "user IDs are stored joined with commas")
 
 	var recs []apiRecord
 	require.NoError(t, json.Unmarshal(res.Data, &recs))
