@@ -424,40 +424,16 @@ func dbValue(f *field, v interface{}) (value interface{}, issue string) {
 	return nil, "can't be written through the API"
 }
 
-// userValue reads a user field's value: one user ID, or a list of IDs when the field allows several. It is
-// stored as the app stores it, the IDs joined with commas. Whether the IDs name real users is not checked yet.
-func userValue(f *field, v interface{}) (interface{}, string) {
-	if !f.Multiple {
-		s, ok := v.(string)
-		if !ok {
-			return nil, "must be a user ID"
-		}
-		s = strings.TrimSpace(s)
-		if strings.Contains(s, ",") {
-			return nil, "holds one user only"
-		}
-		return s, ""
-	}
-	const invalid = "must be a list of user IDs"
+// userValue stores a user field's value as it is given, without any check: a string is kept as sent, and a
+// list is joined with commas, the way the app stores several users.
+func userValue(_ *field, v interface{}) (interface{}, string) {
 	list, ok := v.([]interface{})
 	if !ok {
-		return nil, invalid
+		return fmt.Sprint(v), ""
 	}
-	ids := make([]string, 0, len(list))
-	seen := map[string]bool{}
-	for _, item := range list {
-		s, ok := item.(string)
-		if !ok {
-			return nil, invalid
-		}
-		s = strings.TrimSpace(s)
-		if s == "" || strings.Contains(s, ",") {
-			return nil, invalid
-		}
-		if !seen[s] {
-			seen[s] = true
-			ids = append(ids, s)
-		}
+	ids := make([]string, len(list))
+	for i, item := range list {
+		ids[i] = fmt.Sprint(item)
 	}
 	return strings.Join(ids, ","), ""
 }
