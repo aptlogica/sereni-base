@@ -618,14 +618,15 @@ func (s *baseTransferService) exportData(ctx context.Context, schemaName string,
 		Tables:    map[string]dto.BaseExportTableRow{},
 	}
 
-	// Pass 1: read every table and give each record a _rid, so link cells can be turned into _rid in pass 2.
-	recs, err := s.readExportRecords(ctx, schemaName, tables, opts)
+	// The display text of the rows that the links exported as text point at, and of the rows that a link filter
+	// compares with. It is read from the whole stored target table, before any filter runs.
+	linkTexts, err := s.loadLinkTexts(ctx, schemaName, tables, unionOf(opts.asText, filterLinkFields(tables, opts.filters)), opts.warnings)
 	if err != nil {
 		return nil, err
 	}
 
-	// The display text of the rows that the links exported as text pointed at
-	linkTexts, err := s.loadLinkTexts(ctx, schemaName, tables, opts.asText, opts.warnings)
+	// Pass 1: read every table and give each record a _rid, so link cells can be turned into _rid in pass 2.
+	recs, err := s.readExportRecords(ctx, schemaName, tables, opts, linkTexts)
 	if err != nil {
 		return nil, err
 	}
@@ -647,7 +648,7 @@ func (s *baseTransferService) exportData(ctx context.Context, schemaName string,
 }
 
 // readExportRecords is pass 1 of exportData: it reads every table, sorted and filtered, and gives each record a _rid
-func (s *baseTransferService) readExportRecords(ctx context.Context, schemaName string, tables []*exportTable, opts exportDataOptions) (*exportRecords, error) {
+func (s *baseTransferService) readExportRecords(ctx context.Context, schemaName string, tables []*exportTable, opts exportDataOptions, linkTexts map[string]map[string]string) (*exportRecords, error) {
 	out := &exportRecords{
 		records: map[string][]map[string]interface{}{},
 		rids:    map[string]map[string]string{},
@@ -665,7 +666,7 @@ func (s *baseTransferService) readExportRecords(ctx context.Context, schemaName 
 		// A row filter keeps only the rows that match. It runs before the rows get a _rid, so links to a row that was
 		// filtered out are dropped, and files, row counts and the rest only see the rows that stay.
 		if f, ok := opts.filters[modelID]; ok {
-			recs = filterRecords(recs, t.columns, f)
+			recs = filterRecords(recs, t.columns, f, linkTexts)
 		}
 		out.records[modelID] = recs
 

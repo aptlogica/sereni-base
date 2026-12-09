@@ -20,6 +20,10 @@ import (
 // same way: the same operators for the same field types, and conditions joined from first to last with AND or OR
 // (no grouping). The rows are read first, then the ones that do not match are dropped, before they get a _rid, so
 // the rest of the export (links, files, row counts) only sees the rows that stay.
+//
+// A link field can be filtered too. A link cell holds the keys of the linked rows, so the filter compares the display
+// text of those rows (the text the link shows). The text is read from the whole stored table the link points at, not
+// from its filtered rows, so the result does not depend on the filter of the other table.
 
 const (
 	maxFilterConditions = 20
@@ -41,14 +45,19 @@ const (
 	opIsNotChecked  = "is not checked"
 	opContainsAny   = "contains any of"
 	opNotContainAny = "does not contain any of"
+	opRange         = "range"
 )
 
 var (
 	stringOps = []string{opIsEqual, opIsNotEqual, opContains, opNotContain, opIsEmpty, opIsNotEmpty}
 	numberOps = []string{opIsEqual, opIsNotEqual, opLess, opLessEqual, opGreater, opGreaterEqual, opIsEmpty, opIsNotEmpty}
-	dateOps   = []string{opIsEqual, opIsNotEqual, opBefore, opAfter, opIsEmpty, opIsNotEmpty}
+	// "range" is what a table view's filter builder offers for a date ("is within"): the value is {"from","to"}
+	dateOps   = []string{opRange, opIsEqual, opIsNotEqual, opBefore, opAfter, opIsEmpty, opIsNotEmpty}
 	choiceOps = []string{opIsEqual, opIsNotEqual, opContainsAny, opNotContainAny, opIsEmpty, opIsNotEmpty}
 	plainOps  = []string{opIsEqual, opIsNotEqual, opIsEmpty, opIsNotEmpty}
+	// linkOps are the operators of a multi-select field: a link is compared with a list of the names it shows (the
+	// display value of each linked row)
+	linkOps = choiceOps
 
 	// filterOperators are the operators of each field type, as the filter builder of a table view offers them
 	filterOperators = map[string][]string{
@@ -58,11 +67,12 @@ var (
 		"date": dateOps, "time": dateOps,
 		"select": choiceOps, "multiSelect": choiceOps,
 		"boolean": {opIsChecked, opIsNotChecked},
+		"links":   linkOps,
 	}
 
 	// notFilterable are the field types a row filter cannot use, the same as in a table view's filter builder
 	notFilterable = map[string]bool{
-		"links": true, "lookup": true, "datetime": true, "attachment": true, "json": true, "id": true,
+		"lookup": true, "datetime": true, "attachment": true, "json": true, "id": true,
 		"createdTime": true, "lastModifiedTime": true, "createdBy": true, "lastModifiedBy": true,
 	}
 )
@@ -121,7 +131,8 @@ func filterOptions(c dto.ColumnResponse) []string {
 // ---------------------------------------------------------------------------
 
 // filterRecords keeps the records that match the filter, in order.
-func filterRecords(records []map[string]interface{}, columns []dto.ColumnResponse, f dto.ExportTableFilter) []map[string]interface{} {
+// linkTexts holds, by link field id, the display text of the target rows by key; it is only read for link conditions.
+func filterRecords(records []map[string]interface{}, columns []dto.ColumnResponse, f dto.ExportTableFilter, linkTexts map[string]map[string]string) []map[string]interface{} {
 	if len(f.Conditions) == 0 {
 		return records
 	}
@@ -131,7 +142,7 @@ func filterRecords(records []map[string]interface{}, columns []dto.ColumnRespons
 	}
 	out := make([]map[string]interface{}, 0, len(records))
 	for _, rec := range records {
-		if recordMatches(rec, byID, f.Conditions) {
+		if recordMatches(rec, byID, f.Conditions, linkTexts) {
 			out = append(out, rec)
 		}
 	}
@@ -140,13 +151,18 @@ func filterRecords(records []map[string]interface{}, columns []dto.ColumnRespons
 
 // recordMatches combines the conditions from first to last: the first one starts the result, each next one is joined
 // to it with its own logic (AND unless it says OR).
-func recordMatches(rec map[string]interface{}, columns map[string]dto.ColumnResponse, conditions []dto.ExportFilterCondition) bool {
+func recordMatches(rec map[string]interface{}, columns map[string]dto.ColumnResponse, conditions []dto.ExportFilterCondition, linkTexts map[string]map[string]string) bool {
 	result := true
 	for i, cond := range conditions {
 		col, ok := columns[cond.Column]
 		matches := true // a condition on a field that is gone does not filter (the request is validated before)
 		if ok {
-			matches = conditionMatches(rec[col.ColumnName], col.UIDT, normalizeOperator(cond.Operator), cond.Value)
+			op := normalizeOperator(cond.Operator)
+			if col.UIDT == uidtLinks {
+				matches = fltLinkMatches(rec[col.ColumnName], op, cond.Value, linkTexts[col.ID.String()])
+			} else {
+				matches = conditionMatches(rec[col.ColumnName], col.UIDT, op, cond.Value)
+			}
 		}
 		switch {
 		case i == 0:
@@ -190,6 +206,65 @@ func conditionMatches(raw interface{}, uidt, op, val string) bool {
 	default:
 		return fltTextMatches(raw, op, val)
 	}
+}
+
+// fltLinkMatches compares the names of the linked rows of a link cell with the list of names of the condition, like a
+// multi-select field: "is equal" when both lists have the same names, "contains any of" when at least one linked row
+// has one of the names, "does not contain any of" when none has (so also for no links). Names are compared without
+// case and surrounding spaces.
+func fltLinkMatches(raw interface{}, op, val string, texts map[string]string) bool {
+	items := toList(raw)
+	switch op {
+	case opIsEmpty:
+		return len(items) == 0
+	case opIsNotEmpty:
+		return len(items) > 0
+	}
+	have := make([]string, 0, len(items))
+	for _, item := range items {
+		if obj, ok := item.(map[string]interface{}); ok {
+			item = obj["id"]
+		}
+		have = append(have, fltLinkName(texts[cellKey(item)]))
+	}
+	want := multiValues(val)
+	for i := range want {
+		want[i] = fltLinkName(want[i])
+	}
+	switch op {
+	case opIsEqual:
+		return sameSet(have, want)
+	case opIsNotEqual:
+		return !sameSet(have, want)
+	case opContainsAny:
+		return anyIn(have, want)
+	case opNotContainAny:
+		return !anyIn(have, want)
+	}
+	return true
+}
+
+func fltLinkName(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+// filterLinkFields returns the ids of the link fields that a row filter uses
+func filterLinkFields(tables []*exportTable, filters map[string]dto.ExportTableFilter) map[string]struct{} {
+	out := map[string]struct{}{}
+	for _, t := range tables {
+		f, ok := filters[t.model.ID.String()]
+		if !ok {
+			continue
+		}
+		used := map[string]struct{}{}
+		for _, cond := range f.Conditions {
+			used[cond.Column] = struct{}{}
+		}
+		for _, c := range t.columns {
+			if _, ok := used[c.ID.String()]; ok && c.UIDT == uidtLinks {
+				out[c.ID.String()] = struct{}{}
+			}
+		}
+	}
+	return out
 }
 
 func fltMultiSelectMatches(raw interface{}, op, val string) bool {
@@ -245,7 +320,44 @@ func fltNumberMatches(raw interface{}, op, val string) bool {
 	return true
 }
 
+// fltDateRange reads the value of a "range" condition: {"from":"2026-01-01","to":"2026-01-31"}. A blank "to" means the
+// single day of "from"; a plain date is read as a single day too. Both ends are whole days.
+func fltDateRange(val string) (from, to time.Time, ok bool) {
+	var r struct{ From, To string }
+	text := strings.TrimSpace(val)
+	if strings.HasPrefix(text, "{") {
+		if json.Unmarshal([]byte(text), &r) != nil {
+			return from, to, false
+		}
+	} else {
+		r.From = text
+	}
+	f, okF := toTime(r.From)
+	if !okF {
+		return from, to, false
+	}
+	t, okT := f, true
+	if strings.TrimSpace(r.To) != "" {
+		t, okT = toTime(r.To)
+	}
+	return fltDay(f), fltDay(t), okT
+}
+
+// fltDay cuts the time of day off a date
+func fltDay(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
 func fltDateMatches(raw interface{}, op, val string) bool {
+	if op == opRange {
+		from, to, ok := fltDateRange(val)
+		d, okD := toTime(raw)
+		if !ok || !okD {
+			return false
+		}
+		day := fltDay(d)
+		return !day.Before(from) && !day.After(to)
+	}
 	d, okD := toTime(raw)
 	t, okT := toTime(val)
 	if !okD || !okT {
@@ -588,19 +700,25 @@ func fltConditionProblems(where string, i int, cond dto.ExportFilterCondition, c
 	case len(cond.Value) > maxFilterValueLen:
 		problems = append(problems, fmt.Sprintf("%s: the value is too long", where))
 	default:
-		problems = append(problems, fltValueProblems(where, col.UIDT, val, cond.Value)...)
+		problems = append(problems, fltValueProblems(where, col.UIDT, op, val, cond.Value)...)
 	}
 	return problems
 }
 
 // fltValueProblems checks that the value has the form the field needs; raw is the value as it was written.
-func fltValueProblems(where, uidt, val, raw string) []string {
+func fltValueProblems(where, uidt, op, val, raw string) []string {
 	switch uidt {
 	case "number", "decimal", "currency", "percent", "year", "rating", "duration":
 		if _, ok := toFloat(val); !ok {
 			return []string{fmt.Sprintf("%s: %q is not a number", where, raw)}
 		}
 	case "date":
+		if op == opRange {
+			if _, _, ok := fltDateRange(val); !ok {
+				return []string{fmt.Sprintf("%s: %q is not a date range (use dates written YYYY-MM-DD)", where, raw)}
+			}
+			return nil
+		}
 		if _, ok := toTime(val); !ok {
 			return []string{fmt.Sprintf("%s: %q is not a date (use YYYY-MM-DD)", where, raw)}
 		}

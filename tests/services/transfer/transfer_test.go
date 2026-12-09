@@ -1846,11 +1846,22 @@ func TestValidateExportFilters(t *testing.T) {
 			}
 		})
 	}
-	// a field a view's filter cannot use (a link) cannot be used here either
+	// a link can be filtered, with the link operators only
 	link := columnID(t, c, c.customers, "Orders")
-	p := check(nil, map[string]dto.ExportTableFilter{"Customers": {Conditions: []dto.ExportFilterCondition{{Column: link, Operator: "is equal", Value: "1"}}}})
+	linkFilter := func(op string) map[string]dto.ExportTableFilter {
+		return map[string]dto.ExportTableFilter{"Customers": {Conditions: []dto.ExportFilterCondition{{Column: link, Operator: op, Value: "1"}}}}
+	}
+	if p := check(nil, linkFilter("contains any of")); p != nil {
+		t.Fatalf("a link can be filtered by the names it shows: %v", p)
+	}
+	if p := check(nil, linkFilter("greater than")); len(p) == 0 || !strings.Contains(p[0], "cannot be used") {
+		t.Fatalf("a number operator on a link must be refused, got %v", p)
+	}
+	// a lookup still cannot be filtered
+	lookup := columnID(t, c, c.orders, "Customer name")
+	p := check(nil, one(dto.ExportFilterCondition{Column: lookup, Operator: "is equal", Value: "1"}))
 	if len(p) == 0 || !strings.Contains(p[0], "cannot be filtered") {
-		t.Fatalf("a link field cannot be filtered, got %v", p)
+		t.Fatalf("a lookup cannot be filtered, got %v", p)
 	}
 }
 
@@ -1870,7 +1881,15 @@ func TestExportDependenciesListsFilterableFields(t *testing.T) {
 		if titles["Amount"] != "decimal" || titles["Status"] != "select" {
 			t.Fatalf("expected Amount and Status, got %v", titles)
 		}
-		for _, hidden := range []string{"Id", "Customer", "Tags", "Files", "Customer name", "Created Time"} {
+		for _, f := range tbl.Fields {
+			if f.Title == "Tags" && (f.LinkedTable != "Tags" || f.LinkedTableID == "") {
+				t.Fatalf("a link lists its table: %+v", f)
+			}
+		}
+		if titles["Customer"] != "links" || titles["Tags"] != "links" {
+			t.Fatalf("links can be filtered and must be listed: %v", titles)
+		}
+		for _, hidden := range []string{"Id", "Files", "Customer name", "Created Time"} {
 			if _, ok := titles[hidden]; ok {
 				t.Fatalf("%s cannot be filtered and must not be listed: %v", hidden, titles)
 			}
