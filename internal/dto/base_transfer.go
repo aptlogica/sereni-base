@@ -392,6 +392,8 @@ type ExportFieldInfo struct {
 	// has none). A dialog uses them to let the user pick a linked row by name.
 	LinkedTableID   string `json:"linked_table_id,omitempty"`
 	DisplayColumnID string `json:"display_column_id,omitempty"`
+	// LookupOf names what a lookup field shows, as "Table.Field"
+	LookupOf string `json:"lookup_of,omitempty"`
 }
 
 // ExportTableInfo is a table that can be picked for an export

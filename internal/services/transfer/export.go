@@ -635,6 +635,7 @@ func (s *baseTransferService) exportData(ctx context.Context, schemaName string,
 	cells := &cellWriter{
 		opts: opts, linkTexts: linkTexts, rids: recs.rids,
 		attachments: newAttachmentCollector(), attachmentWarned: map[string]bool{},
+		droppedLinks: map[string]int{},
 	}
 	for ti, t := range tables {
 		reportFraction(ctx, 40, 65, ti, len(tables))
@@ -644,6 +645,7 @@ func (s *baseTransferService) exportData(ctx context.Context, schemaName string,
 		data.RowCounts[t.key] = len(rows)
 	}
 	data.Attachments = cells.attachments.files
+	cells.warnDroppedLinks()
 	return data, nil
 }
 
@@ -653,6 +655,10 @@ func (s *baseTransferService) readExportRecords(ctx context.Context, schemaName 
 		records: map[string][]map[string]interface{}{},
 		rids:    map[string]map[string]string{},
 		rowRID:  map[string][]string{},
+	}
+	sources, err := s.loadLookupSources(ctx, schemaName, tables, opts.filters)
+	if err != nil {
+		return nil, err
 	}
 	for ti, t := range tables {
 		reportFraction(ctx, 15, 40, ti, len(tables))
@@ -666,7 +672,7 @@ func (s *baseTransferService) readExportRecords(ctx context.Context, schemaName 
 		// A row filter keeps only the rows that match. It runs before the rows get a _rid, so links to a row that was
 		// filtered out are dropped, and files, row counts and the rest only see the rows that stay.
 		if f, ok := opts.filters[modelID]; ok {
-			recs = filterRecords(recs, t.columns, f, linkTexts)
+			recs = filterRecords(recs, t.columns, f, linkTexts, sources)
 		}
 		out.records[modelID] = recs
 
@@ -692,6 +698,8 @@ type cellWriter struct {
 	rids             map[string]map[string]string
 	attachments      *attachmentCollector
 	attachmentWarned map[string]bool
+	droppedLinks     map[string]int // "Table.Field" -> links removed because the linked row is not exported
+	droppedOrder     []string
 }
 
 // tableRows writes the rows of one table; the cells of a row are written in the order of the fields of the table
@@ -771,7 +779,14 @@ func (w *cellWriter) writeValue(t *exportTable, c dto.ColumnResponse, val interf
 		w.writeAttachments(t, c, val, values)
 	case uidtLinks:
 		target := nestedString(c.Meta, "relation", "with")
-		linked := linkedRIDs(val, w.rids[target])
+		linked, dropped := linkedRIDs(val, w.rids[target])
+		if dropped > 0 && len(w.opts.filters) > 0 {
+			name := t.model.Title + "." + c.Title
+			if _, seen := w.droppedLinks[name]; !seen {
+				w.droppedOrder = append(w.droppedOrder, name)
+			}
+			w.droppedLinks[name] += dropped
+		}
 		if len(linked) == 0 {
 			return
 		}
@@ -806,18 +821,29 @@ func (w *cellWriter) writeAttachments(t *exportTable, c dto.ColumnResponse, val 
 	}
 }
 
-// linkedRIDs turns the key values of a link cell into _rid; keys with no matching record are dropped.
-func linkedRIDs(cell interface{}, byKey map[string]string) []string {
+// warnDroppedLinks adds one general warning when a row filter left out rows that exported rows link to
+func (w *cellWriter) warnDroppedLinks() {
+	if len(w.droppedOrder) == 0 {
+		return
+	}
+	*w.opts.warnings = append(*w.opts.warnings, "some exported rows are linked to rows that are not in the export (filtered out), so those links, and the lookups that read through them, will be empty after import")
+}
+
+// linkedRIDs turns the key values of a link cell into _rid; keys with no matching record are dropped and counted.
+func linkedRIDs(cell interface{}, byKey map[string]string) ([]string, int) {
 	var out []string
+	dropped := 0
 	for _, item := range toList(cell) {
 		if obj, ok := item.(map[string]interface{}); ok {
 			item = obj["id"]
 		}
 		if rid, ok := byKey[cellKey(item)]; ok {
 			out = append(out, rid)
+		} else {
+			dropped++
 		}
 	}
-	return out
+	return out, dropped
 }
 
 func numericID(v interface{}) float64 {

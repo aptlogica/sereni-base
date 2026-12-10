@@ -58,6 +58,8 @@ var (
 	// linkOps are the operators of a multi-select field: a link is compared with a list of the names it shows (the
 	// display value of each linked row)
 	linkOps = choiceOps
+	// lookupOps are the operators of a lookup: its values are compared as a list of texts, the same way as a link
+	lookupOps = linkOps
 
 	// filterOperators are the operators of each field type, as the filter builder of a table view offers them
 	filterOperators = map[string][]string{
@@ -68,11 +70,12 @@ var (
 		"select": choiceOps, "multiSelect": choiceOps,
 		"boolean": {opIsChecked, opIsNotChecked},
 		"links":   linkOps,
+		"lookup":  lookupOps,
 	}
 
 	// notFilterable are the field types a row filter cannot use, the same as in a table view's filter builder
 	notFilterable = map[string]bool{
-		"lookup": true, "datetime": true, "attachment": true, "json": true, "id": true,
+		"datetime": true, "attachment": true, "json": true, "id": true,
 		"createdTime": true, "lastModifiedTime": true, "createdBy": true, "lastModifiedBy": true,
 	}
 )
@@ -126,13 +129,86 @@ func filterOptions(c dto.ColumnResponse) []string {
 	return out
 }
 
+// loadLookupSources returns the fields a lookup filter needs to know what a lookup shows, by id: the fields of the
+// exported tables, and the fields of the table a filtered lookup reads (which is often not exported). A table that
+// cannot be read is skipped; its lookup is then compared by its stored values.
+func (s *baseTransferService) loadLookupSources(ctx context.Context, schemaName string, tables []*exportTable, filters map[string]dto.ExportTableFilter) (map[string]dto.ColumnResponse, error) {
+	sources := map[string]dto.ColumnResponse{}
+	for _, t := range tables {
+		for _, c := range t.columns {
+			sources[c.ID.String()] = c
+		}
+	}
+	read := map[string]bool{}
+	for _, t := range tables {
+		if f, ok := filters[t.model.ID.String()]; ok {
+			s.loadTableLookupSources(ctx, schemaName, t, f, sources, read)
+		}
+	}
+	return sources, nil
+}
+
+// loadTableLookupSources adds to sources the fields read by the lookups that the filter of one table uses.
+// read holds the tables that were already read.
+func (s *baseTransferService) loadTableLookupSources(ctx context.Context, schemaName string, t *exportTable, f dto.ExportTableFilter, sources map[string]dto.ColumnResponse, read map[string]bool) {
+	byID := map[string]dto.ColumnResponse{}
+	for _, c := range t.columns {
+		byID[c.ID.String()] = c
+	}
+	for _, cond := range f.Conditions {
+		lookup, ok := byID[cond.Column]
+		if !ok || lookup.UIDT != uidtLookup {
+			continue
+		}
+		source := strings.TrimPrefix(idString(lookup.Meta["lookup_column_id"]), dto.BaseExportRefPrefix)
+		if _, known := sources[source]; known {
+			continue
+		}
+		target := lookupTargetTable(lookup, byID, t.columns)
+		if target == "" || read[target] {
+			continue
+		}
+		read[target] = true
+		if cols, err := s.tableService.GetColumnsByModelID(ctx, schemaName, target); err == nil {
+			for _, c := range cols {
+				sources[c.ID.String()] = c
+			}
+		}
+	}
+}
+
+// lookupTargetTable returns the id of the table a lookup reads, or "" when it cannot be found.
+func lookupTargetTable(lookup dto.ColumnResponse, byID map[string]dto.ColumnResponse, columns []dto.ColumnResponse) string {
+	link, ok := lookupLinkField(lookup, byID, columns)
+	if !ok {
+		return ""
+	}
+	return idString(nestedString(link.Meta, "relation", "with"))
+}
+
+// lookupLinkField returns the link field a lookup reads through: the one it names, or for an older lookup that names
+// only the relation, the link field of the table that has the same relation.
+func lookupLinkField(lookup dto.ColumnResponse, byID map[string]dto.ColumnResponse, columns []dto.ColumnResponse) (dto.ColumnResponse, bool) {
+	if link, ok := byID[strings.TrimPrefix(idString(lookup.Meta["link_column_id"]), dto.BaseExportRefPrefix)]; ok {
+		return link, true
+	}
+	relation := idString(lookup.Meta["relation_id"])
+	for _, c := range columns {
+		if c.UIDT == uidtLinks && idString(c.Meta["relation_id"]) != "" && idString(c.Meta["relation_id"]) == relation {
+			return c, true
+		}
+	}
+	return dto.ColumnResponse{}, false
+}
+
 // ---------------------------------------------------------------------------
 // Matching
 // ---------------------------------------------------------------------------
 
 // filterRecords keeps the records that match the filter, in order.
 // linkTexts holds, by link field id, the display text of the target rows by key; it is only read for link conditions.
-func filterRecords(records []map[string]interface{}, columns []dto.ColumnResponse, f dto.ExportTableFilter, linkTexts map[string]map[string]string) []map[string]interface{} {
+// sources holds the fields of every exported table by id; it is only read to find what a lookup shows.
+func filterRecords(records []map[string]interface{}, columns []dto.ColumnResponse, f dto.ExportTableFilter, linkTexts map[string]map[string]string, sources map[string]dto.ColumnResponse) []map[string]interface{} {
 	if len(f.Conditions) == 0 {
 		return records
 	}
@@ -142,7 +218,7 @@ func filterRecords(records []map[string]interface{}, columns []dto.ColumnRespons
 	}
 	out := make([]map[string]interface{}, 0, len(records))
 	for _, rec := range records {
-		if recordMatches(rec, byID, f.Conditions, linkTexts) {
+		if recordMatches(rec, byID, f.Conditions, linkTexts, sources) {
 			out = append(out, rec)
 		}
 	}
@@ -151,17 +227,25 @@ func filterRecords(records []map[string]interface{}, columns []dto.ColumnRespons
 
 // recordMatches combines the conditions from first to last: the first one starts the result, each next one is joined
 // to it with its own logic (AND unless it says OR).
-func recordMatches(rec map[string]interface{}, columns map[string]dto.ColumnResponse, conditions []dto.ExportFilterCondition, linkTexts map[string]map[string]string) bool {
+func recordMatches(rec map[string]interface{}, columns map[string]dto.ColumnResponse, conditions []dto.ExportFilterCondition, linkTexts map[string]map[string]string, sources map[string]dto.ColumnResponse) bool {
 	result := true
 	for i, cond := range conditions {
 		col, ok := columns[cond.Column]
 		matches := true // a condition on a field that is gone does not filter (the request is validated before)
 		if ok {
 			op := normalizeOperator(cond.Operator)
-			if col.UIDT == uidtLinks {
+			switch col.UIDT {
+			case uidtLinks:
 				matches = fltLinkMatches(rec[col.ColumnName], op, cond.Value, linkTexts[col.ID.String()])
-			} else {
-				matches = conditionMatches(rec[col.ColumnName], col.UIDT, op, cond.Value)
+			case uidtLookup:
+				// A lookup of a decimal or currency field is compared as the lookup shows it
+				decimals := -1
+				if source, found := sources[strings.TrimPrefix(idString(col.Meta["lookup_column_id"]), dto.BaseExportRefPrefix)]; found {
+					decimals = fltDisplayDecimals(source)
+				}
+				matches = fltLookupMatches(rec[col.ColumnName], op, cond.Value, decimals)
+			default:
+				matches = conditionMatches(rec[col.ColumnName], col.UIDT, op, cond.Value, fltDisplayDecimals(col))
 			}
 		}
 		switch {
@@ -176,7 +260,7 @@ func recordMatches(rec map[string]interface{}, columns map[string]dto.ColumnResp
 	return result
 }
 
-func conditionMatches(raw interface{}, uidt, op, val string) bool {
+func conditionMatches(raw interface{}, uidt, op, val string, decimals int) bool {
 	if op == opIsEmpty {
 		return isEmptyValue(raw)
 	}
@@ -198,7 +282,7 @@ func conditionMatches(raw interface{}, uidt, op, val string) bool {
 		}
 		return true
 	case "number", "decimal", "currency", "percent", "year", "rating", "duration":
-		return fltNumberMatches(raw, op, val)
+		return fltNumberMatches(raw, op, val, decimals)
 	case "date":
 		return fltDateMatches(raw, op, val)
 	case "time":
@@ -227,6 +311,19 @@ func fltLinkMatches(raw interface{}, op, val string, texts map[string]string) bo
 		}
 		have = append(have, fltLinkName(texts[cellKey(item)]))
 	}
+	return fltNameListMatches(have, op, val)
+}
+
+// fltNameListMatches compares a list of names with the list of names of a condition: "is equal" when both have the
+// same names, "contains any of" when one is in both, and the "not" forms of them. "is empty" and "is not empty" look at
+// the list only. Names must already be normalized with fltLinkName.
+func fltNameListMatches(have []string, op, val string) bool {
+	switch op {
+	case opIsEmpty:
+		return len(have) == 0
+	case opIsNotEmpty:
+		return len(have) > 0
+	}
 	want := multiValues(val)
 	for i := range want {
 		want[i] = fltLinkName(want[i])
@@ -242,6 +339,26 @@ func fltLinkMatches(raw interface{}, op, val string, texts map[string]string) bo
 		return !anyIn(have, want)
 	}
 	return true
+}
+
+// fltLookupMatches compares the values of a lookup cell (one value or a list) with the list of texts of the condition,
+// the same way as a link: each value is read as text, without case and surrounding spaces.
+// decimals is how many decimals the source field shows (-1 for a field that shows its value as it is): a number is
+// then read as shown, so 73.09 in a one-decimal field is "73.1".
+func fltLookupMatches(raw interface{}, op, val string, decimals int) bool {
+	items := toList(raw)
+	have := make([]string, 0, len(items))
+	for _, item := range items {
+		if text := valueText(item); text != "" {
+			if decimals >= 0 {
+				if n, ok := toFloat(text); ok {
+					text = strconv.FormatFloat(n, 'f', decimals, 64)
+				}
+			}
+			have = append(have, fltLinkName(text))
+		}
+	}
+	return fltNameListMatches(have, op, val)
 }
 
 func fltLinkName(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
@@ -297,12 +414,47 @@ func fltSelectMatches(raw interface{}, op, val string) bool {
 	return true
 }
 
-func fltNumberMatches(raw interface{}, op, val string) bool {
+// fltDisplayDecimals is how many decimals a field shows, read the way the grid reads it: a decimal field holds a
+// pattern such as "1.0" (one decimal) or "1.00" (two), a currency field a plain number; two when none is set. -1 for
+// any other field, which shows its value as it is.
+func fltDisplayDecimals(c dto.ColumnResponse) int {
+	precision := c.Meta["precision"]
+	switch strings.ToLower(c.UIDT) {
+	case "decimal":
+		if text, ok := precision.(string); ok && strings.Contains(text, ".") {
+			return len(text[strings.Index(text, ".")+1:])
+		}
+		return 2
+	case "currency":
+		if n, ok := toFloat(precision); ok && n >= 0 {
+			return int(n)
+		}
+		return 2
+	}
+	return -1
+}
+
+// fltRoundToDisplay rounds a number to the decimals a field shows (none to round when decimals is below 0).
+func fltRoundToDisplay(n float64, decimals int) float64 {
+	if decimals < 0 {
+		return n
+	}
+	rounded, err := strconv.ParseFloat(strconv.FormatFloat(n, 'f', decimals, 64), 64)
+	if err != nil {
+		return n
+	}
+	return rounded
+}
+
+// fltNumberMatches compares a number with the value of a condition; both are rounded to what the field shows
+// (decimals below 0: not rounded), so 73.1 finds 73.09 in a one-decimal field.
+func fltNumberMatches(raw interface{}, op, val string, decimals int) bool {
 	n, okN := toFloat(raw)
 	t, okT := toFloat(val)
 	if !okN || !okT {
 		return false
 	}
+	n, t = fltRoundToDisplay(n, decimals), fltRoundToDisplay(t, decimals)
 	switch op {
 	case opIsEqual:
 		return n == t

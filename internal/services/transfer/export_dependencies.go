@@ -88,10 +88,27 @@ func auxTableInfo(t *exportTable, byID map[string]*exportTable) dto.ExportTableI
 					field.DisplayColumnID = idString(c.Meta["display_column_id"])
 				}
 			}
+			if c.UIDT == uidtLookup {
+				field.LookupOf = lookupSourceTitle(c, byID)
+			}
 			info.Fields = append(info.Fields, field)
 		}
 	}
 	return info
+}
+
+// lookupSourceTitle names what a lookup shows, as "Table.Field" (empty when the field it reads is not found), so a
+// dialog can tell lookups of the same name apart.
+func lookupSourceTitle(c dto.ColumnResponse, byID map[string]*exportTable) string {
+	id := strings.TrimPrefix(idString(c.Meta["lookup_column_id"]), dto.BaseExportRefPrefix)
+	for _, t := range byID {
+		for _, col := range t.columns {
+			if col.ID.String() == id {
+				return t.model.Title + "." + col.Title
+			}
+		}
+	}
+	return ""
 }
 
 // auxLinkTargets maps every link field to the table it points at and records the link dependencies.
