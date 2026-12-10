@@ -221,11 +221,8 @@ func setupUserRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
 				middlewares.AccessMemberService, "").Middleware(),
 			handlers.Auth.DeactivateUser)
-		user.GET("/list",
-			middleware.NewRoleGuard(
-				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner, appConstant.RBACRoleNames.WorkspaceMaintainer},
-				middlewares.AccessMemberService, "").Middleware(),
-			handlers.Auth.GetUsers)
+		// Accessible to every authenticated user, regardless of role
+		user.GET("/list", handlers.Auth.GetUsers)
 		user.GET("/list-for-assign",
 			middleware.NewRoleGuard(
 				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner, appConstant.RBACRoleNames.WorkspaceMaintainer},
