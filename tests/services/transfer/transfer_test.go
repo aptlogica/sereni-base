@@ -1794,6 +1794,120 @@ func TestExportRowFilter(t *testing.T) {
 	}
 }
 
+// A lookup is filtered by the values it shows, as a link is.
+func TestExportRowFilterLookup(t *testing.T) {
+	c := seedCRM(t)
+	svc := newService(c.db)
+	lookup := columnID(t, c, c.orders, "Customer name")
+	// the test database does not compute lookups: give the rows the value the database function would give them
+	for _, col := range c.db.columns[c.orders] {
+		if col.Title == "Customer name" {
+			for _, row := range c.db.rows[c.orders] {
+				row[col.ColumnName] = []interface{}{"Acme"}
+			}
+		}
+	}
+	orders := func(op, val string) int {
+		f, err := svc.svc.ExportBase(context.Background(), "s", c.baseID, dto.ExportBaseOptions{IncludeData: true, Filters: map[string]dto.ExportTableFilter{
+			"Orders": {Conditions: []dto.ExportFilterCondition{{Column: lookup, Operator: op, Value: val}}}}})
+		must(t, err)
+		return f.Data.RowCounts["t_orders"]
+	}
+	// both orders belong to Acme; the match ignores case
+	if orders("contains any of", `["acme"]`) != 2 || orders("contains any of", `["Globex"]`) != 0 {
+		t.Fatal("contains any of does not compare the lookup values")
+	}
+	if orders("does not contain any of", `["Globex"]`) != 2 || orders("does not contain any of", `["Acme"]`) != 0 {
+		t.Fatal("does not contain any of does not compare the lookup values")
+	}
+	if orders("is equal", `["Acme"]`) != 2 || orders("is not equal", `["Acme"]`) != 0 {
+		t.Fatal("is equal does not compare the lookup values")
+	}
+	if orders("is not empty", "") != 2 || orders("is empty", "") != 0 {
+		t.Fatal("is empty does not look at the lookup values")
+	}
+}
+
+// A decimal field is filtered by the value it shows: with one decimal, 73.1 finds 73.09. A lookup of it too.
+func TestExportRowFilterUsesTheShownDecimals(t *testing.T) {
+	c := seedCRM(t)
+	svc := newService(c.db)
+	amount := columnID(t, c, c.orders, "Amount")
+	lookup := columnID(t, c, c.orders, "Customer name")
+	var amountName, lookupName string
+	cols := c.db.columns[c.orders]
+	for i := range cols {
+		switch cols[i].Title {
+		case "Amount":
+			cols[i].Meta = map[string]interface{}{"precision": "1.0"}
+			amountName = cols[i].ColumnName
+		case "Customer name":
+			// the lookup now shows the Amount field
+			cols[i].Meta["lookup_column_id"] = amount
+			lookupName = cols[i].ColumnName
+		}
+	}
+	values := []float64{73.09, 80}
+	for i, row := range c.db.rows[c.orders] {
+		row[amountName] = values[i]
+		row[lookupName] = []interface{}{values[i]}
+	}
+	count := func(column, op, val string) int {
+		f, err := svc.svc.ExportBase(context.Background(), "s", c.baseID, dto.ExportBaseOptions{IncludeData: true, Filters: map[string]dto.ExportTableFilter{
+			"Orders": {Conditions: []dto.ExportFilterCondition{{Column: column, Operator: op, Value: val}}}}})
+		must(t, err)
+		return f.Data.RowCounts["t_orders"]
+	}
+	if count(amount, "is equal", "73.1") != 1 || count(amount, "is equal", "73.09") != 1 || count(amount, "is equal", "73.2") != 0 {
+		t.Fatal("a decimal field is not compared as shown")
+	}
+	if count(amount, "greater than", "73.1") != 1 || count(amount, "less than or equal", "73.1") != 1 {
+		t.Fatal("the range operators do not use the shown value")
+	}
+	if count(lookup, "is equal", `["73.1"]`) != 1 || count(lookup, "contains any of", `["80.0"]`) != 1 || count(lookup, "is equal", `["73.09"]`) != 0 {
+		t.Fatal("a lookup of a decimal field is not compared as shown")
+	}
+}
+
+// A lookup of a decimal field of a table that is not exported is compared as shown too.
+func TestExportRowFilterLookupOfATableNotExported(t *testing.T) {
+	c := seedCRM(t)
+	svc := newService(c.db)
+	ctx := context.Background()
+	// the lookup reads a new one-decimal field of Customers, through the link of Orders that points at Customers
+	score, err := c.db.AddColumn(ctx, "s", dto.AddColumnRequest{ModelID: uuid.MustParse(c.customers), BaseID: uuid.MustParse(c.baseID), Title: "Score", UIDT: "decimal",
+		Meta: map[string]interface{}{"precision": "1.0"}})
+	must(t, err)
+	var linkID, lookupName string
+	cols := c.db.columns[c.orders]
+	for i := range cols {
+		if rel, _ := cols[i].Meta["relation"].(map[string]interface{}); cols[i].UIDT == "links" && rel["with"] == c.customers {
+			linkID = cols[i].ID.String()
+		}
+	}
+	if linkID == "" {
+		t.Skip("the test database has no link of Orders to Customers")
+	}
+
+	for i := range cols {
+		if cols[i].Title == "Customer name" {
+			cols[i].Meta["lookup_column_id"] = score.ID.String()
+			cols[i].Meta["link_column_id"] = linkID
+			lookupName = cols[i].ColumnName
+		}
+	}
+	lookup := columnID(t, c, c.orders, "Customer name")
+	for _, row := range c.db.rows[c.orders] {
+		row[lookupName] = []interface{}{73.09}
+	}
+	f, err := svc.svc.ExportBase(ctx, "s", c.baseID, dto.ExportBaseOptions{IncludeData: true, Tables: []string{"Orders"}, Filters: map[string]dto.ExportTableFilter{
+		"Orders": {Conditions: []dto.ExportFilterCondition{{Column: lookup, Operator: "is equal", Value: `["73.1"]`}}}}})
+	must(t, err)
+	if got := f.Data.RowCounts["t_orders"]; got != 2 {
+		t.Fatalf("a lookup of a table that is not exported is not compared as shown, got %d rows", got)
+	}
+}
+
 // The filters are checked before the export starts, and every problem is listed.
 func TestValidateExportFilters(t *testing.T) {
 	c := seedCRM(t)
@@ -1857,11 +1971,16 @@ func TestValidateExportFilters(t *testing.T) {
 	if p := check(nil, linkFilter("greater than")); len(p) == 0 || !strings.Contains(p[0], "cannot be used") {
 		t.Fatalf("a number operator on a link must be refused, got %v", p)
 	}
-	// a lookup still cannot be filtered
+	// a lookup can be filtered, with the same operators as a link
 	lookup := columnID(t, c, c.orders, "Customer name")
-	p := check(nil, one(dto.ExportFilterCondition{Column: lookup, Operator: "is equal", Value: "1"}))
-	if len(p) == 0 || !strings.Contains(p[0], "cannot be filtered") {
-		t.Fatalf("a lookup cannot be filtered, got %v", p)
+	lookupFilter := func(op string) map[string]dto.ExportTableFilter {
+		return one(dto.ExportFilterCondition{Column: lookup, Operator: op, Value: `["Acme"]`})
+	}
+	if p := check(nil, lookupFilter("contains any of")); p != nil {
+		t.Fatalf("a lookup can be filtered by its values: %v", p)
+	}
+	if p := check(nil, lookupFilter("greater than")); len(p) == 0 || !strings.Contains(p[0], "cannot be used") {
+		t.Fatalf("a number operator on a lookup must be refused, got %v", p)
 	}
 }
 
@@ -1889,7 +2008,15 @@ func TestExportDependenciesListsFilterableFields(t *testing.T) {
 		if titles["Customer"] != "links" || titles["Tags"] != "links" {
 			t.Fatalf("links can be filtered and must be listed: %v", titles)
 		}
-		for _, hidden := range []string{"Id", "Files", "Customer name", "Created Time"} {
+		if titles["Customer name"] != "lookup" {
+			t.Fatalf("a lookup can be filtered and must be listed: %v", titles)
+		}
+		for _, f := range tbl.Fields {
+			if f.Title == "Customer name" && f.LookupOf != "Customers.Name" {
+				t.Fatalf("a lookup says what it shows: %+v", f)
+			}
+		}
+		for _, hidden := range []string{"Id", "Files", "Created Time"} {
 			if _, ok := titles[hidden]; ok {
 				t.Fatalf("%s cannot be filtered and must not be listed: %v", hidden, titles)
 			}
