@@ -8,6 +8,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	_ "github.com/aptlogica/sereni-base/internal/models" // swagger: models.ErrorResponse
 
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"

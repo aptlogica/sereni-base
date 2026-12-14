@@ -1,0 +1,256 @@
+// Copyright 2026-2030 Aptlogica Technologies Pvt Ltd
+// Licensed under the Apache License, Version 2.0
+// Websites: https://www.aptlogica.com | https://www.serenibase.com
+// Support: support@aptlogica.com | support@serenibase.com
+
+package tenant
+
+import (
+	"fmt"
+
+	"github.com/aptlogica/go-postgres-rest/pkg/models"
+)
+
+// App login registry (sereni-auth). One realm per workspace, one application per base. These tables say
+// which realm and application belong to SereniBase's workspaces and bases, and whether they are in step.
+// They are read and written with SQL in internal/services/appauth (upserts need ON CONFLICT).
+
+// Statuses of a realm or an application
+const (
+	AppAuthStatusEnabling = "enabling"
+	AppAuthStatusOn       = "on"
+	AppAuthStatusOff      = "off"
+	AppAuthStatusFailed   = "failed"
+	AppAuthStatusDeleting = "deleting"
+	AppAuthStatusDeleted  = "deleted"
+)
+
+// Whether a base's grants match its tables
+const (
+	GrantsInStep  = "in_step"
+	GrantsPending = "pending"
+)
+
+// WorkspaceAuthRealm is a workspace's realm in sereni-auth. No foreign key to workspaces: the row must outlive
+// a deleted workspace until its realm is deleted.
+type WorkspaceAuthRealm struct{}
+
+func (WorkspaceAuthRealm) TableName(prefix string) string {
+	return fmt.Sprintf("\"%s\".workspace_auth_realm", prefix)
+}
+
+func (tbl WorkspaceAuthRealm) TableSchema(prefix string) models.CreateTableRequest {
+	return models.CreateTableRequest{
+		Name: tbl.TableName(prefix),
+		Columns: []models.ColumnDefinition{
+			{Name: "workspace_id", DataType: "varchar", NotNull: true},
+			// ws_ + 10 characters; also the realm name
+			{Name: "public_id", DataType: "varchar(16)", NotNull: true, Unique: true},
+			// Which sereni-auth deployment holds the realm; one value in Phase 1
+			{Name: "auth_instance", DataType: "varchar", NotNull: true, DefaultValue: StrPtr("'default'")},
+			{Name: "status", DataType: "varchar(16)", NotNull: true, DefaultValue: StrPtr("'enabling'")},
+			{Name: "last_error", DataType: "text"},
+			{Name: "enabled_by", DataType: "varchar"},
+			CreateTimestampColumn("enabled_at", false, true),
+			{Name: "updated_by", DataType: "varchar"},
+			CreateTimestampColumn("created_time", true, false),
+			CreateTimestampColumn("last_modified_time", true, false),
+		},
+		PrimaryKey: []string{"workspace_id"},
+	}
+}
+
+func (tbl WorkspaceAuthRealm) CheckConstraints(prefix string) []string {
+	table := tbl.TableName(prefix)
+	return []string{
+		fmt.Sprintf(`ALTER TABLE %s ADD CONSTRAINT workspace_auth_realm_public_id_format CHECK (public_id ~ '^ws_[0-9a-z]{10}$')`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD CONSTRAINT workspace_auth_realm_status CHECK (status IN ('enabling','on','off','failed','deleting','deleted'))`, table),
+	}
+}
+
+// WorkspaceAuthSettings holds the app login settings shared by every base of a workspace that sereni-auth
+// does not keep
+type WorkspaceAuthSettings struct{}
+
+func (WorkspaceAuthSettings) TableName(prefix string) string {
+	return fmt.Sprintf("\"%s\".workspace_auth_settings", prefix)
+}
+
+func (tbl WorkspaceAuthSettings) TableSchema(prefix string) models.CreateTableRequest {
+	return models.CreateTableRequest{
+		Name: tbl.TableName(prefix),
+		Columns: []models.ColumnDefinition{
+			{Name: "workspace_id", DataType: "varchar", NotNull: true},
+			// Mirrors the realm's signup_requires_activation
+			{Name: "require_email_verification", DataType: "boolean", NotNull: true, DefaultValue: StrPtr("true")},
+			{Name: "sender_name", DataType: "varchar"},
+			CreateTimestampColumn("created_time", true, false),
+			CreateTimestampColumn("last_modified_time", true, false),
+		},
+		PrimaryKey: []string{"workspace_id"},
+	}
+}
+
+// BaseAuthApp is a base's application in sereni-auth (client_id = the base's bs_ public ID)
+type BaseAuthApp struct{}
+
+func (BaseAuthApp) TableName(prefix string) string {
+	return fmt.Sprintf("\"%s\".base_auth_app", prefix)
+}
+
+func (tbl BaseAuthApp) TableSchema(prefix string) models.CreateTableRequest {
+	return models.CreateTableRequest{
+		Name: tbl.TableName(prefix),
+		Columns: []models.ColumnDefinition{
+			{Name: "base_id", DataType: "varchar", NotNull: true},
+			{Name: "workspace_id", DataType: "varchar", NotNull: true},
+			{Name: "client_id", DataType: "varchar(16)", NotNull: true},
+			{Name: "status", DataType: "varchar(16)", NotNull: true, DefaultValue: StrPtr("'enabling'")},
+			{Name: "grants_state", DataType: "varchar(16)", NotNull: true, DefaultValue: StrPtr("'pending'")},
+			// IDs of the tables whose grants sereni-auth has; a table missing here has grants pending
+			{Name: "synced_tables", DataType: "jsonb", NotNull: true, DefaultValue: StrPtr("'[]'::jsonb")},
+			{Name: "last_error", DataType: "text"},
+			{Name: "enabled_by", DataType: "varchar"},
+			CreateTimestampColumn("enabled_at", false, true),
+			{Name: "updated_by", DataType: "varchar"},
+			CreateTimestampColumn("created_time", true, false),
+			CreateTimestampColumn("last_modified_time", true, false),
+		},
+		PrimaryKey: []string{"base_id"},
+		Indexes: []models.IndexDefinition{
+			{Name: "idx_base_auth_app_workspace_id", Columns: []string{"workspace_id"}},
+		},
+		ForeignKeys: []models.ForeignKeyDef{
+			{
+				Name:              "fk_base_auth_app_base_id",
+				Columns:           []string{"base_id"},
+				ReferencedTable:   fmt.Sprintf("\"%s\".bases", prefix),
+				ReferencedColumns: []string{"id"},
+				OnDelete:          "CASCADE",
+			},
+		},
+	}
+}
+
+func (tbl BaseAuthApp) CheckConstraints(prefix string) []string {
+	table := tbl.TableName(prefix)
+	return []string{
+		fmt.Sprintf(`ALTER TABLE %s ADD CONSTRAINT base_auth_app_status CHECK (status IN ('enabling','on','off','failed','deleting'))`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD CONSTRAINT base_auth_app_grants_state CHECK (grants_state IN ('in_step','pending'))`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD CONSTRAINT base_auth_app_synced_tables_array CHECK (jsonb_typeof(synced_tables) = 'array')`, table),
+	}
+}
+
+// BaseAuthSettings holds a base's app login settings that only SereniBase keeps
+type BaseAuthSettings struct{}
+
+func (BaseAuthSettings) TableName(prefix string) string {
+	return fmt.Sprintf("\"%s\".base_auth_settings", prefix)
+}
+
+func (tbl BaseAuthSettings) TableSchema(prefix string) models.CreateTableRequest {
+	return models.CreateTableRequest{
+		Name: tbl.TableName(prefix),
+		Columns: []models.ColumnDefinition{
+			{Name: "base_id", DataType: "varchar", NotNull: true},
+			// Arrays of strings, kept as jsonb
+			{Name: "default_roles", DataType: "jsonb", NotNull: true, DefaultValue: StrPtr("'[]'::jsonb")},
+			{Name: "anonymous_for_signed_in", DataType: "boolean", NotNull: true, DefaultValue: StrPtr("true")},
+			{Name: "redirect_urls", DataType: "jsonb", NotNull: true, DefaultValue: StrPtr("'[]'::jsonb")},
+			{Name: "allowed_origins", DataType: "jsonb", NotNull: true, DefaultValue: StrPtr("'[]'::jsonb")},
+			// Set when an owner first saves Login settings; the Overview checklist reads it
+			CreateTimestampColumn("saved_at", false, true),
+			CreateTimestampColumn("created_time", true, false),
+			CreateTimestampColumn("last_modified_time", true, false),
+		},
+		PrimaryKey: []string{"base_id"},
+		ForeignKeys: []models.ForeignKeyDef{
+			{
+				Name:              "fk_base_auth_settings_base_id",
+				Columns:           []string{"base_id"},
+				ReferencedTable:   fmt.Sprintf("\"%s\".bases", prefix),
+				ReferencedColumns: []string{"id"},
+				OnDelete:          "CASCADE",
+			},
+		},
+	}
+}
+
+// AuthEmailTemplate overrides one of the emails sent to app users of a workspace. A missing row uses the
+// built-in default.
+type AuthEmailTemplate struct{}
+
+func (AuthEmailTemplate) TableName(prefix string) string {
+	return fmt.Sprintf("\"%s\".auth_email_template", prefix)
+}
+
+func (tbl AuthEmailTemplate) TableSchema(prefix string) models.CreateTableRequest {
+	return models.CreateTableRequest{
+		Name: tbl.TableName(prefix),
+		Columns: []models.ColumnDefinition{
+			{Name: "workspace_id", DataType: "varchar", NotNull: true},
+			// verify_email, reset_password, welcome or invite
+			{Name: "kind", DataType: "varchar(32)", NotNull: true},
+			{Name: "subject", DataType: "varchar", NotNull: true},
+			{Name: "body_html", DataType: "text", NotNull: true},
+			{Name: "body_text", DataType: "text"},
+			CreateTimestampColumn("created_time", true, false),
+			CreateTimestampColumn("last_modified_time", true, false),
+		},
+		PrimaryKey: []string{"workspace_id", "kind"},
+	}
+}
+
+// BaseStorage holds a base's Storage API switch, its allowed actions and limits
+type BaseStorage struct{}
+
+func (BaseStorage) TableName(prefix string) string {
+	return fmt.Sprintf("\"%s\".base_storage", prefix)
+}
+
+func (tbl BaseStorage) TableSchema(prefix string) models.CreateTableRequest {
+	return models.CreateTableRequest{
+		Name: tbl.TableName(prefix),
+		Columns: []models.ColumnDefinition{
+			{Name: "base_id", DataType: "varchar", NotNull: true},
+			{Name: "enabled", DataType: "boolean", NotNull: true, DefaultValue: StrPtr("false")},
+			{Name: "allow_upload", DataType: "boolean", NotNull: true, DefaultValue: StrPtr("true")},
+			{Name: "allow_download", DataType: "boolean", NotNull: true, DefaultValue: StrPtr("true")},
+			{Name: "allow_delete", DataType: "boolean", NotNull: true, DefaultValue: StrPtr("false")},
+			{Name: "max_file_mb", DataType: "integer", NotNull: true, DefaultValue: StrPtr("10")},
+			// File extensions or MIME types, e.g. ["image/*", ".pdf"]; empty allows any type
+			{Name: "allowed_types", DataType: "jsonb", NotNull: true, DefaultValue: StrPtr("'[]'::jsonb")},
+			CreateTimestampColumn("created_time", true, false),
+			CreateTimestampColumn("last_modified_time", true, false),
+		},
+		PrimaryKey: []string{"base_id"},
+		ForeignKeys: []models.ForeignKeyDef{{
+			Name: "fk_base_storage_base_id", Columns: []string{"base_id"},
+			ReferencedTable: fmt.Sprintf("\"%s\".bases", prefix), ReferencedColumns: []string{"id"}, OnDelete: "CASCADE",
+		}},
+	}
+}
+
+// BaseStorageFolder is a storage folder of a base. Each folder has its own grants (storage.<name>:...).
+type BaseStorageFolder struct{}
+
+func (BaseStorageFolder) TableName(prefix string) string {
+	return fmt.Sprintf("\"%s\".base_storage_folder", prefix)
+}
+
+func (tbl BaseStorageFolder) TableSchema(prefix string) models.CreateTableRequest {
+	return models.CreateTableRequest{
+		Name: tbl.TableName(prefix),
+		Columns: []models.ColumnDefinition{
+			{Name: "base_id", DataType: "varchar", NotNull: true},
+			{Name: "name", DataType: "varchar(48)", NotNull: true},
+			{Name: "created_by", DataType: "varchar"},
+			CreateTimestampColumn("created_time", true, false),
+		},
+		PrimaryKey: []string{"base_id", "name"},
+		ForeignKeys: []models.ForeignKeyDef{{
+			Name: "fk_base_storage_folder_base_id", Columns: []string{"base_id"},
+			ReferencedTable: fmt.Sprintf("\"%s\".bases", prefix), ReferencedColumns: []string{"id"}, OnDelete: "CASCADE",
+		}},
+	}
+}

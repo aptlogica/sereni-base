@@ -139,6 +139,15 @@ ifeq ($(PLATFORM_TEST_PG_PASSWORD),)
 endif
 	go test -v -count=1 -timeout=5m ./tests/platform/ -run TestPublicAPIAgainstPostgres
 
+# Admin API docs (served at /swagger/index.html): regenerates docs/docs.go, swagger.json and swagger.yaml from the
+# handler annotations. services/ and tests/ are left out: their own "models" packages make type names ambiguous.
+# swag must be built with the Go toolchain in use (go install github.com/swaggo/swag/cmd/swag@v1.16.4), or it
+# can't read the standard library. A handler that names a type in an annotation must import its package; a blank
+# import (_ ".../internal/models") is enough.
+.PHONY: swagger
+swagger: ## Regenerate the admin API swagger docs
+	swag init -g internal/app/app.go -o docs --parseInternal --parseDependency --exclude ./services,./tests
+
 # ============================================================================
 # Phase 1, Step 1a tests (SERENI-DOCUMENTATION/phase-1-step-1a-plan.md)
 # ============================================================================

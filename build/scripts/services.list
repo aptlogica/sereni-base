@@ -3,5 +3,5 @@ storage-service https://github.com/aptlogica/sereni-storage-provider v0.3.0
 auth-service https://github.com/aptlogica/sereni-jwt-provider v0.3.0
 email-service https://github.com/aptlogica/sereni-email-smtp v0.3.0
 sereni-log https://github.com/aptlogica/sereni-log initial-commit
-base-ui https://github.com/aptlogica/base-ui hotfix/improvements
-
+base-ui https://github.com/aptlogica/base-ui feat/developer-section
+sereni-auth https://github.com/aptlogica/sereni-auth-provider grants-improvements

@@ -152,6 +152,20 @@ var (
 	BaseAPIPublicIDFailed = errors.New("could not generate a unique base API ID")
 )
 
+// app login (sereni-auth)
+var (
+	// AppAuthNotConfigured: SERENI_AUTH_SVC_URL or the service credential is empty
+	AppAuthNotConfigured = errors.New("app login is not configured on this server")
+	// AppAuthUnavailable: sereni-auth could not be reached, timed out or failed
+	AppAuthUnavailable = errors.New("the login service is unavailable")
+	// AppAuthEnableFailed: sereni-auth refused a step of turning the API on; the message says which
+	AppAuthEnableFailed = errors.New("the API could not be turned on")
+	// AppAuthNotOn: the action needs the base API and app login on
+	AppAuthNotOn = errors.New("the API is not on for this base")
+	// WorkspaceAuthPublicIDFailed: no unused ws_ ID was found
+	WorkspaceAuthPublicIDFailed = errors.New("could not generate a unique workspace login ID")
+)
+
 // RecordWriteError is a record of a multi-record write that could not be saved; Index is its position in the
 // request. Nothing in the request is written when one record fails.
 type RecordWriteError struct {

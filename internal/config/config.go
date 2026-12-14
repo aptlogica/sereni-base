@@ -28,6 +28,15 @@ type Config struct {
 	CORS                       CORSConfig                       `mapstructure:"cors"`
 	Database                   DatabaseConfig                   `mapstructure:"database"`
 	PublicAPI                  PublicAPIConfig                  `mapstructure:"public_api"`
+	SereniAuth                 SereniAuthConfig                 `mapstructure:"sereni_auth"`
+}
+
+// SereniAuthConfig points at sereni-auth, which holds app users: one realm per workspace, one application per
+// base. Empty URL or credential: app login cannot be turned on, everything else works.
+type SereniAuthConfig struct {
+	URL               string `mapstructure:"url"`                // SERENI_AUTH_SVC_URL, the Admin and Auth APIs
+	ServiceCredential string `mapstructure:"service_credential"` // SERENI_AUTH_SERVICE_CREDENTIAL, sent as Bearer
+	Timeout           string `mapstructure:"timeout"`            // SERENI_AUTH_TIMEOUT, a Go duration, default 2s
 }
 
 type ServerConfig struct {
@@ -241,6 +250,11 @@ func Load() (*Config, error) {
 	viper.BindEnv("public_api.log_batch_size", "PUBLIC_API_LOG_BATCH_SIZE")
 	viper.BindEnv("public_api.log_flush_seconds", "PUBLIC_API_LOG_FLUSH_SECONDS")
 
+	// sereni-auth (app login). Not AUTH_*: those belong to the dashboard login.
+	viper.BindEnv("sereni_auth.url", "SERENI_AUTH_SVC_URL")
+	viper.BindEnv("sereni_auth.service_credential", "SERENI_AUTH_SERVICE_CREDENTIAL")
+	viper.BindEnv("sereni_auth.timeout", "SERENI_AUTH_TIMEOUT")
+
 	// Set defaults
 	viper.SetDefault("server.port", "8080")
 	viper.SetDefault("server.host", "0.0.0.0")
@@ -320,6 +334,10 @@ func Load() (*Config, error) {
 	viper.SetDefault("public_api.log_queue_size", 10000)
 	viper.SetDefault("public_api.log_batch_size", 500)
 	viper.SetDefault("public_api.log_flush_seconds", 2)
+
+	viper.SetDefault("sereni_auth.url", "")
+	viper.SetDefault("sereni_auth.service_credential", "")
+	viper.SetDefault("sereni_auth.timeout", "2s")
 
 	var config Config
 	if err := viper.Unmarshal(&config); err != nil {

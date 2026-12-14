@@ -577,17 +577,28 @@ func (s tableManagementService) deleteViewsForModel(ctx context.Context, schemaN
 	return nil
 }
 
+// maxSlugTitleLength is the longest title part of a DB name: 47 + "_" + 10-digit time + "_" + 4 = 63
+const maxSlugTitleLength = 47
+
 func (s tableManagementService) slugify(input string) string {
 	// Replace spaces with underscores
 	slug := strings.ReplaceAll(input, " ", "_")
 	// Remove special characters, keeping only letters, numbers, and underscores
 	reg := regexp.MustCompile(`[^a-zA-Z0-9_]+`)
 	slug = reg.ReplaceAllString(slug, "")
-	// Ensure it starts with a letter or underscore
+	// A DB name is also the resource of the table's grants in sereni-auth, which must start with a letter or
+	// digit: drop leading underscores
+	slug = strings.TrimLeft(slug, "_")
+	// Ensure it starts with a letter
 	if slug == "" || (slug[0] >= '0' && slug[0] <= '9') {
 		slug = "table_" + slug
 	}
 	slug = strings.ToLower(slug)
+	// Cap the title part so the whole name fits Postgres' 63 characters and the longest grant
+	// (<name>:write.own) stays within sereni-auth's 100 (security plan D2)
+	if len(slug) > maxSlugTitleLength {
+		slug = strings.TrimRight(slug[:maxSlugTitleLength], "_")
+	}
 	timestamp := time.Now().Unix()
 	// Random suffix keeps names unique when two columns with the same title are
 	// created in the same second (e.g. both sides of a self-link).

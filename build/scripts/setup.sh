@@ -551,6 +551,27 @@ LOGSERVICE_MAX_REQUEST_BYTES=4194304
 LOGSERVICE_ALLOWED_LABELS=env
 
 # ------------------------------------------------------------------------------
+#                 APP LOGIN - SERENI-AUTH - for the Developer section
+# ------------------------------------------------------------------------------
+# sereni-base calls sereni-auth here when run with go run. In docker-compose.all.yaml
+# the serenibase container uses SERENI_AUTH_INTERNAL_URL instead. Empty URL: app login is off.
+SERENI_AUTH_SVC_URL=http://localhost:8091
+SERENI_AUTH_INTERNAL_URL=http://sereni-auth:8081
+SERENI_AUTH_TIMEOUT=2s
+# The sereni-auth stack in services/sereni-auth: Auth, Keycloak 26.8.2 and its own Postgres.
+SERENI_AUTH_PORT=8091
+SERENI_AUTH_KEYCLOAK_CONSOLE_PORT=8281
+SERENI_AUTH_KEYCLOAK_ADMIN_USER=admin
+# Secrets: setup fills them in once with build/scripts/sereni-auth-secrets. Do not change them later:
+# the passwords are fixed when the sereni_auth_postgres_data volume is first created.
+SERENI_AUTH_SERVICE_CREDENTIAL=
+SERENI_AUTH_KEYCLOAK_CLIENT_SECRET=
+SERENI_AUTH_KEYCLOAK_ADMIN_PASSWORD=
+SERENI_AUTH_DB_ROOT_PASSWORD=
+SERENI_AUTH_DB_PASSWORD=
+SERENI_AUTH_KEYCLOAK_DB_PASSWORD=
+
+# ------------------------------------------------------------------------------
 #                           FRONTEND CONFIGURATION
 # ------------------------------------------------------------------------------
 
@@ -771,6 +792,11 @@ configure_jwt_secret() {
     update_env_var_if_changed "AUTH_JWT_SECRET" "$AUTH_JWT_SECRET"
     
     print_step "JWT Secret configured"
+}
+
+# App login (SERENI-AUTH): generate its stack's secrets once; existing values are kept
+configure_sereni_auth() {
+    bash build/scripts/sereni-auth-secrets.sh .env
 }
 
 configure_email() {
@@ -1156,6 +1182,7 @@ check_prerequisites
 setup_environment
 configure_database
 configure_jwt_secret
+configure_sereni_auth
 configure_email
 configure_storage
 configure_public_host

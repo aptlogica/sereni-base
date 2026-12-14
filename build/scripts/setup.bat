@@ -194,6 +194,28 @@ REM Create a temporary file with all default environment variables
     echo LOGSERVICE_MAX_REQUEST_BYTES=4194304
     echo LOGSERVICE_ALLOWED_LABELS=env
     echo.
+
+    echo # ------------------------------------------------------------------------------
+    echo #                 APP LOGIN - SERENI-AUTH - for the Developer section
+    echo # ------------------------------------------------------------------------------
+    echo # sereni-base calls sereni-auth here when run with go run. In docker-compose.all.yaml
+    echo # the serenibase container uses SERENI_AUTH_INTERNAL_URL instead. Empty URL: app login is off.
+    echo SERENI_AUTH_SVC_URL=http://localhost:8091
+    echo SERENI_AUTH_INTERNAL_URL=http://sereni-auth:8081
+    echo SERENI_AUTH_TIMEOUT=2s
+    echo # The sereni-auth stack in services/sereni-auth: Auth, Keycloak 26.8.2 and its own Postgres.
+    echo SERENI_AUTH_PORT=8091
+    echo SERENI_AUTH_KEYCLOAK_CONSOLE_PORT=8281
+    echo SERENI_AUTH_KEYCLOAK_ADMIN_USER=admin
+    echo # Secrets: setup fills them in once with build/scripts/sereni-auth-secrets. Do not change them later:
+    echo # the passwords are fixed when the sereni_auth_postgres_data volume is first created.
+    echo SERENI_AUTH_SERVICE_CREDENTIAL=
+    echo SERENI_AUTH_KEYCLOAK_CLIENT_SECRET=
+    echo SERENI_AUTH_KEYCLOAK_ADMIN_PASSWORD=
+    echo SERENI_AUTH_DB_ROOT_PASSWORD=
+    echo SERENI_AUTH_DB_PASSWORD=
+    echo SERENI_AUTH_KEYCLOAK_DB_PASSWORD=
+    echo.
     echo # ┌──────────────────────────────────────────────────────────────────────────────┐
     echo # │                           🎨 FRONTEND CONFIGURATION                           │
     echo # └──────────────────────────────────────────────────────────────────────────────┘
@@ -332,6 +354,9 @@ if "!AUTH_JWT_SECRET!"=="" (
 REM Update JWT secret in .env
 powershell -Command "(Get-Content '.env') -replace '^AUTH_JWT_SECRET=.*', 'AUTH_JWT_SECRET=%AUTH_JWT_SECRET%' | Set-Content '.env'"
 echo [OK] JWT Secret configured
+
+REM App login - SERENI-AUTH: generate its stack's secrets once; existing values are kept
+powershell -NoProfile -ExecutionPolicy Bypass -File build\scripts\sereni-auth-secrets.ps1 -EnvPath .env
 
 echo.
 echo ========================================================================

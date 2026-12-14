@@ -10,6 +10,10 @@ const docTemplate = `{
         "description": "{{escape .Description}}",
         "title": "{{.Title}}",
         "contact": {},
+        "license": {
+            "name": "Apache 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0"
+        },
         "version": "{{.Version}}"
     },
     "host": "{{.Host}}",
@@ -46,7 +50,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.BulkAssetRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BulkAssetRequest"
                         }
                     }
                 ],
@@ -54,31 +58,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Bulk assets returned inside data",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — empty ID list",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — some assets missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -121,31 +125,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Stored assets list returned in success.data",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid form or missing files",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "413": {
                         "description": "Payload Too Large — file exceeds limit",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -188,31 +192,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Stored image asset returned in success.data",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing image or invalid format",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "413": {
                         "description": "Payload Too Large — file exceeds size limit",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -255,37 +259,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Asset deleted successfully",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient permissions",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — asset not found",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -327,7 +331,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.AssetUpdate"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AssetUpdate"
                         }
                     }
                 ],
@@ -335,37 +339,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Updated asset returned inside success.data",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid asset ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — asset missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — invalid title",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -397,7 +401,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.ForgotPasswordRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ForgotPasswordRequest"
                         }
                     }
                 ],
@@ -405,25 +409,25 @@ const docTemplate = `{
                     "200": {
                         "description": "Password reset token issued",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing or invalid email",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — email not registered",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -455,7 +459,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.LoginRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.LoginRequest"
                         }
                     }
                 ],
@@ -463,31 +467,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Login successful, returns user details and tokens",
                         "schema": {
-                            "$ref": "#/definitions/dto.LoginResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.LoginResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — malformed JSON or missing required fields",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid credentials",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — validation failed on one or more fields",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -519,7 +523,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.LogoutRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.LogoutRequest"
                         }
                     }
                 ],
@@ -527,25 +531,25 @@ const docTemplate = `{
                     "200": {
                         "description": "Logout succeeded",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing field",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — token already invalid or missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -577,7 +581,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.ResendOTPRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ResendOTPRequest"
                         }
                     }
                 ],
@@ -585,31 +589,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OTP resent successfully",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing or invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — token already consumed",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "429": {
                         "description": "Too Many Requests — rate limit exceeded for OTP resends",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -641,7 +645,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.VerifyEmailRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.VerifyEmailRequest"
                         }
                     }
                 ],
@@ -649,31 +653,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Email verified and login response returned",
                         "schema": {
-                            "$ref": "#/definitions/dto.LoginResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.LoginResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — malformed token/OTP or missing parameters",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — OTP invalid or expired",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — validation failed",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -705,7 +709,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.RefreshTokenRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RefreshTokenRequest"
                         }
                     }
                 ],
@@ -713,31 +717,31 @@ const docTemplate = `{
                     "200": {
                         "description": "New access and refresh tokens",
                         "schema": {
-                            "$ref": "#/definitions/dto.TokenResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TokenResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing refresh token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — refresh token invalid or revoked",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — validation failed",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -769,7 +773,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.ResetPasswordRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ResetPasswordRequest"
                         }
                     }
                 ],
@@ -777,31 +781,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Password updated successfully",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing fields or invalid token format",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — token expired or already used",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — validation failed",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -833,7 +837,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.TokenValidationRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TokenValidationRequest"
                         }
                     }
                 ],
@@ -841,31 +845,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Token validity and metadata",
                         "schema": {
-                            "$ref": "#/definitions/dto.TokenValidationResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TokenValidationResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — malformed token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — token invalid",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — validation failed",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -897,7 +901,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.TokenValidationRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TokenValidationRequest"
                         }
                     }
                 ],
@@ -905,31 +909,287 @@ const docTemplate = `{
                     "200": {
                         "description": "Token signature verified",
                         "schema": {
-                            "$ref": "#/definitions/dto.TokenValidationResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TokenValidationResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — token invalid or expired",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — validation failed",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automation": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Automations"
+                ],
+                "summary": "List the triggers, webhooks and functions of a table",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Table (model) ID",
+                        "name": "model_id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models_tenant.Automation"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — model_id missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automation/create": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Stores a trigger or webhook of a table. For type \"trigger\" the CREATE TRIGGER query in context is run on the table.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Automations"
+                ],
+                "summary": "Create a trigger or webhook",
+                "parameters": [
+                    {
+                        "description": "Automation payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAutomationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models_tenant.Automation"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automation/validate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Runs the query as typed, saved or not, in a transaction that is rolled back, so Postgres checks it. Nothing is changed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Automations"
+                ],
+                "summary": "Validate a trigger or function",
+                "parameters": [
+                    {
+                        "description": "Table, type and query; id when editing",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ValidateAutomationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AutomationValidationResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automation/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Saves the title and query (the query format is checked). Postgres is not changed until the entry is run.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Automations"
+                ],
+                "summary": "Update a trigger, webhook or function",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Automation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New title and query",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateAutomationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models_tenant.Automation"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Deletes the automation. For a trigger it also drops the trigger from the table.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Automations"
+                ],
+                "summary": "Delete a trigger or webhook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Automation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automation/{id}/run": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Applies the saved query in Postgres, replacing the trigger or function applied before, in one transaction.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Automations"
+                ],
+                "summary": "Apply a trigger or function in Postgres",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Automation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models_tenant.Automation"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -966,7 +1226,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.CreateBaseRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateBaseRequest"
                         }
                     },
                     {
@@ -975,6 +1235,12 @@ const docTemplate = `{
                         "name": "workspace_id",
                         "in": "formData",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional base meta as a JSON object string",
+                        "name": "meta",
+                        "in": "formData"
                     },
                     {
                         "type": "file",
@@ -987,31 +1253,31 @@ const docTemplate = `{
                     "201": {
                         "description": "Base created",
                         "schema": {
-                            "$ref": "#/definitions/dto.BaseResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing title, workspace, or invalid image dimensions",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — not allowed to create base",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1054,37 +1320,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Base retrieved successfully",
                         "schema": {
-                            "$ref": "#/definitions/dto.BaseResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid base id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — missing access",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — base missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1126,7 +1392,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.BaseUpdate"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseUpdate"
                         }
                     },
                     {
@@ -1140,43 +1406,49 @@ const docTemplate = `{
                         "description": "Pass true to drop the existing image",
                         "name": "remove_image",
                         "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base meta as a JSON object string (replaces existing meta)",
+                        "name": "meta",
+                        "in": "formData"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "Updated base data",
                         "schema": {
-                            "$ref": "#/definitions/dto.BaseResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload or invalid image dimensions",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — base missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1217,37 +1489,1322 @@ const docTemplate = `{
                     "200": {
                         "description": "Base deleted successfully",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid base id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — not allowed to delete base",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — base missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/api": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns whether the base API is on and, once it has been turned on, the base's permanent public ID and API base path. A base that never turned it on is returned with enabled false.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Base"
+                ],
+                "summary": "Get the base API status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseAPIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/api-keys": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Public (pk_) and secret (sk_) keys of the base, with status, last use and expiry. A public key is shown whole; a secret key only by its prefix.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "List the base's API keys",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.APIKey"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Creates a public or secret key for the base. The full key is in the answer once (secret); it can't be shown again.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Create an API key",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Key",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAPIKeyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreatedAPIKey"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/api-keys/{keyId}/revoke": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requests with the key are refused from the next call. Can't be undone.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Revoke an API key",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Key ID",
+                        "name": "keyId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.APIKey"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/api/enable": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Gives the base its permanent public ID (bs_ + 10 characters) the first time, and turns the API on. Turning it on again keeps the same ID. Owner and co-owner only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Base"
+                ],
+                "summary": "Turn on the base API",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseAPIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Base not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "No unused public ID could be generated",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/api/logs": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the requests made to the base's public API (/api/v1/bs_...), newest first. The answer is the one of the log service, as it is: {success, code, message, data:{query, count, entries, next_cursor}}. A base whose API was never turned on has no logs and gets an empty list. Logs appear a couple of seconds after the request. Any member who can open the base can read them.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Base"
+                ],
+                "summary": "List the API logs of a base",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "debug, info, warn, error or fatal",
+                        "name": "level",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Exact HTTP status, e.g. 500",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "HTTP method, e.g. GET",
+                        "name": "method",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "One request",
+                        "name": "request_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table of the request",
+                        "name": "table",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Error code, e.g. internal_error",
+                        "name": "error_code",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Text inside the log line",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Start time, RFC3339 (default: 24 hours ago)",
+                        "name": "start",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End time, RFC3339 (default: now)",
+                        "name": "end",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Entries per page, 1 to 500 (default 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "backward (newest first, default) or forward",
+                        "name": "direction",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "next_cursor of the previous page; send the same filters",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Answer of the log service",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad filter, or a window longer than the retention period",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "The log service failed",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "LOG_SERVICE_URL is not set",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "The log service timed out",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/api/logs/count": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Number of requests made to the base's public API for the same filters as the list (no limit, direction or cursor). The answer is the one of the log service, as it is: {success, code, message, data:{query, count, start, end}}.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Base"
+                ],
+                "summary": "Count the API logs of a base",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "debug, info, warn, error or fatal",
+                        "name": "level",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Exact HTTP status, e.g. 500",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "HTTP method, e.g. GET",
+                        "name": "method",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "One request",
+                        "name": "request_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table of the request",
+                        "name": "table",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Error code, e.g. internal_error",
+                        "name": "error_code",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Text inside the log line",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Start time, RFC3339 (default: 24 hours ago)",
+                        "name": "start",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End time, RFC3339 (default: now)",
+                        "name": "end",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Answer of the log service",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad filter, or a window longer than the retention period",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "The log service failed",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "LOG_SERVICE_URL is not set",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "The log service timed out",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/api/settings": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Turns base management (the schema write APIs) on or off for the base. The user who turns it on becomes the actor of every schema write made through the API. Owner and co-owner only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Base"
+                ],
+                "summary": "Change the base API settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Settings to change",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateBaseAPISettingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseAPIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid payload, or the base API is off",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/app-auth": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "What Developer › Overview shows: the API switch (off, enabling, on, failed), the base's public ID, the workspace's app login, whether every table's access rules are in the login service, the setup checklist and warnings. Owner and co-owner only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Get the base API and app login status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppAuthStatus"
+                        }
+                    },
+                    "404": {
+                        "description": "Base not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sets up app login for the workspace if no base has it yet (one realm per workspace), turns the base API on, registers the base's application with the built-in roles Anonymous and Authenticated, and creates the access rules (grants) of every table, held by no role. Safe to repeat: \"Try again\" calls it again. Owner and co-owner only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Turn on the base API with app login",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppAuthStatus"
+                        }
+                    },
+                    "404": {
+                        "description": "Base not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "The login service refused or could not be reached; nothing was turned on",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "App login is not configured on this server",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The base API answers as switched off. App login, keys, roles and rules are kept, so turning it on again restores everything. Owner and co-owner only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Turn off the base API",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppAuthStatus"
+                        }
+                    },
+                    "404": {
+                        "description": "Base not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/app-auth/settings": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Settings shared by every base of the workspace (sign-up, email, passwords, sessions, templates, user profile) and this base's (redirect addresses, allowed origins, default roles, Anonymous access).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Get the login settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.LoginSettings"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Change this base's login settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Fields to change",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateBaseLoginSettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseLoginSettings"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/app-auth/sync": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sends the grants of every table to the login service and deletes those of deleted tables. Tables that fail stay pending. Owner and co-owner only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Sync the base's access rules",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppAuthStatus"
+                        }
+                    },
+                    "409": {
+                        "description": "The API is not on for this base",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "The login service refused or could not be reached",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/app-roles": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Create a role",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Role",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAppRoleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppRules"
+                        }
+                    },
+                    "409": {
+                        "description": "A role with this name already exists",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/app-roles/{name}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Its rules and its users' assignments go with it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Delete a role",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Role name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppRules"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Its rules and users are kept. Anonymous and Authenticated can't be changed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Rename a role or change its description",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Role name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Changes",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateAppRoleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppRules"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/app-rules": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The base's roles and, per role, what it may do with each table and storage folder (none, own or all rows), plus default roles and Anonymous access.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Get roles and rules",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppRules"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sets cells of the grid. Applies to each user's next request. Own rows can't be chosen for Anonymous.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Change rules",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Changed cells",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateAppRulesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppRules"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/app-rules/test": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Asks the login service as the user (or Anonymous, user_id empty) for the table and action, and answers allowed or refused, the rule that decided and a few rows.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Test what a user gets",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Who, table, action",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AccessTestRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AccessTestResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/app-storage": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Get the Storage API settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.StorageSettings"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Change the Storage API settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Fields to change",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateStorageRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.StorageSettings"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/app-storage/folders": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The folder's rules are created held by no role: it is locked until rules are set.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Create a storage folder",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Folder",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateFolderRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.StorageSettings"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/app-storage/folders/{name}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Its rules are taken from every role.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Delete a storage folder",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Folder",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.StorageSettings"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/app-users/{uid}/roles": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Set an app user's roles on a base",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "uid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The full list of roles",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserRolesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserDetail"
                         }
                     }
                 }
@@ -1291,7 +2848,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.BulkAddBaseMembersRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BulkAddBaseMembersRequest"
                         }
                     }
                 ],
@@ -1299,31 +2856,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Bulk additions reported",
                         "schema": {
-                            "$ref": "#/definitions/dto.BulkAddMembersResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BulkAddMembersResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing fields",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1373,37 +2930,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Image stored and base returned",
                         "schema": {
-                            "$ref": "#/definitions/dto.BaseResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid id, missing image, or invalid dimensions",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — no permission to edit base image",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — base missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1444,37 +3001,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Image removed and base returned",
                         "schema": {
-                            "$ref": "#/definitions/dto.BaseResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — base missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1519,38 +3076,38 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.WorkspaceMemberResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceMemberResponse"
                             }
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid base ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient base access",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — base missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1595,38 +3152,38 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.UserWithRole"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserWithRole"
                             }
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid base ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1670,7 +3227,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.RemoveMemberRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RemoveMemberRequest"
                         }
                     }
                 ],
@@ -1678,37 +3235,37 @@ const docTemplate = `{
                     "200": {
                         "description": "User removed from base",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid base or payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient permissions",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — base or user missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1753,32 +3310,32 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.TableResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableResponse"
                             }
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — no access to this base",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — base missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1816,26 +3373,26 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.ColumnResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ColumnResponse"
                             }
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1872,7 +3429,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.BulkUpdateColumnsRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BulkUpdateColumnsRequest"
                         }
                     }
                 ],
@@ -1880,31 +3437,106 @@ const docTemplate = `{
                     "200": {
                         "description": "Bulk update completed successfully",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/column/case-normalize": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Normalizes text case for selected columns by fetching records directly from the database, skipping NULL/non-string values, and updating only changed cells.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column"
+                ],
+                "summary": "Normalize case in selected columns",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Model ID, target column IDs, and desired case format",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CaseNormalizationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Normalization summary returned in success.data",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — invalid payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found — model/column missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -1941,7 +3573,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.AddColumnRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AddColumnRequest"
                         }
                     }
                 ],
@@ -1949,37 +3581,562 @@ const docTemplate = `{
                     "200": {
                         "description": "Column created",
                         "schema": {
-                            "$ref": "#/definitions/dto.ColumnResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ColumnResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — validation failed",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/column/extract-substring": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Extracts substring from a single selected column between two delimiters and creates a new generated column populated with extracted values.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column"
+                ],
+                "summary": "Extract substring from a column",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Model ID, column_id (column ID only), extraction_method, extraction_type (when using extraction_type), start_after and end_before (when using between_characters), keep_original_column, add_at_end",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ExtractSubstringRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Extraction summary returned in success.data",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — invalid payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found — model/column missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/column/find-replace": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Finds occurrences of ` + "`" + `find_value` + "`" + ` in the selected columns and replaces them with ` + "`" + `replace_value` + "`" + `. The backend fetches target records directly from the DB, skips NULL/non-string values, and updates only changed cells.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column"
+                ],
+                "summary": "Find and replace values in selected columns",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Model ID, target column IDs, find value, replace value, and matching preference",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.FindReplaceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Find \u0026 Replace summary returned in success.data",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — invalid payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found — model/column missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/column/fuzzy-duplicates": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Deduplicates rows using fuzzy similarity matching. Supports removing duplicate rows or keeping duplicate rows while clearing duplicate values in selected columns.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column"
+                ],
+                "summary": "Remove duplicate rows or clear duplicate values using fuzzy logic in selected columns",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Model ID, target column IDs, duplicate handling, keep rule, and threshold",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.FuzzyDuplicatesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Deduplication summary returned in success.data",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — invalid payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found — model/column missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/column/merge-columns": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Merges values from selected columns into a new generated column using the requested separator. Skips NULL/empty values and updates only changed cells.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column"
+                ],
+                "summary": "Merge selected columns into a new column",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Model ID, target column IDs, merge format, and options",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.MergeColumnsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Merge summary returned in success.data",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — invalid payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found — model/column missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/column/remove-duplicates": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Deduplicates rows using database-side grouping and batching. Supports removing duplicate rows or keeping duplicate rows while clearing duplicate values in selected columns. Rows where all selected columns are empty/null are excluded from duplicate detection.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column"
+                ],
+                "summary": "Remove duplicate rows or clear duplicate values in selected columns",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Model ID, target column IDs, duplicate handling, and keep rule",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RemoveDuplicatesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Deduplication summary returned in success.data",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — invalid payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found — model/column missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/column/remove-formatting": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes formatting from selected columns by fetching records directly from the database, skipping NULL values, updating only changed cells, and preserving column-level updates only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column"
+                ],
+                "summary": "Remove formatting from selected columns",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Model ID, target column IDs, formatting type, and optional custom pattern",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RemoveFormattingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Formatting removal summary returned in success.data",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — invalid payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found — model/column missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/column/remove-special-characters": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes special characters from selected columns by fetching records directly from the database, skipping NULL/non-string values, and updating only changed cells.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column"
+                ],
+                "summary": "Remove special characters from selected columns",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Model ID, target column IDs, remove type, and optional custom character",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RemoveSpecialCharactersRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Special character removal summary returned in success.data",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — invalid payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found — model/column missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2016,7 +4173,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.ReorderColumnRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ReorderColumnRequest"
                         }
                     }
                 ],
@@ -2026,32 +4183,32 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.ColumnResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ColumnResponse"
                             }
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid columns",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2088,7 +4245,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.ResetColumnValuesRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ResetColumnValuesRequest"
                         }
                     }
                 ],
@@ -2096,37 +4253,187 @@ const docTemplate = `{
                     "200": {
                         "description": "Column values reset successfully",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — column missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/column/split": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Splits the selected column using separator, fixed-length, or regex rules, creates new columns, and optionally removes the original column.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column"
+                ],
+                "summary": "Split a column into multiple columns",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Model ID, column ID, split strategy, keep original flag, and placement",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ColumnSplitRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Split summary returned in success.data",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ColumnSplitResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request â€” invalid payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found â€” model/column missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/column/trim-whitespace": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Cleans whitespace for selected columns by fetching records directly from the database, skipping NULL/non-string values, and updating only changed cells.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column"
+                ],
+                "summary": "Trim whitespace in selected columns",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Model ID, target column IDs, trim mode, and optional extra-space cleanup",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TrimWhitespaceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Whitespace cleanup summary returned in success.data",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — invalid payload",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found — model/column missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2169,37 +4476,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Column retrieved successfully",
                         "schema": {
-                            "$ref": "#/definitions/dto.ColumnResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ColumnResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid column ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — column missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2240,37 +4547,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Column deleted",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid column id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — column missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2312,7 +4619,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.ColumnUpdate"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ColumnUpdate"
                         }
                     }
                 ],
@@ -2320,37 +4627,104 @@ const docTemplate = `{
                     "200": {
                         "description": "Updated column returned",
                         "schema": {
-                            "$ref": "#/definitions/dto.ColumnResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ColumnResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — column missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/column/{id}/empty-count": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns how many records have an empty and a filled value in the column, e.g. before a uuid field starts filling empty records.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column"
+                ],
+                "summary": "Count empty values of a column",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Column ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Counts retrieved successfully",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.EmptyCountResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found — column missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2378,7 +4752,7 @@ const docTemplate = `{
                     "200": {
                         "description": "Service is healthy",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     }
                 }
@@ -2406,7 +4780,7 @@ const docTemplate = `{
                     "200": {
                         "description": "Process is alive",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     }
                 }
@@ -2434,7 +4808,7 @@ const docTemplate = `{
                     "200": {
                         "description": "Service is ready",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     }
                 }
@@ -2472,26 +4846,26 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.OrganizationResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.OrganizationResponse"
                             }
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2526,7 +4900,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.CreateOrganizationRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateOrganizationRequest"
                         }
                     }
                 ],
@@ -2534,37 +4908,37 @@ const docTemplate = `{
                     "201": {
                         "description": "Organization created",
                         "schema": {
-                            "$ref": "#/definitions/dto.OrganizationResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.OrganizationResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict — organization already exists",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2607,37 +4981,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Organization returned",
                         "schema": {
-                            "$ref": "#/definitions/dto.OrganizationResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.OrganizationResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — email missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — organization missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2680,37 +5054,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Organization returned",
                         "schema": {
-                            "$ref": "#/definitions/dto.OrganizationResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.OrganizationResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — organization missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2752,7 +5126,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.UpdateOrganizationRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateOrganizationRequest"
                         }
                     }
                 ],
@@ -2760,37 +5134,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Organization updated",
                         "schema": {
-                            "$ref": "#/definitions/dto.OrganizationResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.OrganizationResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — organization missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2831,37 +5205,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Organization deleted",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — organization missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2925,37 +5299,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Row updated with attachment references",
                         "schema": {
-                            "$ref": "#/definitions/dto.RecordResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RecordResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing ids or files",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "415": {
                         "description": "Unsupported Media Type — upload blocked",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -2992,7 +5366,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.RemoveAttachmentsRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RemoveAttachmentsRequest"
                         }
                     }
                 ],
@@ -3000,37 +5374,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Row returned without attachments",
                         "schema": {
-                            "$ref": "#/definitions/dto.RecordResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RecordResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — attachment missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3067,7 +5441,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.UpdateAttachmentRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateAttachmentRequest"
                         }
                     }
                 ],
@@ -3075,37 +5449,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Row updated with new attachment metadata",
                         "schema": {
-                            "$ref": "#/definitions/dto.RecordResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RecordResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — attachment missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3142,7 +5516,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.BulkDeleteRowsRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BulkDeleteRowsRequest"
                         }
                     }
                 ],
@@ -3150,31 +5524,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Deleted rows summary (data contains deleted_count/message)",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3211,7 +5585,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.CreateRowOrBulkInsertRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateRowOrBulkInsertRequest"
                         }
                     }
                 ],
@@ -3219,37 +5593,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Single row record or bulk insert summary in data",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — invalid data",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3262,7 +5636,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Sets the value for a specific column cell and returns the updated row record.",
+                "description": "Without row_id, creates a record with values (column ID -\u003e value); on a table with a custom primary key every key field is required and the key must be unused. With row_id, updates that record with values or column_id/value. All values are saved in one statement.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3272,7 +5646,7 @@ const docTemplate = `{
                 "tags": [
                     "Admin Table Column"
                 ],
-                "summary": "Insert or update row cell",
+                "summary": "Insert or update a row (upsert)",
                 "parameters": [
                     {
                         "type": "string",
@@ -3286,7 +5660,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.InsertRowDataRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.InsertRowDataRequest"
                         }
                     }
                 ],
@@ -3294,37 +5668,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Updated record returned",
                         "schema": {
-                            "$ref": "#/definitions/dto.RecordResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RecordResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — invalid value",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3361,7 +5735,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.UpdateRowDataLinksRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateRowDataLinksRequest"
                         }
                     }
                 ],
@@ -3369,37 +5743,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Row link updated",
                         "schema": {
-                            "$ref": "#/definitions/dto.RecordResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RecordResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — columns or rows missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3436,7 +5810,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.DeleteRowDataRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.DeleteRowDataRequest"
                         }
                     }
                 ],
@@ -3444,37 +5818,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Row removed",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — row missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3511,7 +5885,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.UpdateRowRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateRowRequest"
                         }
                     }
                 ],
@@ -3519,37 +5893,265 @@ const docTemplate = `{
                     "200": {
                         "description": "Updated row returned",
                         "schema": {
-                            "$ref": "#/definitions/dto.RecordResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RecordResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — invalid value",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/table-constraint": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Table Constraints"
+                ],
+                "summary": "List the unique keys or check constraints of a table",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Table (model) ID",
+                        "name": "model_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Constraint type (default unique)",
+                        "name": "type",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableConstraintResponse"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — model_id missing",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/table-constraint/check": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Unique key: reports records that already repeat values. Check: Postgres validates the condition and counts records that break it. Nothing is changed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Table Constraints"
+                ],
+                "summary": "Check records against a unique key or check condition",
+                "parameters": [
+                    {
+                        "description": "Table and columns",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CheckTableConstraintRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ConstraintCheckResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/table-constraint/create": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Adds a UNIQUE constraint on columns, or a CHECK constraint with a condition. Fails when existing records break it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Table Constraints"
+                ],
+                "summary": "Add a unique key or check constraint to a table",
+                "parameters": [
+                    {
+                        "description": "Unique key",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateTableConstraintRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableConstraintResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Duplicate records or same key exists",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/table-constraint/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Saves the name. When the columns or condition change, the constraint is replaced in Postgres.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Table Constraints"
+                ],
+                "summary": "Update a unique key or check constraint",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Constraint ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Unique key",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateTableConstraintRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableConstraintResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Drops the constraint from the table; records may repeat the values again.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Table Constraints"
+                ],
+                "summary": "Delete a unique key or check constraint",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Constraint ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     }
                 }
@@ -3587,26 +6189,26 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.TableResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableResponse"
                             }
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3643,7 +6245,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.CreateTableRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateTableRequest"
                         }
                     }
                 ],
@@ -3651,37 +6253,37 @@ const docTemplate = `{
                     "201": {
                         "description": "Returns table metadata with columns and views",
                         "schema": {
-                            "$ref": "#/definitions/dto.TableResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — user lacks privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — validation error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3764,37 +6366,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Table imported with custom config",
                         "schema": {
-                            "$ref": "#/definitions/dto.TableResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing required fields",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — invalid config or file",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3837,37 +6439,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Table retrieved successfully",
                         "schema": {
-                            "$ref": "#/definitions/dto.TableResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — table missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3908,37 +6510,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Table deleted",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — table missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -3980,7 +6582,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.UpdateTableRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateTableRequest"
                         }
                     }
                 ],
@@ -3988,37 +6590,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Updated table metadata",
                         "schema": {
-                            "$ref": "#/definitions/dto.TableResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid ID or payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — table missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4063,32 +6665,128 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.ColumnResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ColumnResponse"
                             }
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — table missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/table/{id}/primary-key": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the key fields in key order, every field with whether it can be a key field, and whether link fields lock the key.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column Row"
+                ],
+                "summary": "Get the primary key of a table",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Table (model) ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.PrimaryKeyResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Table not found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sets the key fields (one or more, in order). Existing records must have every key field filled in and unique combined values; otherwise PKY_1004 is returned with the offending records in data. Not allowed while the table has link fields.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Table Column Row"
+                ],
+                "summary": "Change the primary key of a table",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Table (model) ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Key field IDs in key order",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdatePrimaryKeyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.PrimaryKeyResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "No or invalid key fields",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Locked by link fields, or existing records do not satisfy the key",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4131,31 +6829,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Records returned",
                         "schema": {
-                            "$ref": "#/definitions/dto.RecordsResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RecordsResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — table missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4200,32 +6898,32 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.ViewResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ViewResponse"
                             }
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — table missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4274,31 +6972,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Access details returned",
                         "schema": {
-                            "$ref": "#/definitions/dto.UserAccessDetailsResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserAccessDetailsResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing user_id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — requires Admin role",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4335,7 +7033,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.CreateMemberRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateMemberRequest"
                         }
                     }
                 ],
@@ -4343,31 +7041,31 @@ const docTemplate = `{
                     "200": {
                         "description": "User access updated",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing or invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid bearer token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — cannot escalate role",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4404,7 +7102,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.ActivateUserRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ActivateUserRequest"
                         }
                     }
                 ],
@@ -4412,37 +7110,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Activated user's profile",
                         "schema": {
-                            "$ref": "#/definitions/dto.UserResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing user_id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — user not found",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4479,7 +7177,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.CreateMemberRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateMemberRequest"
                         }
                     }
                 ],
@@ -4487,31 +7185,31 @@ const docTemplate = `{
                     "200": {
                         "description": "User assigned to workspace",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing or invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient role",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4555,7 +7253,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.UpdateUserPasswordRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateUserPasswordRequest"
                         }
                     }
                 ],
@@ -4563,37 +7261,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Password updated",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing fields or invalid id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — cannot change another user's password",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — validation error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4630,7 +7328,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.AddUserRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AddUserRequest"
                         }
                     },
                     {
@@ -4644,43 +7342,43 @@ const docTemplate = `{
                     "201": {
                         "description": "User added successfully",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing required fields",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid Bearer token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient permissions",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict — user already exists",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — validation failed",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4717,7 +7415,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.DeactivateUserRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.DeactivateUserRequest"
                         }
                     }
                 ],
@@ -4725,37 +7423,37 @@ const docTemplate = `{
                     "200": {
                         "description": "User deactivated successfully",
                         "schema": {
-                            "$ref": "#/definitions/dto.UserResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid request",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — user missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4792,7 +7490,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.EditUserRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.EditUserRequest"
                         }
                     },
                     {
@@ -4806,43 +7504,43 @@ const docTemplate = `{
                     "200": {
                         "description": "User returned after update",
                         "schema": {
-                            "$ref": "#/definitions/dto.UserResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing user_id or invalid format",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid Bearer token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — cannot edit another tenant",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — user does not exist",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — validation error on fields",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4880,26 +7578,26 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.UserWithRole"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserWithRole"
                             }
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid bearer token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient access to list users",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4937,26 +7635,26 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.UserWithRole"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserWithRole"
                             }
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — needs higher privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4999,37 +7697,37 @@ const docTemplate = `{
                     "200": {
                         "description": "User profile retrieved",
                         "schema": {
-                            "$ref": "#/definitions/dto.UserResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid or missing ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — user missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5077,7 +7775,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.UpdateUserProfileRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateUserProfileRequest"
                         }
                     }
                 ],
@@ -5085,37 +7783,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Updated user profile",
                         "schema": {
-                            "$ref": "#/definitions/dto.UserResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Unprocessable Entity — invalid field",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5165,31 +7863,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Profile returned with avatar URL",
                         "schema": {
-                            "$ref": "#/definitions/dto.UserResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing file",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5230,37 +7928,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Avatar removed",
                         "schema": {
-                            "$ref": "#/definitions/dto.UserResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid user id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — user missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5297,7 +7995,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.RemoveUserRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RemoveUserRequest"
                         }
                     }
                 ],
@@ -5305,37 +8003,37 @@ const docTemplate = `{
                     "200": {
                         "description": "User removed successfully",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing user_id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — user already removed",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5386,32 +8084,32 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.UserRolesAccessResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserRolesAccessResponse"
                             }
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid user ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient access",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5449,26 +8147,26 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.UserWorkspaceResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserWorkspaceResponse"
                             }
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5506,26 +8204,26 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.ViewResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ViewResponse"
                             }
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5562,7 +8260,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.CreateViewRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateViewRequest"
                         }
                     }
                 ],
@@ -5570,31 +8268,31 @@ const docTemplate = `{
                     "200": {
                         "description": "View created",
                         "schema": {
-                            "$ref": "#/definitions/dto.ViewResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ViewResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5637,37 +8335,37 @@ const docTemplate = `{
                     "200": {
                         "description": "View retrieved",
                         "schema": {
-                            "$ref": "#/definitions/dto.ViewResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ViewResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — view missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5708,37 +8406,37 @@ const docTemplate = `{
                     "200": {
                         "description": "View deleted",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid view id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — view missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5780,7 +8478,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.ViewUpdate"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ViewUpdate"
                         }
                     }
                 ],
@@ -5788,37 +8486,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Updated view returned",
                         "schema": {
-                            "$ref": "#/definitions/dto.ViewResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ViewResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — view missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5854,25 +8552,25 @@ const docTemplate = `{
                     "200": {
                         "description": "Workspaces retrieved successfully (data contains workspace list)",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5915,37 +8613,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Access entry removed",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing lane identifier",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid bearer token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient permissions",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — access member already deleted",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -5982,7 +8680,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.CreateWorkspaceRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateWorkspaceRequest"
                         }
                     }
                 ],
@@ -5990,31 +8688,31 @@ const docTemplate = `{
                     "201": {
                         "description": "Workspace created",
                         "schema": {
-                            "$ref": "#/definitions/dto.WorkspaceResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing title or workspace data",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid credentials",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -6057,37 +8755,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Workspace retrieved successfully (data contains workspace fields)",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — not allowed to read this workspace",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — workspace missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -6129,7 +8827,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.WorkspaceUpdate"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceUpdate"
                         }
                     }
                 ],
@@ -6137,37 +8835,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Workspace updated successfully (data contains updated workspace)",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — workspace missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -6208,37 +8906,380 @@ const docTemplate = `{
                     "200": {
                         "description": "Workspace deleted",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid workspace id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — not allowed to delete",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — workspace missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-auth/settings": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Realm settings go to the login service first; SereniBase's own part is saved only when that worked. user_profile, when sent, replaces the whole profile.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Change the workspace's login settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Fields to change",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateWorkspaceLoginSettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceLoginSettings"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-users": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The workspace's app users, one account for every base. With base_id each carries their roles on that base.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "List app users",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base whose roles to include",
+                        "name": "base_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Email or name",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "active, unverified, pending or blocked; empty for all",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page, from 1",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "1 to 100 (default 20)",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserPage"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "With invite the user gets an email with a set-password link (to the base's first redirect address); otherwise send a password. Roles are for base_id.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Add or invite an app user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "User",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAppUserRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserDetail"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-users/{uid}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Get an app user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "uid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base whose roles to include",
+                        "name": "base_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserDetail"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes the account from every base of the workspace.",
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Delete an app user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "uid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Change an app user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "uid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base whose roles to include",
+                        "name": "base_id",
+                        "in": "query"
+                    },
+                    {
+                        "description": "Fields to change",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateAppUserRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserDetail"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-users/{uid}/{action}": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "block, unblock, activate, sign-out (everywhere), password-reset, resend-invite or resend-verification. Emails link to the base's first redirect address.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Run an action on an app user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "uid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Action",
+                        "name": "action",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base (needed for emails and roles)",
+                        "name": "base_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserDetail"
                         }
                     }
                 }
@@ -6283,38 +9324,38 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.BaseResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseResponse"
                             }
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid workspace ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid authentication",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — missing access level",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — workspace missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -6358,7 +9399,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.BulkAddMembersRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BulkAddMembersRequest"
                         }
                     }
                 ],
@@ -6366,31 +9407,31 @@ const docTemplate = `{
                     "200": {
                         "description": "Bulk member addition results",
                         "schema": {
-                            "$ref": "#/definitions/dto.BulkAddMembersResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BulkAddMembersResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — not allowed to bulk add",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -6435,38 +9476,38 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.WorkspaceMemberResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceMemberResponse"
                             }
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid workspace ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient workspace access",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — workspace not found",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -6511,38 +9552,38 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.UserWithRole"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserWithRole"
                             }
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid workspace ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -6586,7 +9627,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.RemoveMemberRequest"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RemoveMemberRequest"
                         }
                     }
                 ],
@@ -6594,37 +9635,37 @@ const docTemplate = `{
                     "200": {
                         "description": "Member removed successfully",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid workspace id or payload",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient role to remove member",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — member or workspace missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -6669,38 +9710,38 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/dto.TableResponse"
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableResponse"
                             }
                         }
                     },
                     "400": {
                         "description": "Bad Request — invalid workspace ID",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient access",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — workspace missing",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -6708,7 +9749,133 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "dto.ActivateUserRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.APIKey": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "public or secret",
+                    "type": "string"
+                },
+                "last_used_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "revoked_at": {
+                    "type": "string"
+                },
+                "schema_write": {
+                    "type": "boolean"
+                },
+                "status": {
+                    "description": "active, revoked or expired",
+                    "type": "string"
+                },
+                "usage_count": {
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AccessRule": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "scope": {
+                    "description": "all or own",
+                    "type": "string"
+                },
+                "table": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AccessTestRequest": {
+            "type": "object",
+            "required": [
+                "action",
+                "table_id"
+            ],
+            "properties": {
+                "action": {
+                    "description": "read or write",
+                    "type": "string"
+                },
+                "table_id": {
+                    "type": "string"
+                },
+                "user_id": {
+                    "description": "empty or \"anonymous\" for Anonymous",
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AccessTestResult": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "allowed": {
+                    "type": "boolean"
+                },
+                "decided_by": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AccessRule"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "sample": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
+                },
+                "sample_note": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "table": {
+                    "type": "string"
+                },
+                "via_anonymous": {
+                    "type": "boolean"
+                },
+                "would_allow": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AccessRule"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.ActivateUserRequest": {
             "type": "object",
             "required": [
                 "user_id"
@@ -6719,7 +9886,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.AddColumnRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.AddColumnRequest": {
             "type": "object",
             "properties": {
                 "base_id": {
@@ -6758,10 +9925,358 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.AddUserRequest": {
-            "type": "object"
+        "github_com_aptlogica_sereni-base_internal_dto.AddUserRequest": {
+            "type": "object",
+            "required": [
+                "email"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "firstname": {
+                    "type": "string"
+                },
+                "is_coowner": {
+                    "type": "boolean"
+                },
+                "lastname": {
+                    "type": "string"
+                },
+                "membership": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.MembershipRequest"
+                    }
+                },
+                "profile_pic": {
+                    "$ref": "#/definitions/multipart.FileHeader"
+                }
+            }
         },
-        "dto.AssetUpdate": {
+        "github_com_aptlogica_sereni-base_internal_dto.AppAuthStatus": {
+            "type": "object",
+            "properties": {
+                "api": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseAPIResponse"
+                },
+                "app_login": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppLoginStatus"
+                },
+                "base_id": {
+                    "type": "string"
+                },
+                "base_title": {
+                    "type": "string"
+                },
+                "checklist": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ChecklistItem"
+                    }
+                },
+                "configured": {
+                    "description": "Configured is false when this server has no login service set up: the API cannot be turned on",
+                    "type": "boolean"
+                },
+                "grants": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppGrantsStatus"
+                },
+                "last_error": {
+                    "description": "LastError is set when State is failed",
+                    "type": "string"
+                },
+                "public_key": {
+                    "description": "PublicKey is an active pk_ key of the base, for the \"Connect your app\" snippet",
+                    "type": "string"
+                },
+                "state": {
+                    "description": "State of the Overview switch: off, enabling, on or failed",
+                    "type": "string"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppAuthWarning"
+                    }
+                },
+                "workspace_id": {
+                    "type": "string"
+                },
+                "workspace_title": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppAuthWarning": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "table_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppGrantsStatus": {
+            "type": "object",
+            "properties": {
+                "last_error": {
+                    "type": "string"
+                },
+                "pending_tables": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableRef"
+                    }
+                },
+                "state": {
+                    "description": "in_step or pending",
+                    "type": "string"
+                },
+                "tables": {
+                    "type": "integer"
+                },
+                "unsupported_tables": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableRef"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppLoginStatus": {
+            "type": "object",
+            "properties": {
+                "enabled_at": {
+                    "type": "string"
+                },
+                "other_bases_on": {
+                    "description": "OtherBasesOn counts the other bases of the workspace with the API on",
+                    "type": "integer"
+                },
+                "realm_id": {
+                    "description": "RealmID is the workspace's ws_ public ID, also the realm name; empty until app login is first turned on",
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppRole": {
+            "type": "object",
+            "properties": {
+                "builtin": {
+                    "type": "boolean"
+                },
+                "default": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "rules": {
+                    "description": "grants the role holds",
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppRules": {
+            "type": "object",
+            "properties": {
+                "cells": {
+                    "description": "role → table ID → cell",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RuleCell"
+                        }
+                    }
+                },
+                "folder": {
+                    "description": "role → folder → cell",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RuleCell"
+                        }
+                    }
+                },
+                "folders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RuleTarget"
+                    }
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppRole"
+                    }
+                },
+                "settings": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseLoginSettings"
+                },
+                "tables": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RuleTarget"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppUser": {
+            "type": "object",
+            "properties": {
+                "attributes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "email_verified": {
+                    "type": "boolean"
+                },
+                "first_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_name": {
+                    "type": "string"
+                },
+                "roles": {
+                    "description": "Roles on the base asked for (base_id), when one was",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppUserDetail": {
+            "type": "object",
+            "properties": {
+                "attributes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "email_verified": {
+                    "type": "boolean"
+                },
+                "first_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_name": {
+                    "type": "string"
+                },
+                "roles": {
+                    "description": "Roles on the base asked for (base_id), when one was",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "sessions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserSession"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppUserPage": {
+            "type": "object",
+            "properties": {
+                "has_more": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUser"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "page_size": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppUserRolesRequest": {
+            "type": "object",
+            "properties": {
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppUserSession": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "last_access_at": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "this_base": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AssetUpdate": {
             "type": "object",
             "properties": {
                 "last_modified_time": {
@@ -6772,7 +10287,57 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.BaseAccessInfo": {
+        "github_com_aptlogica_sereni-base_internal_dto.AutomationValidationResult": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "description": "Set when not valid: Postgres' message, e.g. function log_fn() does not exist",
+                    "type": "string"
+                },
+                "valid": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.BaseAPIResponse": {
+            "type": "object",
+            "properties": {
+                "base_id": {
+                    "type": "string"
+                },
+                "base_path": {
+                    "description": "Path of the base's public API, e.g. /api/v1/bs_8f3k2m9qx7",
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "enabled_at": {
+                    "type": "string"
+                },
+                "public_id": {
+                    "description": "Permanent public ID, e.g. bs_8f3k2m9qx7",
+                    "type": "string"
+                },
+                "settings": {
+                    "description": "Settings are the base API's per-feature settings, e.g. base_management",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseAPISettings"
+                        }
+                    ]
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.BaseAPISettings": {
+            "type": "object",
+            "properties": {
+                "base_management": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseManagementSettings"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.BaseAccessInfo": {
             "type": "object",
             "properties": {
                 "id": {
@@ -6783,7 +10348,48 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.BaseMembership": {
+        "github_com_aptlogica_sereni-base_internal_dto.BaseLoginSettings": {
+            "type": "object",
+            "properties": {
+                "allowed_origins": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "anonymous_for_signed_in": {
+                    "type": "boolean"
+                },
+                "default_roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "redirect_urls": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.BaseManagementSettings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "enabled_at": {
+                    "type": "string"
+                },
+                "enabled_by": {
+                    "description": "The user who turned it on; schema writes through the API are made in this user's name",
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.BaseMembership": {
             "type": "object",
             "properties": {
                 "base_id": {
@@ -6794,11 +10400,15 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.BaseResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.BaseResponse": {
             "type": "object",
             "properties": {
                 "access_level": {
                     "type": "string"
+                },
+                "api_enabled": {
+                    "description": "APIEnabled is true when the base's public API is switched on (filled in by the workspace list)",
+                    "type": "boolean"
                 },
                 "config": {
                     "type": "object",
@@ -6851,7 +10461,7 @@ const docTemplate = `{
                 "tables": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.TableResponse"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TableResponse"
                     }
                 },
                 "title": {
@@ -6869,7 +10479,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.BaseRoleAccess": {
+        "github_com_aptlogica_sereni-base_internal_dto.BaseRoleAccess": {
             "type": "object",
             "properties": {
                 "access": {
@@ -6883,7 +10493,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.BaseUpdate": {
+        "github_com_aptlogica_sereni-base_internal_dto.BaseUpdate": {
             "type": "object",
             "properties": {
                 "config": {
@@ -6933,7 +10543,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.BulkAddBaseMembersRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.BulkAddBaseMembersRequest": {
             "type": "object",
             "required": [
                 "members"
@@ -6943,12 +10553,12 @@ const docTemplate = `{
                     "type": "array",
                     "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/dto.BulkMemberRequest"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BulkMemberRequest"
                     }
                 }
             }
         },
-        "dto.BulkAddMembersRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.BulkAddMembersRequest": {
             "type": "object",
             "required": [
                 "members"
@@ -6958,18 +10568,18 @@ const docTemplate = `{
                     "type": "array",
                     "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/dto.BulkMemberRequest"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BulkMemberRequest"
                     }
                 }
             }
         },
-        "dto.BulkAddMembersResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.BulkAddMembersResponse": {
             "type": "object",
             "properties": {
                 "failed": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.MemberAddFailure"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.MemberAddFailure"
                     }
                 },
                 "success": {
@@ -6983,7 +10593,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.BulkAssetRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.BulkAssetRequest": {
             "type": "object",
             "required": [
                 "ids"
@@ -7002,7 +10612,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.BulkDeleteRowsRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.BulkDeleteRowsRequest": {
             "type": "object",
             "required": [
                 "model_id",
@@ -7022,7 +10632,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.BulkMemberRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.BulkMemberRequest": {
             "type": "object",
             "required": [
                 "memberships",
@@ -7033,7 +10643,7 @@ const docTemplate = `{
                     "type": "array",
                     "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/dto.MembershipRequest"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.MembershipRequest"
                     }
                 },
                 "user_id": {
@@ -7041,10 +10651,100 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.BulkUpdateColumnsRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.BulkUpdateColumnsRequest": {
             "type": "object"
         },
-        "dto.ColumnResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.CaseNormalizationRequest": {
+            "type": "object",
+            "required": [
+                "case_format",
+                "columns",
+                "model_id"
+            ],
+            "properties": {
+                "case_format": {
+                    "type": "string",
+                    "enum": [
+                        "lowercase",
+                        "uppercase",
+                        "title_case",
+                        "sentence_case"
+                    ],
+                    "example": "title_case"
+                },
+                "columns": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "123e4567-e89b-12d3-a456-426614174000",
+                        "223e4567-e89b-12d3-a456-426614174000"
+                    ]
+                },
+                "model_id": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.CheckTableConstraintRequest": {
+            "type": "object",
+            "required": [
+                "model_id"
+            ],
+            "properties": {
+                "category": {
+                    "description": "One of the check categories, e.g. range. Only a label: it doesn't limit the condition",
+                    "type": "string"
+                },
+                "column_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "condition": {
+                    "description": "The SQL condition inside CHECK (...), e.g. age_1790232948 BETWEEN 18 AND 100",
+                    "type": "string"
+                },
+                "model_id": {
+                    "type": "string"
+                },
+                "type": {
+                    "description": "unique (default) or check",
+                    "type": "string",
+                    "enum": [
+                        "unique",
+                        "check"
+                    ]
+                },
+                "where": {
+                    "description": "The structured condition the API platform compiled Condition from. Kept so it can be returned as\nit was given; constraints made in the app have none.",
+                    "type": "object",
+                    "additionalProperties": true
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.ChecklistItem": {
+            "type": "object",
+            "properties": {
+                "detail": {
+                    "type": "string"
+                },
+                "done": {
+                    "type": "boolean"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "pending": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.ColumnResponse": {
             "type": "object",
             "properties": {
                 "base_id": {
@@ -7101,9 +10801,65 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.ColumnUpdate": {
+        "github_com_aptlogica_sereni-base_internal_dto.ColumnSplitRequest": {
+            "type": "object",
+            "required": [
+                "column_id",
+                "model_id",
+                "split_by",
+                "where"
+            ],
+            "properties": {
+                "column_id": {
+                    "type": "string",
+                    "example": "223e4567-e89b-12d3-a456-426614174000"
+                },
+                "keep_original": {
+                    "type": "boolean"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "example": 3
+                },
+                "model_id": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                },
+                "split_by": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.SplitByRequest"
+                },
+                "where": {
+                    "type": "string",
+                    "enum": [
+                        "next",
+                        "end"
+                    ],
+                    "example": "next"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.ColumnSplitResponse": {
             "type": "object",
             "properties": {
+                "createdColumns": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.ColumnUpdate": {
+            "type": "object",
+            "properties": {
+                "backfill": {
+                    "description": "Backfill fills the empty cells of a uuid field that becomes auto-generated; it is not stored",
+                    "type": "boolean"
+                },
                 "column_name": {
                     "type": "string"
                 },
@@ -7143,7 +10899,142 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CreateBaseRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.ConstraintCheckResult": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "description": "Set when not valid, e.g. Duplicate data in column \"EMAIL\". Remove the duplicates and try again.",
+                    "type": "string"
+                },
+                "valid": {
+                    "type": "boolean"
+                },
+                "violations": {
+                    "description": "Check constraints: how many records break the condition",
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.ConstraintColumn": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.CreateAPIKeyRequest": {
+            "type": "object",
+            "required": [
+                "kind",
+                "name"
+            ],
+            "properties": {
+                "expires_in_days": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schema_write": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.CreateAppRoleRequest": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.CreateAppUserRequest": {
+            "type": "object",
+            "required": [
+                "email"
+            ],
+            "properties": {
+                "attributes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "base_id": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "first_name": {
+                    "type": "string"
+                },
+                "invite": {
+                    "type": "boolean"
+                },
+                "last_name": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.CreateAutomationRequest": {
+            "type": "object",
+            "required": [
+                "context",
+                "model_id",
+                "title",
+                "type"
+            ],
+            "properties": {
+                "context": {
+                    "type": "string"
+                },
+                "event": {
+                    "description": "Triggers only: timing + events, e.g. \"BEFORE INSERT, BEFORE UPDATE\"",
+                    "type": "string"
+                },
+                "model_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "trigger",
+                        "webhook",
+                        "function"
+                    ]
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.CreateBaseRequest": {
             "type": "object",
             "properties": {
                 "created_by": {
@@ -7151,6 +11042,10 @@ const docTemplate = `{
                 },
                 "description": {
                     "type": "string"
+                },
+                "meta": {
+                    "type": "object",
+                    "additionalProperties": true
                 },
                 "title": {
                     "type": "string"
@@ -7160,13 +11055,24 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CreateMemberRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.CreateFolderRequest": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.CreateMemberRequest": {
             "type": "object",
             "properties": {
                 "membership": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.MembershipRequest"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.MembershipRequest"
                     }
                 },
                 "user_id": {
@@ -7174,7 +11080,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CreateOrganizationRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.CreateOrganizationRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -7224,7 +11130,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CreateRowOrBulkInsertRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.CreateRowOrBulkInsertRequest": {
             "type": "object",
             "required": [
                 "model_id"
@@ -7249,7 +11155,53 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CreateTableRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.CreateTableConstraintRequest": {
+            "type": "object",
+            "required": [
+                "model_id",
+                "title",
+                "type"
+            ],
+            "properties": {
+                "category": {
+                    "description": "One of the check categories, e.g. range. Only a label: it doesn't limit the condition",
+                    "type": "string"
+                },
+                "column_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "condition": {
+                    "description": "The SQL condition inside CHECK (...), e.g. age_1790232948 BETWEEN 18 AND 100",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "Optional, check constraints: lets the popup show the final Postgres name before saving",
+                    "type": "string"
+                },
+                "model_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "unique",
+                        "check"
+                    ]
+                },
+                "where": {
+                    "description": "The structured condition the API platform compiled Condition from. Kept so it can be returned as\nit was given; constraints made in the app have none.",
+                    "type": "object",
+                    "additionalProperties": true
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.CreateTableRequest": {
             "type": "object",
             "required": [
                 "base_id",
@@ -7284,7 +11236,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CreateViewRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.CreateViewRequest": {
             "type": "object",
             "required": [
                 "base_id",
@@ -7321,7 +11273,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CreateWorkspaceRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.CreateWorkspaceRequest": {
             "type": "object",
             "properties": {
                 "created_by": {
@@ -7335,7 +11287,18 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.DeactivateUserRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.CreatedAPIKey": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.APIKey"
+                },
+                "secret": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.DeactivateUserRequest": {
             "type": "object",
             "required": [
                 "user_id"
@@ -7346,7 +11309,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.DeleteRowDataRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.DeleteRowDataRequest": {
             "type": "object",
             "required": [
                 "model_id",
@@ -7363,10 +11326,182 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.EditUserRequest": {
-            "type": "object"
+        "github_com_aptlogica_sereni-base_internal_dto.EditUserRequest": {
+            "type": "object",
+            "required": [
+                "user_id"
+            ],
+            "properties": {
+                "firstname": {
+                    "type": "string"
+                },
+                "is_coowner": {
+                    "type": "boolean"
+                },
+                "lastname": {
+                    "type": "string"
+                },
+                "membership": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.MembershipRequest"
+                    }
+                },
+                "profile_pic": {
+                    "$ref": "#/definitions/multipart.FileHeader"
+                },
+                "user_id": {
+                    "type": "string"
+                }
+            }
         },
-        "dto.ForgotPasswordRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.EmailTemplate": {
+            "type": "object",
+            "properties": {
+                "body_html": {
+                    "type": "string"
+                },
+                "custom": {
+                    "type": "boolean"
+                },
+                "kind": {
+                    "description": "verify_email, reset_password, welcome, invite",
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.EmailTemplateUpdate": {
+            "type": "object",
+            "properties": {
+                "body_html": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "reset": {
+                    "type": "boolean"
+                },
+                "subject": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.EmptyCountResponse": {
+            "type": "object",
+            "properties": {
+                "empty": {
+                    "type": "integer"
+                },
+                "filled": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.ExtractSubstringRequest": {
+            "type": "object",
+            "required": [
+                "column_id",
+                "extraction_method",
+                "model_id"
+            ],
+            "properties": {
+                "add_at_end": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "column_id": {
+                    "type": "string",
+                    "example": "col-123"
+                },
+                "end_before": {
+                    "type": "string",
+                    "example": "."
+                },
+                "extraction_method": {
+                    "type": "string",
+                    "enum": [
+                        "extraction_type",
+                        "between_characters"
+                    ],
+                    "example": "extraction_type"
+                },
+                "extraction_type": {
+                    "type": "string",
+                    "enum": [
+                        "email",
+                        "keywords",
+                        "mentions",
+                        "tags",
+                        "url",
+                        "domain",
+                        "emoji",
+                        "phone",
+                        "prefix"
+                    ],
+                    "example": "email"
+                },
+                "keep_original_column": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "model_id": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                },
+                "start_after": {
+                    "type": "string",
+                    "example": "@"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.FindReplaceRequest": {
+            "type": "object",
+            "required": [
+                "columns",
+                "find_value",
+                "match_type",
+                "model_id"
+            ],
+            "properties": {
+                "columns": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "col-123",
+                        "col-456"
+                    ]
+                },
+                "find_value": {
+                    "type": "string",
+                    "example": "NY"
+                },
+                "match_type": {
+                    "type": "string",
+                    "enum": [
+                        "match_case",
+                        "ignore_case",
+                        "match_entire_value"
+                    ],
+                    "example": "ignore_case"
+                },
+                "model_id": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                },
+                "replace_value": {
+                    "type": "string",
+                    "example": "New York"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.ForgotPasswordRequest": {
             "type": "object",
             "required": [
                 "email"
@@ -7379,12 +11514,76 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.InsertRowDataRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.FuzzyDuplicatesRequest": {
             "type": "object",
             "required": [
-                "column_id",
+                "columns",
+                "duplicate",
+                "keep_rule",
                 "model_id",
-                "row_id"
+                "threshold"
+            ],
+            "properties": {
+                "columns": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "col-123"
+                    ]
+                },
+                "deduplication_mode": {
+                    "type": "string",
+                    "enum": [
+                        "automatic",
+                        "manual"
+                    ],
+                    "example": "automatic"
+                },
+                "duplicate": {
+                    "type": "string",
+                    "enum": [
+                        "remove_row",
+                        "remove_duplicates"
+                    ],
+                    "example": "remove_row"
+                },
+                "keep_rule": {
+                    "type": "string",
+                    "enum": [
+                        "keep_first",
+                        "keep_last",
+                        "keep_latest_updated"
+                    ],
+                    "example": "keep_first"
+                },
+                "model_id": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                },
+                "row_actions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "threshold": {
+                    "type": "string",
+                    "enum": [
+                        "low",
+                        "medium",
+                        "high"
+                    ],
+                    "example": "medium"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.InsertRowDataRequest": {
+            "type": "object",
+            "required": [
+                "model_id"
             ],
             "properties": {
                 "column_id": {
@@ -7402,10 +11601,15 @@ const docTemplate = `{
                     "type": "string",
                     "example": "0190f1a2-7b3c-7d4e-8f50-123456789abc"
                 },
-                "value": {}
+                "value": {},
+                "values": {
+                    "description": "Values by column ID; saved together with column_id/value in one statement",
+                    "type": "object",
+                    "additionalProperties": true
+                }
             }
         },
-        "dto.LoginRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.LoginRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -7425,7 +11629,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.LoginResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.LoginResponse": {
             "type": "object",
             "required": [
                 "token",
@@ -7437,7 +11641,7 @@ const docTemplate = `{
                     "format": "object",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/dto.TokenResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.TokenResponse"
                         }
                     ]
                 },
@@ -7445,13 +11649,24 @@ const docTemplate = `{
                     "format": "object",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/dto.UserResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserResponse"
                         }
                     ]
                 }
             }
         },
-        "dto.LogoutRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.LoginSettings": {
+            "type": "object",
+            "properties": {
+                "base": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseLoginSettings"
+                },
+                "workspace": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceLoginSettings"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.LogoutRequest": {
             "type": "object",
             "required": [
                 "token"
@@ -7463,7 +11678,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.MemberAddFailure": {
+        "github_com_aptlogica_sereni-base_internal_dto.MemberAddFailure": {
             "type": "object",
             "properties": {
                 "error": {
@@ -7474,13 +11689,13 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.MembershipRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.MembershipRequest": {
             "type": "object",
             "properties": {
                 "bases": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.BaseMembership"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseMembership"
                     }
                 },
                 "role": {
@@ -7491,7 +11706,58 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.ModelResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.MergeColumnsRequest": {
+            "type": "object",
+            "required": [
+                "columns",
+                "merge_format",
+                "model_id"
+            ],
+            "properties": {
+                "add_at_end": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "columns": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "123e4567-e89b-12d3-a456-426614174000",
+                        "223e4567-e89b-12d3-a456-426614174000"
+                    ]
+                },
+                "custom_separator": {
+                    "type": "string",
+                    "example": ";"
+                },
+                "keep_original_column": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "merge_format": {
+                    "type": "string",
+                    "enum": [
+                        "space",
+                        "comma",
+                        "dash",
+                        "custom"
+                    ],
+                    "example": "comma"
+                },
+                "model_id": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                },
+                "new_column_title": {
+                    "type": "string",
+                    "example": "Merged Column"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.ModelResponse": {
             "type": "object",
             "properties": {
                 "alias": {
@@ -7533,7 +11799,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.OrganizationResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.OrganizationResponse": {
             "type": "object",
             "properties": {
                 "address": {
@@ -7597,16 +11863,88 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RecordResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.PrimaryKeyColumn": {
+            "type": "object",
+            "properties": {
+                "column_name": {
+                    "type": "string"
+                },
+                "eligible": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "in_key": {
+                    "type": "boolean"
+                },
+                "reason": {
+                    "description": "Why the field cannot be a key field; empty when Eligible",
+                    "type": "string"
+                },
+                "system": {
+                    "type": "boolean"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "uidt": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.PrimaryKeyResponse": {
+            "type": "object",
+            "properties": {
+                "column_ids": {
+                    "description": "Key fields in key order",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "column_names": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "columns": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.PrimaryKeyColumn"
+                    }
+                },
+                "link_columns": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "locked": {
+                    "description": "Locked is true while link fields store this table's key values",
+                    "type": "boolean"
+                },
+                "model_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.RecordResponse": {
             "type": "object",
             "properties": {
                 "record": {
                     "type": "object",
                     "additionalProperties": true
+                },
+                "related_record": {
+                    "description": "RelatedRecord is the other row changed by a link/unlink call.",
+                    "type": "object",
+                    "additionalProperties": true
                 }
             }
         },
-        "dto.RecordsResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.RecordsResponse": {
             "type": "object",
             "properties": {
                 "records": {
@@ -7618,7 +11956,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RefreshTokenRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.RefreshTokenRequest": {
             "type": "object",
             "required": [
                 "refresh_token"
@@ -7630,7 +11968,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RemoveAttachmentsRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.RemoveAttachmentsRequest": {
             "type": "object",
             "required": [
                 "attachments",
@@ -7662,7 +12000,98 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RemoveMemberRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.RemoveDuplicatesRequest": {
+            "type": "object",
+            "required": [
+                "columns",
+                "duplicate",
+                "keep_rule",
+                "model_id"
+            ],
+            "properties": {
+                "columns": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "col-123",
+                        "col-456"
+                    ]
+                },
+                "duplicate": {
+                    "type": "string",
+                    "enum": [
+                        "remove_row",
+                        "remove_duplicates",
+                        "remove_duplicates_matchCase"
+                    ],
+                    "example": "remove_row"
+                },
+                "keep_rule": {
+                    "type": "string",
+                    "enum": [
+                        "keep_first",
+                        "keep_last",
+                        "keep_latest_updated"
+                    ],
+                    "example": "keep_first"
+                },
+                "model_id": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.RemoveFormattingRequest": {
+            "type": "object",
+            "required": [
+                "columns",
+                "custom_pattern",
+                "formatting",
+                "model_id"
+            ],
+            "properties": {
+                "columns": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "phone"
+                    ]
+                },
+                "custom_pattern": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "[\"-\"",
+                        "\"_\"]"
+                    ]
+                },
+                "formatting": {
+                    "type": "string",
+                    "enum": [
+                        "currency",
+                        "percentage",
+                        "separator",
+                        "phone",
+                        "date",
+                        "custom"
+                    ],
+                    "example": "phone"
+                },
+                "model_id": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.RemoveMemberRequest": {
             "type": "object",
             "properties": {
                 "user_id": {
@@ -7670,7 +12099,49 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.RemoveUserRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.RemoveSpecialCharactersRequest": {
+            "type": "object",
+            "required": [
+                "columns",
+                "model_id",
+                "special_characters_type"
+            ],
+            "properties": {
+                "columns": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "123e4567-e89b-12d3-a456-426614174000",
+                        "223e4567-e89b-12d3-a456-426614174000"
+                    ]
+                },
+                "custom": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "model_id": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                },
+                "special_characters_type": {
+                    "type": "string",
+                    "enum": [
+                        "symbols",
+                        "currency_symbols",
+                        "brackets",
+                        "punctuation",
+                        "custom"
+                    ],
+                    "example": "symbols"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.RemoveUserRequest": {
             "type": "object",
             "required": [
                 "user_id"
@@ -7681,7 +12152,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.ReorderColumnRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.ReorderColumnRequest": {
             "type": "object",
             "properties": {
                 "source_column_id": {
@@ -7692,7 +12163,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.ResendOTPRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.ResendOTPRequest": {
             "type": "object",
             "required": [
                 "token"
@@ -7704,7 +12175,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.ResetColumnValuesRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.ResetColumnValuesRequest": {
             "type": "object",
             "required": [
                 "column_id",
@@ -7721,7 +12192,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.ResetPasswordRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.ResetPasswordRequest": {
             "type": "object",
             "required": [
                 "new_password",
@@ -7741,17 +12212,191 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.TableResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.RuleCell": {
+            "type": "object",
+            "properties": {
+                "read": {
+                    "type": "string"
+                },
+                "write": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.RuleChange": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string"
+                },
+                "read": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                },
+                "write": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.RuleTarget": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "description": "table ID, or the folder name",
+                    "type": "string"
+                },
+                "pending": {
+                    "description": "its grants are not in the login service yet",
+                    "type": "boolean"
+                },
+                "supported": {
+                    "description": "false: its DB name cannot carry grants",
+                    "type": "boolean"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.SplitByRequest": {
+            "type": "object",
+            "required": [
+                "config",
+                "type"
+            ],
+            "properties": {
+                "config": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "separator",
+                        "fixed_length",
+                        "pattern"
+                    ],
+                    "example": "separator"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.StorageFolder": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pending": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.StorageSettings": {
+            "type": "object",
+            "properties": {
+                "allow_delete": {
+                    "type": "boolean"
+                },
+                "allow_download": {
+                    "type": "boolean"
+                },
+                "allow_upload": {
+                    "type": "boolean"
+                },
+                "allowed_types": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "folders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.StorageFolder"
+                    }
+                },
+                "max_file_mb": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.TableConstraintResponse": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "description": "One of the check categories, e.g. range. Only a label: it doesn't limit the condition",
+                    "type": "string"
+                },
+                "columns": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ConstraintColumn"
+                    }
+                },
+                "condition": {
+                    "description": "The SQL condition inside CHECK (...), e.g. age_1790232948 BETWEEN 18 AND 100",
+                    "type": "string"
+                },
+                "constraint_name": {
+                    "type": "string"
+                },
+                "definition": {
+                    "description": "The constraint as Postgres has it, from pg_get_constraintdef",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "table_name": {
+                    "description": "Schema-qualified Postgres table, for the SQL preview",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "where": {
+                    "description": "The structured condition the API platform compiled Condition from. Kept so it can be returned as\nit was given; constraints made in the app have none.",
+                    "type": "object",
+                    "additionalProperties": true
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.TableRef": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.TableResponse": {
             "type": "object",
             "properties": {
                 "columns": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.ColumnResponse"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ColumnResponse"
                     }
                 },
                 "model": {
-                    "$ref": "#/definitions/dto.ModelResponse"
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ModelResponse"
                 },
                 "records": {
                     "type": "array",
@@ -7763,12 +12408,12 @@ const docTemplate = `{
                 "views": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.ViewResponse"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ViewResponse"
                     }
                 }
             }
         },
-        "dto.TokenResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.TokenResponse": {
             "type": "object",
             "required": [
                 "access_token",
@@ -7785,7 +12430,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.TokenValidationRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.TokenValidationRequest": {
             "type": "object",
             "required": [
                 "token"
@@ -7797,7 +12442,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.TokenValidationResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.TokenValidationResponse": {
             "type": "object",
             "properties": {
                 "roles": {
@@ -7811,10 +12456,151 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.UpdateAttachmentRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.TrimWhitespaceRequest": {
+            "type": "object",
+            "required": [
+                "columns",
+                "model_id",
+                "trim_mode"
+            ],
+            "properties": {
+                "columns": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "123e4567-e89b-12d3-a456-426614174000",
+                        "223e4567-e89b-12d3-a456-426614174000"
+                    ]
+                },
+                "model_id": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                },
+                "trim_mode": {
+                    "type": "string",
+                    "enum": [
+                        "trim_both",
+                        "trim_leading",
+                        "trim_trailing",
+                        "collapse_spaces"
+                    ],
+                    "example": "trim_both"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateAppRoleRequest": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateAppRulesRequest": {
+            "type": "object",
+            "properties": {
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RuleChange"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateAppUserRequest": {
+            "type": "object",
+            "properties": {
+                "attributes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "email": {
+                    "type": "string"
+                },
+                "first_name": {
+                    "type": "string"
+                },
+                "last_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateAttachmentRequest": {
             "type": "object"
         },
-        "dto.UpdateOrganizationRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateAutomationRequest": {
+            "type": "object",
+            "required": [
+                "context",
+                "title"
+            ],
+            "properties": {
+                "context": {
+                    "type": "string"
+                },
+                "event": {
+                    "description": "Triggers only: timing + events, e.g. \"BEFORE INSERT, BEFORE UPDATE\"",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateBaseAPISettingsRequest": {
+            "type": "object",
+            "properties": {
+                "base_management": {
+                    "type": "object",
+                    "required": [
+                        "enabled"
+                    ],
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean"
+                        }
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateBaseLoginSettings": {
+            "type": "object",
+            "properties": {
+                "allowed_origins": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "anonymous_for_signed_in": {
+                    "type": "boolean"
+                },
+                "default_roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "redirect_urls": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateOrganizationRequest": {
             "type": "object",
             "properties": {
                 "address": {
@@ -7863,7 +12649,21 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.UpdateRowDataLinksRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.UpdatePrimaryKeyRequest": {
+            "type": "object",
+            "required": [
+                "column_ids"
+            ],
+            "properties": {
+                "column_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateRowDataLinksRequest": {
             "type": "object",
             "required": [
                 "action",
@@ -7898,11 +12698,11 @@ const docTemplate = `{
                 },
                 "target_row_id": {
                     "type": "string",
-                    "example": "0190f1a2-7b3c-7d4e-8f50-123456789abc"
+                    "example": "0190f1a2-7b3c-7d4e-8f50-123456789abd"
                 }
             }
         },
-        "dto.UpdateRowRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateRowRequest": {
             "type": "object",
             "required": [
                 "model_id",
@@ -7927,7 +12727,63 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.UpdateTableRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateStorageRequest": {
+            "type": "object",
+            "properties": {
+                "allow_delete": {
+                    "type": "boolean"
+                },
+                "allow_download": {
+                    "type": "boolean"
+                },
+                "allow_upload": {
+                    "type": "boolean"
+                },
+                "allowed_types": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "max_file_mb": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateTableConstraintRequest": {
+            "type": "object",
+            "required": [
+                "title"
+            ],
+            "properties": {
+                "category": {
+                    "description": "One of the check categories, e.g. range. Only a label: it doesn't limit the condition",
+                    "type": "string"
+                },
+                "column_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "condition": {
+                    "description": "The SQL condition inside CHECK (...), e.g. age_1790232948 BETWEEN 18 AND 100",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "where": {
+                    "description": "The structured condition the API platform compiled Condition from. Kept so it can be returned as\nit was given; constraints made in the app have none.",
+                    "type": "object",
+                    "additionalProperties": true
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateTableRequest": {
             "type": "object",
             "properties": {
                 "description": {
@@ -7950,7 +12806,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.UpdateUserPasswordRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateUserPasswordRequest": {
             "type": "object",
             "required": [
                 "new_password",
@@ -7965,21 +12821,141 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.UpdateUserProfileRequest": {
-            "type": "object"
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateUserProfileRequest": {
+            "type": "object",
+            "properties": {
+                "activity_data": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "avatar": {
+                    "$ref": "#/definitions/multipart.FileHeader"
+                },
+                "country": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "dob": {
+                    "type": "string"
+                },
+                "first_name": {
+                    "type": "string"
+                },
+                "last_modified_time": {
+                    "type": "string"
+                },
+                "last_name": {
+                    "type": "string"
+                },
+                "locale": {
+                    "type": "string"
+                },
+                "timezone": {
+                    "type": "string"
+                }
+            }
         },
-        "dto.UserAccessDetailsResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateWorkspaceLoginSettings": {
+            "type": "object",
+            "properties": {
+                "access_token_minutes": {
+                    "type": "integer"
+                },
+                "lockout_failures": {
+                    "type": "integer"
+                },
+                "max_devices": {
+                    "type": "integer"
+                },
+                "min_password_length": {
+                    "type": "integer"
+                },
+                "require_email_verification": {
+                    "type": "boolean"
+                },
+                "require_letter_and_digit": {
+                    "type": "boolean"
+                },
+                "sender_name": {
+                    "type": "string"
+                },
+                "session_days": {
+                    "type": "integer"
+                },
+                "signup_enabled": {
+                    "type": "boolean"
+                },
+                "templates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.EmailTemplateUpdate"
+                    }
+                },
+                "user_profile": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserProfile"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UserAccessDetailsResponse": {
             "type": "object",
             "properties": {
                 "workspaces": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.WorkspaceAccessInfo"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceAccessInfo"
                     }
                 }
             }
         },
-        "dto.UserResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.UserAttribute": {
+            "type": "object",
+            "properties": {
+                "max_length": {
+                    "type": "integer"
+                },
+                "max_values": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "pattern": {
+                    "type": "string"
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "signup": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UserProfile": {
+            "type": "object",
+            "properties": {
+                "attributes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserAttribute"
+                    }
+                },
+                "first_name_required": {
+                    "type": "boolean"
+                },
+                "last_name_required": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UserResponse": {
             "type": "object",
             "properties": {
                 "activity_data": {},
@@ -8069,7 +13045,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.UserRolesAccessResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.UserRolesAccessResponse": {
             "type": "object",
             "properties": {
                 "access": {
@@ -8078,7 +13054,7 @@ const docTemplate = `{
                 "bases": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.BaseRoleAccess"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseRoleAccess"
                     }
                 },
                 "workspace_id": {
@@ -8089,7 +13065,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.UserWithRole": {
+        "github_com_aptlogica_sereni-base_internal_dto.UserWithRole": {
             "type": "object",
             "properties": {
                 "activity_data": {},
@@ -8162,7 +13138,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.UserWorkspaceResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.UserWorkspaceResponse": {
             "type": "object",
             "properties": {
                 "access_level": {
@@ -8198,7 +13174,38 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.VerifyEmailRequest": {
+        "github_com_aptlogica_sereni-base_internal_dto.ValidateAutomationRequest": {
+            "type": "object",
+            "required": [
+                "context",
+                "model_id",
+                "type"
+            ],
+            "properties": {
+                "context": {
+                    "type": "string"
+                },
+                "event": {
+                    "description": "Triggers only: timing + events, e.g. \"BEFORE INSERT, BEFORE UPDATE\"",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "Set when editing: the query is checked as a replacement of what this entry installed",
+                    "type": "string"
+                },
+                "model_id": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "trigger",
+                        "function"
+                    ]
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.VerifyEmailRequest": {
             "type": "object",
             "required": [
                 "otp",
@@ -8216,7 +13223,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.ViewResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.ViewResponse": {
             "type": "object",
             "properties": {
                 "alias": {
@@ -8276,7 +13283,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.ViewUpdate": {
+        "github_com_aptlogica_sereni-base_internal_dto.ViewUpdate": {
             "type": "object",
             "properties": {
                 "description": {
@@ -8318,7 +13325,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.WorkspaceAccessInfo": {
+        "github_com_aptlogica_sereni-base_internal_dto.WorkspaceAccessInfo": {
             "type": "object",
             "properties": {
                 "access_level": {
@@ -8327,7 +13334,7 @@ const docTemplate = `{
                 "bases": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.BaseAccessInfo"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseAccessInfo"
                     }
                 },
                 "id": {
@@ -8338,7 +13345,50 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.WorkspaceMemberResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.WorkspaceLoginSettings": {
+            "type": "object",
+            "properties": {
+                "access_token_minutes": {
+                    "type": "integer"
+                },
+                "lockout_failures": {
+                    "description": "0 = off",
+                    "type": "integer"
+                },
+                "max_devices": {
+                    "description": "0 = no limit",
+                    "type": "integer"
+                },
+                "min_password_length": {
+                    "type": "integer"
+                },
+                "require_email_verification": {
+                    "type": "boolean"
+                },
+                "require_letter_and_digit": {
+                    "type": "boolean"
+                },
+                "sender_name": {
+                    "type": "string"
+                },
+                "session_days": {
+                    "type": "integer"
+                },
+                "signup_enabled": {
+                    "type": "boolean"
+                },
+                "templates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.EmailTemplate"
+                    }
+                },
+                "user_profile": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserProfile"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.WorkspaceMemberResponse": {
             "type": "object",
             "properties": {
                 "access_level": {
@@ -8425,13 +13475,13 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.WorkspaceResponse": {
+        "github_com_aptlogica_sereni-base_internal_dto.WorkspaceResponse": {
             "type": "object",
             "properties": {
                 "bases": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.BaseResponse"
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseResponse"
                     }
                 },
                 "created_by": {
@@ -8470,7 +13520,7 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.WorkspaceUpdate": {
+        "github_com_aptlogica_sereni-base_internal_dto.WorkspaceUpdate": {
             "type": "object",
             "properties": {
                 "description": {
@@ -8500,7 +13550,7 @@ const docTemplate = `{
                 }
             }
         },
-        "models.ErrorDetail": {
+        "github_com_aptlogica_sereni-base_internal_models.ErrorDetail": {
             "type": "object",
             "properties": {
                 "code": {
@@ -8513,18 +13563,18 @@ const docTemplate = `{
                 }
             }
         },
-        "models.ErrorResponse": {
+        "github_com_aptlogica_sereni-base_internal_models.ErrorResponse": {
             "type": "object",
             "properties": {
                 "error": {
-                    "$ref": "#/definitions/models.ErrorDetail"
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorDetail"
                 },
                 "message": {
                     "type": "string",
                     "example": "Validation failed"
                 },
                 "meta": {
-                    "$ref": "#/definitions/models.Meta"
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.Meta"
                 },
                 "success": {
                     "type": "boolean",
@@ -8532,7 +13582,7 @@ const docTemplate = `{
                 }
             }
         },
-        "models.Meta": {
+        "github_com_aptlogica_sereni-base_internal_models.Meta": {
             "type": "object",
             "properties": {
                 "code": {
@@ -8545,7 +13595,7 @@ const docTemplate = `{
                 }
             }
         },
-        "models.SuccessResponse": {
+        "github_com_aptlogica_sereni-base_internal_models.SuccessResponse": {
             "type": "object",
             "properties": {
                 "data": {},
@@ -8554,33 +13604,84 @@ const docTemplate = `{
                     "example": "Operation completed successfully"
                 },
                 "meta": {
-                    "$ref": "#/definitions/models.Meta"
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.Meta"
                 },
                 "success": {
                     "type": "boolean",
                     "example": true
                 }
             }
-        }
-    },
-    "securityDefinitions": {
-        "BearerAuth": {
-            "description": "Bearer token for authentication",
-            "type": "apiKey",
-            "name": "Authorization",
-            "in": "header"
+        },
+        "github_com_aptlogica_sereni-base_internal_models_tenant.Automation": {
+            "type": "object",
+            "properties": {
+                "context": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "created_time": {
+                    "type": "string"
+                },
+                "event": {
+                    "description": "When a trigger fires, chosen in the form: timing + events, e.g. \"BEFORE INSERT, BEFORE UPDATE\"",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_modified_by": {
+                    "type": "string"
+                },
+                "last_modified_time": {
+                    "type": "string"
+                },
+                "model_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "multipart.FileHeader": {
+            "type": "object",
+            "properties": {
+                "filename": {
+                    "type": "string"
+                },
+                "header": {
+                    "$ref": "#/definitions/textproto.MIMEHeader"
+                },
+                "size": {
+                    "type": "integer"
+                }
+            }
+        },
+        "textproto.MIMEHeader": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "array",
+                "items": {
+                    "type": "string"
+                }
+            }
         }
     }
 }`
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "",
-	Host:             "",
-	BasePath:         "",
+	Version:          "1.0",
+	Host:             "localhost:8080",
+	BasePath:         "/api/v1",
 	Schemes:          []string{},
-	Title:            "",
-	Description:      "",
+	Title:            "GoPostgREST",
+	Description:      "GoPostgREST is a RESTful API for PostgreSQL.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

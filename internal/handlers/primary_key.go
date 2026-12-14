@@ -7,6 +7,7 @@ package handlers
 
 import (
 	"errors"
+	_ "github.com/aptlogica/sereni-base/internal/models" // swagger: models.ErrorResponse
 	"strings"
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"

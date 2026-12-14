@@ -96,6 +96,26 @@ The base public API (`/api/v1/{bs}`), see [API_PLATFORM_FOUNDATION.md](API_PLATF
 - `PUBLIC_API_LOG_FLUSH_SECONDS=2` - Longest wait before a partial batch is sent
 - The `CORS_*` settings don't apply to the public API: `/api/v1/bs_...` is open to every origin.
 
+### App login (SERENI-AUTH)
+- `SERENI_AUTH_SVC_URL=http://localhost:8091` - Base URL of sereni-auth's Admin and Auth APIs, without `/v1`, as sereni-base sees it when run with `go run`. Private network only. Empty: app login is off (Developer › Overview says "not configured"; the base API still works)
+- `SERENI_AUTH_INTERNAL_URL=http://sereni-auth:8081` - The same, for the `serenibase` container in `docker-compose.all.yaml`, which overrides `SERENI_AUTH_SVC_URL` with it
+- `SERENI_AUTH_SERVICE_CREDENTIAL=` - Secret from sereni-auth's `SERVICE_CREDENTIALS` (`label:secret`), sent as `Authorization: Bearer`. Keep it in the secrets store
+- `SERENI_AUTH_TIMEOUT=2s` - Deadline of one call (Go duration). Bulk grant calls get 30s
+- Not `AUTH_*`: those names belong to the dashboard login (jwt-provider)
+
+#### The sereni-auth stack (`docker-compose.all.yaml`)
+`make setup` clones sereni-auth-provider into `services/sereni-auth` (branch in `build/scripts/services.list`). It runs as four services: `sereni-auth`, `sereni-auth-keycloak` (Keycloak 26.8.2), `sereni-auth-keycloak-init` (runs `scripts/bootstrap-keycloak.sh` once per start) and `sereni-auth-postgres` (its own databases `sereni_auth` and `keycloak`, volume `sereni_auth_postgres_data`). Only the variables below are passed to it, because sereni-auth reads generic names (`SERVER_PORT`, `DATABASE_URL`) that `.env` uses for sereni-base.
+- `SERENI_AUTH_PORT=8091` - Host port of sereni-auth
+- `SERENI_AUTH_KEYCLOAK_CONSOLE_PORT=8281` - Keycloak admin console, bound to 127.0.0.1. Also the token issuer (`KEYCLOAK_PUBLIC_URL`)
+- `SERENI_AUTH_KEYCLOAK_ADMIN_USER=admin` - Keycloak console user
+- Secrets, filled in once by `build/scripts/sereni-auth-secrets.ps1` / `.sh` (setup runs it; existing values are kept; never printed):
+  - `SERENI_AUTH_SERVICE_CREDENTIAL` - sereni-base → sereni-auth; sereni-auth gets it as `SERVICE_CREDENTIALS=primary:<value>`
+  - `SERENI_AUTH_KEYCLOAK_CLIENT_SECRET` - sereni-auth → Keycloak (`sereni-auth-admin` client)
+  - `SERENI_AUTH_KEYCLOAK_ADMIN_PASSWORD` - Keycloak console
+  - `SERENI_AUTH_DB_ROOT_PASSWORD`, `SERENI_AUTH_DB_PASSWORD`, `SERENI_AUTH_KEYCLOAK_DB_PASSWORD` - its Postgres
+- The database passwords are fixed when `sereni_auth_postgres_data` is first created. To change them, remove that volume (`docker compose -f docker-compose.all.yaml down -v` drops every volume, app users included).
+- `make up` stops with "run setup or build/scripts/sereni-auth-secrets" while `SERENI_AUTH_SERVICE_CREDENTIAL` is empty. Run `make setup` again, or only the secrets script, on an existing `.env`.
+
 ### Logging (Defaults)
 - `LOG_LEVEL=info`
 - `LOG_FILE=app.log`

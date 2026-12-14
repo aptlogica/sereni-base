@@ -29,6 +29,8 @@ import (
 	"github.com/aptlogica/sereni-base/internal/platform"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/aptlogica/sereni-base/internal/providers/logquery"
+	"github.com/aptlogica/sereni-base/internal/providers/sereniauth"
+	"github.com/aptlogica/sereni-base/internal/services/appauth"
 	"github.com/aptlogica/sereni-base/internal/providers/logship"
 	"github.com/aptlogica/sereni-base/internal/router"
 	"github.com/aptlogica/sereni-base/internal/scripts"
@@ -272,6 +274,16 @@ func New(cfg *config.Config) (*App, error) {
 	// Reading the API logs only needs LOG_SERVICE_URL; it does not depend on PUBLIC_API_OPEN_ACCESS
 	logQuery := logquery.New(logquery.Config{URL: cfg.PublicAPI.LogServiceURL, APIKey: cfg.PublicAPI.LogServiceAPIKey})
 	baseAPILogsHandler := handlers.NewBaseAPILogsHandler(services.NewBaseAPILogService(baseAPIService, logQuery))
+	// App login (sereni-auth): with no SERENI_AUTH_SVC_URL the API cannot be turned on; status still works
+	sereniAuthTimeout, _ := time.ParseDuration(cfg.SereniAuth.Timeout)
+	sereniAuth := sereniauth.New(sereniauth.Config{
+		URL:        cfg.SereniAuth.URL,
+		Credential: cfg.SereniAuth.ServiceCredential,
+		Timeout:    sereniAuthTimeout,
+	})
+	developerService := appauth.NewDeveloper(dbService.DB, sereniAuth, baseAPIService, emailProvider)
+	appAuthHandler := handlers.NewAppAuthHandler(developerService)
+	developerHandler := handlers.NewDeveloperHandler(developerService)
 
 	handlerGroups := router.Handlers{
 		Auth:            authHandler,
@@ -286,6 +298,8 @@ func New(cfg *config.Config) (*App, error) {
 		PrimaryKey:      primaryKeyHandler,
 		BaseAPI:         baseAPIHandler,
 		BaseAPILogs:     baseAPILogsHandler,
+		AppAuth:         appAuthHandler,
+		Developer:       developerHandler,
 		PublicAPI:       publicAPI,
 	}
 

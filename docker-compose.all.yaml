@@ -12,6 +12,8 @@ services:
       # This overrides DATABASE_HOST from .env to ensure internal connectivity
       - DATABASE_HOST=${DATABASE_INTERNAL_HOST:-postgres}
       - DATABASE_PORT=${DATABASE_INTERNAL_PORT:-5432}
+      # App login: sereni-auth on the Docker network (SERENI_AUTH_SVC_URL in .env is for go run)
+      - SERENI_AUTH_SVC_URL=${SERENI_AUTH_INTERNAL_URL:-http://sereni-auth:8081}
     depends_on:
       postgres:
         condition: service_healthy
@@ -290,8 +292,117 @@ services:
       - serenibase-network
     restart: unless-stopped
 
+  # ---- App login: SERENI-AUTH (services/sereni-auth, branch in build/scripts/services.list) ----
+  # Auth + Keycloak 26.8.2 + their own Postgres. Secrets come from .env (build/scripts/sereni-auth-secrets).
+  # Only explicit variables are passed: sereni-auth reads generic names (SERVER_PORT, DATABASE_URL) that
+  # .env uses for sereni-base.
+  sereni-auth:
+    build:
+      context: ./services/sereni-auth
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8081"
+      GIN_MODE: release
+      LOG_LEVEL: info
+      SERVICE_CREDENTIALS: primary:${SERENI_AUTH_SERVICE_CREDENTIAL:?run setup or build/scripts/sereni-auth-secrets}
+      AUTH_MODE: keycloak
+      KEYCLOAK_URL: http://sereni-auth-keycloak:8080
+      # Issuer of the tokens: the address browsers use for Keycloak
+      KEYCLOAK_PUBLIC_URL: http://localhost:${SERENI_AUTH_KEYCLOAK_CONSOLE_PORT:-8281}
+      KEYCLOAK_ADMIN_REALM: master
+      KEYCLOAK_ADMIN_CLIENT_ID: sereni-auth-admin
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${SERENI_AUTH_KEYCLOAK_CLIENT_SECRET}
+      AUTH_INTERNAL_REALM: sereni-internal
+      DATABASE_URL: postgres://sereni_auth:${SERENI_AUTH_DB_PASSWORD}@sereni-auth-postgres:5432/sereni_auth?sslmode=disable
+    ports:
+      - "${SERENI_AUTH_PORT:-8091}:8081"
+    depends_on:
+      sereni-auth-postgres:
+        condition: service_healthy
+      sereni-auth-keycloak-init:
+        condition: service_completed_successfully
+    networks:
+      - serenibase-network
+    restart: unless-stopped
+
+  sereni-auth-keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--health-enabled=true"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://sereni-auth-postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${SERENI_AUTH_KEYCLOAK_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${SERENI_AUTH_KEYCLOAK_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${SERENI_AUTH_KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: http://localhost:${SERENI_AUTH_KEYCLOAK_CONSOLE_PORT:-8281}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_CACHE: local
+    # Admin console for development, on this machine only
+    ports:
+      - "127.0.0.1:${SERENI_AUTH_KEYCLOAK_CONSOLE_PORT:-8281}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      sereni-auth-postgres:
+        condition: service_healthy
+    networks:
+      - serenibase-network
+    restart: unless-stopped
+
+  # One-time Keycloak setup (sereni-auth's scripts/bootstrap-keycloak.sh): the admin client Auth uses and
+  # the reserved internal realm. Safe to run on every start.
+  sereni-auth-keycloak-init:
+    image: quay.io/keycloak/keycloak:26.8.2
+    entrypoint: ["/bin/sh", "/bootstrap-keycloak.sh"]
+    environment:
+      KC_SERVER: http://sereni-auth-keycloak:8080
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${SERENI_AUTH_KEYCLOAK_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${SERENI_AUTH_KEYCLOAK_ADMIN_PASSWORD}
+      KEYCLOAK_ADMIN_CLIENT_ID: sereni-auth-admin
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${SERENI_AUTH_KEYCLOAK_CLIENT_SECRET}
+      AUTH_INTERNAL_REALM: sereni-internal
+    volumes:
+      - ./services/sereni-auth/scripts/bootstrap-keycloak.sh:/bootstrap-keycloak.sh:ro
+    depends_on:
+      sereni-auth-keycloak:
+        condition: service_healthy
+    networks:
+      - serenibase-network
+    restart: "no"
+
+  # sereni-auth's own database server: databases sereni_auth and keycloak, made on first start by
+  # its scripts/init-databases.sh. No port is published.
+  sereni-auth-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${SERENI_AUTH_DB_ROOT_PASSWORD}
+      AUTH_DB_NAME: sereni_auth
+      AUTH_DB_USER: sereni_auth
+      AUTH_DB_PASSWORD: ${SERENI_AUTH_DB_PASSWORD}
+      KC_DB_NAME: keycloak
+      KC_DB_USER: keycloak
+      KC_DB_PASSWORD: ${SERENI_AUTH_KEYCLOAK_DB_PASSWORD}
+    volumes:
+      - sereni_auth_postgres_data:/var/lib/postgresql/data
+      - ./services/sereni-auth/scripts/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - serenibase-network
+    restart: unless-stopped
+
 volumes:
   postgres_data:
+  sereni_auth_postgres_data:
   rustfs_data:
   loki_data:
   clamav-db:

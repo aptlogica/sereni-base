@@ -94,6 +94,11 @@ var errorMappings = []ErrorMappingEntry{
 	{app_errors.ErrUserAlreadyInWorkspace, WorkspaceError.ErrUserAlreadyInWorkspace},
 	{app_errors.WorkspaceNotFound, WorkspaceError.ErrNotFound},
 	{app_errors.BaseAPIPublicIDFailed, BaseAPIError.PublicIDFailed},
+	{app_errors.AppAuthNotConfigured, AppAuthError.NotConfigured},
+	{app_errors.AppAuthUnavailable, AppAuthError.Unavailable},
+	{app_errors.AppAuthEnableFailed, AppAuthError.EnableFailed},
+	{app_errors.AppAuthNotOn, AppAuthError.NotOn},
+	{app_errors.WorkspaceAuthPublicIDFailed, AppAuthError.PublicIDFailed},
 
 	// base management
 	{app_errors.BaseNotFound, BaseError.BaseNotFound},

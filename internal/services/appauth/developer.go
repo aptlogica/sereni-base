@@ -1,0 +1,59 @@
+// Copyright 2026-2030 Aptlogica Technologies Pvt Ltd
+// Licensed under the Apache License, Version 2.0
+// Websites: https://www.aptlogica.com | https://www.serenibase.com
+// Support: support@aptlogica.com | support@serenibase.com
+
+package appauth
+
+import (
+	"context"
+
+	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/services/interfaces"
+)
+
+// Developer is every Developer screen's backend: Overview (Service) and screens 2 to 9
+type Developer interface {
+	Service
+
+	// Screen 2: API keys
+	ListKeys(ctx context.Context, schemaName, baseID string) ([]dto.APIKey, error)
+	CreateKey(ctx context.Context, schemaName, baseID, userID string, req dto.CreateAPIKeyRequest) (dto.CreatedAPIKey, error)
+	RevokeKey(ctx context.Context, schemaName, baseID, keyID, userID string) (dto.APIKey, error)
+	ResolveKey(ctx context.Context, schemaName, key string) (dto.ResolvedKey, bool, error)
+
+	// Screens 3 and 3b: Login settings and user profile
+	GetLoginSettings(ctx context.Context, schemaName, baseID string) (dto.LoginSettings, error)
+	UpdateWorkspaceLoginSettings(ctx context.Context, schemaName, workspaceID string, req dto.UpdateWorkspaceLoginSettings) (dto.WorkspaceLoginSettings, error)
+	UpdateBaseLoginSettings(ctx context.Context, schemaName, baseID string, req dto.UpdateBaseLoginSettings) (dto.BaseLoginSettings, error)
+
+	// Screens 4, 4b and 9: roles and rules
+	GetRules(ctx context.Context, schemaName, baseID string) (dto.AppRules, error)
+	UpdateRules(ctx context.Context, schemaName, baseID string, req dto.UpdateAppRulesRequest) (dto.AppRules, error)
+	CreateRole(ctx context.Context, schemaName, baseID string, req dto.CreateAppRoleRequest) (dto.AppRules, error)
+	UpdateRole(ctx context.Context, schemaName, baseID, name string, req dto.UpdateAppRoleRequest) (dto.AppRules, error)
+	DeleteRole(ctx context.Context, schemaName, baseID, name string) (dto.AppRules, error)
+
+	// Screen 5: app users
+	ListUsers(ctx context.Context, schemaName, workspaceID, baseID, search, status string, page, pageSize int) (dto.AppUserPage, error)
+	GetUser(ctx context.Context, schemaName, workspaceID, baseID, userID string) (dto.AppUserDetail, error)
+	CreateUser(ctx context.Context, schemaName, workspaceID string, req dto.CreateAppUserRequest) (dto.AppUserDetail, error)
+	UpdateUser(ctx context.Context, schemaName, workspaceID, baseID, userID string, req dto.UpdateAppUserRequest) (dto.AppUserDetail, error)
+	DeleteUser(ctx context.Context, schemaName, workspaceID, userID string) error
+	UserAction(ctx context.Context, schemaName, workspaceID, baseID, userID, action string) (dto.AppUserDetail, error)
+	SetUserRoles(ctx context.Context, schemaName, workspaceID, baseID, userID string, roles []string) (dto.AppUserDetail, error)
+
+	// Screen 6: test as user
+	TestAccess(ctx context.Context, schemaName, baseID string, req dto.AccessTestRequest) (dto.AccessTestResult, error)
+
+	// Screen 8: Storage API
+	GetStorage(ctx context.Context, schemaName, baseID string) (dto.StorageSettings, error)
+	UpdateStorage(ctx context.Context, schemaName, baseID string, req dto.UpdateStorageRequest) (dto.StorageSettings, error)
+	CreateFolder(ctx context.Context, schemaName, baseID, userID string, req dto.CreateFolderRequest) (dto.StorageSettings, error)
+	DeleteFolder(ctx context.Context, schemaName, baseID, name string) (dto.StorageSettings, error)
+}
+
+// NewDeveloper returns the Developer backend. mailer may be nil: invites and password resets are then refused.
+func NewDeveloper(db DB, auth AuthClient, baseAPI interfaces.BaseAPIService, mailer Mailer) Developer {
+	return &service{db: db, auth: auth, baseAPI: baseAPI, mailer: mailer}
+}

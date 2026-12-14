@@ -56,6 +56,8 @@ type Handlers struct {
 	TableConstraint *handlers.TableConstraintHandler
 	BaseAPI         *handlers.BaseAPIHandler
 	BaseAPILogs     *handlers.BaseAPILogsHandler
+	AppAuth         *handlers.AppAuthHandler
+	Developer       *handlers.DeveloperHandler
 	// PublicAPI serves /api/v1/{bs}; registered only when PUBLIC_API_OPEN_ACCESS is on
 	PublicAPI *platform.API
 }
@@ -298,6 +300,20 @@ func setupWorkspaceRoutes(private *gin.RouterGroup, handlers Handlers, middlewar
 				lk.AccessMemberParam("id", appConstant.ScopeLevels.Workspace)),
 			handlers.Auth.RemoveAccessMemberByID)
 
+		// Developer: app login settings shared by every base, and app users (one account per workspace).
+		// Owners and co-owners of this workspace only.
+		wsOwnerOnly := middleware.NewObjectRoleGuard(
+			[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
+			middlewares.AccessMemberService, wsParam)
+		dev := handlers.Developer
+		workspace.PATCH("/:id/app-auth/settings", wsOwnerOnly, dev.UpdateWorkspaceLoginSettings)
+		workspace.GET("/:id/app-users", wsOwnerOnly, dev.ListUsers)
+		workspace.POST("/:id/app-users", wsOwnerOnly, dev.CreateUser)
+		workspace.GET("/:id/app-users/:uid", wsOwnerOnly, dev.GetUser)
+		workspace.PATCH("/:id/app-users/:uid", wsOwnerOnly, dev.UpdateUser)
+		workspace.DELETE("/:id/app-users/:uid", wsOwnerOnly, dev.DeleteUser)
+		workspace.POST("/:id/app-users/:uid/:action", wsOwnerOnly, dev.UserAction)
+
 		// All access operations
 		workspace.GET("/:id/bases", wsAccess, handlers.Workspace.GetBasesByWorkspaceId)
 		workspace.GET("/:id", wsAccess, handlers.Workspace.GetWorkspaceByID)
@@ -377,6 +393,34 @@ func setupBaseRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
 				middlewares.AccessMemberService, baseParam),
 			handlers.BaseAPI.UpdateBaseAPISettings)
+
+		// Developer › Overview: the base API with app login (sereni-auth). Owners and co-owners only.
+		ownerOnly := middleware.NewObjectRoleGuard(
+			[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
+			middlewares.AccessMemberService, baseParam)
+		base.GET("/:id/app-auth", ownerOnly, handlers.AppAuth.GetStatus)
+		base.POST("/:id/app-auth", ownerOnly, handlers.AppAuth.Enable)
+		base.DELETE("/:id/app-auth", ownerOnly, handlers.AppAuth.Disable)
+		base.POST("/:id/app-auth/sync", ownerOnly, handlers.AppAuth.SyncGrants)
+
+		// Developer screens 2 to 9, same guard
+		dev := handlers.Developer
+		base.GET("/:id/api-keys", ownerOnly, dev.ListKeys)
+		base.POST("/:id/api-keys", ownerOnly, dev.CreateKey)
+		base.POST("/:id/api-keys/:keyId/revoke", ownerOnly, dev.RevokeKey)
+		base.GET("/:id/app-auth/settings", ownerOnly, dev.GetLoginSettings)
+		base.PATCH("/:id/app-auth/settings", ownerOnly, dev.UpdateBaseLoginSettings)
+		base.GET("/:id/app-rules", ownerOnly, dev.GetRules)
+		base.PUT("/:id/app-rules", ownerOnly, dev.UpdateRules)
+		base.POST("/:id/app-rules/test", ownerOnly, dev.TestAccess)
+		base.POST("/:id/app-roles", ownerOnly, dev.CreateRole)
+		base.PATCH("/:id/app-roles/:name", ownerOnly, dev.UpdateRole)
+		base.DELETE("/:id/app-roles/:name", ownerOnly, dev.DeleteRole)
+		base.PUT("/:id/app-users/:uid/roles", ownerOnly, dev.SetUserRoles)
+		base.GET("/:id/app-storage", ownerOnly, dev.GetStorage)
+		base.PATCH("/:id/app-storage", ownerOnly, dev.UpdateStorage)
+		base.POST("/:id/app-storage/folders", ownerOnly, dev.CreateFolder)
+		base.DELETE("/:id/app-storage/folders/:name", ownerOnly, dev.DeleteFolder)
 
 		// All access operations
 		base.GET("/:id", baseAccess, handlers.Base.GetBaseByID)

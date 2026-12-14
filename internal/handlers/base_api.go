@@ -7,6 +7,7 @@ package handlers
 
 import (
 	"github.com/aptlogica/sereni-base/internal/dto"
+	_ "github.com/aptlogica/sereni-base/internal/models" // swagger: models.ErrorResponse
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
 	"github.com/aptlogica/sereni-base/internal/utils/response"
 	responseConst "github.com/aptlogica/sereni-base/internal/utils/response/constants"

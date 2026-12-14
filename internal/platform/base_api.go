@@ -40,6 +40,12 @@ const (
 
 // NewPublicID returns a random base public ID: "bs_" followed by 10 characters from 0-9a-z
 func NewPublicID() (string, error) {
+	return NewPrefixedPublicID(publicIDPrefix)
+}
+
+// NewPrefixedPublicID returns prefix followed by 10 random characters from 0-9a-z, e.g. "ws_" for a
+// workspace's realm
+func NewPrefixedPublicID(prefix string) (string, error) {
 	id := make([]byte, 0, publicIDLength)
 	buf := make([]byte, publicIDLength*2)
 	for len(id) < publicIDLength {
@@ -56,7 +62,7 @@ func NewPublicID() (string, error) {
 			}
 		}
 	}
-	return publicIDPrefix + string(id), nil
+	return prefix + string(id), nil
 }
 
 // BasePath returns the path of a base's public API
@@ -100,6 +106,30 @@ func (s *baseAPIService) Enable(ctx context.Context, schemaName, baseID string) 
 		if row, err = s.turnOn(schemaName, baseID); err != nil {
 			return dto.BaseAPIResponse{}, err
 		}
+	}
+	return toResponse(row), nil
+}
+
+func (s *baseAPIService) Disable(ctx context.Context, schemaName, baseID string) (dto.BaseAPIResponse, error) {
+	row, found, err := s.find(schemaName, baseID)
+	if err != nil {
+		return dto.BaseAPIResponse{}, err
+	}
+	if !found || !row.Enabled {
+		return s.Get(ctx, schemaName, baseID)
+	}
+	updated, err := s.repo.TableService.UpdateByColumns(tenant.BaseAPI{}.TableName(schemaName),
+		dbModels.ComplexFilter{
+			Filters: []dbModels.QueryFilter{{Column: "base_id", Operator: "eq", Value: baseID}},
+			Logic:   "AND",
+		},
+		map[string]any{"enabled": false, "last_modified_time": time.Now().UTC()})
+	if err != nil {
+		return dto.BaseAPIResponse{}, app_errors.LogDatabaseError(err, "failed to disable base API")
+	}
+	row, err = toBaseAPI(updated)
+	if err != nil {
+		return dto.BaseAPIResponse{}, err
 	}
 	return toResponse(row), nil
 }

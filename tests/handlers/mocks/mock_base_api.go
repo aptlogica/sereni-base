@@ -41,6 +41,21 @@ func (m *MockBaseAPIService) EXPECT() *MockBaseAPIServiceMockRecorder {
 	return m.recorder
 }
 
+// Disable mocks base method.
+func (m *MockBaseAPIService) Disable(ctx context.Context, schemaName, baseID string) (dto.BaseAPIResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Disable", ctx, schemaName, baseID)
+	ret0, _ := ret[0].(dto.BaseAPIResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Disable indicates an expected call of Disable.
+func (mr *MockBaseAPIServiceMockRecorder) Disable(ctx, schemaName, baseID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Disable", reflect.TypeOf((*MockBaseAPIService)(nil).Disable), ctx, schemaName, baseID)
+}
+
 // Enable mocks base method.
 func (m *MockBaseAPIService) Enable(ctx context.Context, schemaName, baseID string) (dto.BaseAPIResponse, error) {
 	m.ctrl.T.Helper()
