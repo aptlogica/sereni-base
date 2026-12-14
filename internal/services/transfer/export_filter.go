@@ -205,6 +205,12 @@ func lookupLinkField(lookup dto.ColumnResponse, byID map[string]dto.ColumnRespon
 // Matching
 // ---------------------------------------------------------------------------
 
+// FilterRecordsByConditions keeps the records that match a row filter, in order. It is the filter of an export and of
+// a table view, without the link and lookup display texts, so a filter on a link field is not resolved here.
+func FilterRecordsByConditions(records []map[string]interface{}, columns []dto.ColumnResponse, f dto.ExportTableFilter) []map[string]interface{} {
+	return filterRecords(records, columns, f, nil, nil)
+}
+
 // filterRecords keeps the records that match the filter, in order.
 // linkTexts holds, by link field id, the display text of the target rows by key; it is only read for link conditions.
 // sources holds the fields of every exported table by id; it is only read to find what a lookup shows.
@@ -762,7 +768,7 @@ func (s *baseTransferService) ValidateExportFilters(ctx context.Context, schemaN
 		if err != nil {
 			return err
 		}
-		problems = append(problems, validateTableFilter(table.Model.Title, fltLiveColumns(cols), f)...)
+		problems = append(problems, ValidateRowFilter(table.Model.Title, fltLiveColumns(cols), f)...)
 	}
 	if len(problems) > 0 {
 		return &dto.ExportFilterError{Problems: problems}
@@ -802,8 +808,10 @@ func fltLiveColumns(cols []dto.ColumnResponse) []dto.ColumnResponse {
 	return live
 }
 
-// validateTableFilter lists what is wrong with the conditions of one table's filter.
-func validateTableFilter(title string, columns []dto.ColumnResponse, f dto.ExportTableFilter) []string {
+// ValidateRowFilter lists, in words for the user, what is wrong with the conditions of one table's filter: a field that
+// does not exist or cannot be filtered, an operator the field type does not have, or a value that does not fit.
+// It is empty when the filter is fine.
+func ValidateRowFilter(title string, columns []dto.ColumnResponse, f dto.ExportTableFilter) []string {
 	var problems []string
 	if len(f.Conditions) > maxFilterConditions {
 		return []string{fmt.Sprintf("the filter of %s has more than %d conditions", title, maxFilterConditions)}

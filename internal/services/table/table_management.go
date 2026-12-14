@@ -2197,6 +2197,10 @@ func (s tableManagementService) ReorderColumn(
 }
 
 func (s tableManagementService) reorderColumnsAfterDelete(ctx context.Context, schemaName, modelID string, deletedColumn dto.ColumnResponse) error {
+	// A field without an order index has no later fields to move up
+	if deletedColumn.OrderIndex == nil {
+		return nil
+	}
 	functionName := "reorder_columns_after_delete"
 	schemaFunctionName := fmt.Sprintf("%s.%s", constant.MasterDatabase, functionName)
 

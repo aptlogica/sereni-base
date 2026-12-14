@@ -465,6 +465,16 @@ func setupTableRoutes(private *gin.RouterGroup, handlers Handlers, middlewares M
 			objectGuard(middlewares, appConstant.ResourceCodes.Records, appConstant.ActionCodes.Read, modelParam),
 			handlers.Table.GetAllRecords)
 
+		// Split rows or columns off a table into a new table. The source is changed, so the user needs to be able to
+		// update the table and to delete its records.
+		table.POST("/:id/split/preview",
+			objectGuard(middlewares, appConstant.ResourceCodes.Table, appConstant.ActionCodes.Update, modelParam),
+			handlers.Table.PreviewSplitTable)
+		table.POST("/:id/split",
+			objectGuard(middlewares, appConstant.ResourceCodes.Table, appConstant.ActionCodes.Update, modelParam),
+			objectGuard(middlewares, appConstant.ResourceCodes.Records, appConstant.ActionCodes.Delete, modelParam),
+			handlers.Table.SplitTable)
+
 		table.DELETE("/:id",
 			objectGuard(middlewares, appConstant.ResourceCodes.Table, appConstant.ActionCodes.Delete, modelParam),
 			handlers.Table.DeleteTable)

@@ -23,6 +23,10 @@ type TableManagementService interface {
 	GetModelByBaseID(ctx context.Context, schemaName string, baseID string) ([]dto.TableResponse, error)
 	GetModelByWorkspaceID(ctx context.Context, schemaName string, workspaceID string) ([]dto.TableResponse, error)
 	DeleteTable(ctx context.Context, schemaName string, modelID string) error
+	// PreviewSplitTable is the dry run of SplitTable: what the new table would hold, and what stops or worries the split
+	PreviewSplitTable(ctx context.Context, schemaName string, modelID string, req dto.SplitTableRequest) (dto.SplitPreviewResponse, error)
+	// SplitTable splits rows or columns off a table into a new table and takes them out of the source
+	SplitTable(ctx context.Context, schemaName string, modelID string, userID string, req dto.SplitTableRequest) (dto.SplitTableResponse, error)
 
 	// column operations
 	AddColumn(ctx context.Context, schemaName string, columnData dto.AddColumnRequest) (dto.ColumnResponse, error)
