@@ -566,6 +566,9 @@ func (s tableManagementService) deleteViewsForModel(ctx context.Context, schemaN
 
 // slugBase is the part of a database name that comes from a title: spaces become underscores, other symbols are
 // dropped, and a name that is empty or starts with a digit gets "table_" in front.
+// maxSlugBaseLen leaves room for the suffix added by slugify within Postgres's 63-byte identifier limit.
+const maxSlugBaseLen = 40
+
 func slugBase(input string) string {
 	// Replace spaces with underscores
 	slug := strings.ReplaceAll(input, " ", "_")
@@ -580,6 +583,11 @@ func slugBase(input string) string {
 
 func (s tableManagementService) slugify(input string) string {
 	slug := slugBase(input)
+	// Postgres identifiers max out at 63 bytes; the "_<unix ts>_<4 hex>" suffix
+	// takes 16, so cap the base to stay safely under the limit.
+	if len(slug) > maxSlugBaseLen {
+		slug = slug[:maxSlugBaseLen]
+	}
 	timestamp := time.Now().Unix()
 	// Random suffix keeps names unique when two columns with the same title are
 	// created in the same second (e.g. both sides of a self-link).

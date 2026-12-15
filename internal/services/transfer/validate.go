@@ -205,7 +205,8 @@ func validateTable(plan *importPlan, i int, t dto.BaseExportTable, checkKey func
 	if checkKey(t.Key, "table", where) {
 		plan.tableIndex[t.Key] = i
 	}
-	checkName(where, "table name", t.Title, true, true, problems)
+	// slugify caps a table's database name, so only fields need the database-length check
+	checkName(where, "table name", t.Title, true, false, problems)
 	for j, f := range t.Fields {
 		validateField(plan, t.Key, fmt.Sprintf("%s.fields[%d]", where, j), f, checkKey, problems)
 	}
