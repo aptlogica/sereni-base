@@ -28,8 +28,6 @@ type SplitTableRequest struct {
 	RemoveFromSource *bool `json:"remove_from_source,omitempty"`
 	// IncludeData (kind columns, default true): false makes the new table with empty fields and deletes the values
 	IncludeData *bool `json:"include_data,omitempty"`
-	// ConfirmDataLoss must be true when IncludeData is false, because the values are deleted
-	ConfirmDataLoss bool `json:"confirm_data_loss,omitempty"`
 }
 
 // RemovesFromSource tells whether what is split off is taken out of the source table

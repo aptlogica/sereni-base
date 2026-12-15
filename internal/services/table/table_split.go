@@ -119,9 +119,6 @@ func (s tableManagementService) SplitTable(ctx context.Context, schemaName, mode
 	if len(plan.errors) > 0 {
 		return dto.SplitTableResponse{}, &dto.SplitTableError{Problems: plan.errors}
 	}
-	if req.Kind == dto.SplitKindColumns && req.RemovesFromSource() && !req.WithData() && !req.ConfirmDataLoss {
-		return dto.SplitTableResponse{}, &dto.SplitTableError{Problems: []string{"confirm that the values of the fields may be deleted"}}
-	}
 
 	// 1. The new table, with its fields. The source is not touched yet.
 	newTable, colMap, err := s.createSplitTable(ctx, schemaName, plan, userID)
@@ -379,6 +376,13 @@ func (s tableManagementService) planColumnSplit(ctx context.Context, schemaName 
 
 	if remove && len(p.chosen) > 0 {
 		p.checkFormulasLeftBehind()
+		if !p.req.WithData() {
+			names := make([]string, 0, len(p.chosen))
+			for _, c := range p.chosen {
+				names = append(names, c.Title)
+			}
+			p.warn(fmt.Sprintf("All data of the columns (%s) will be lost: the values are deleted from “%s” and are not added to the new table.", strings.Join(names, ", "), p.model.Title))
+		}
 	}
 	return nil
 }
