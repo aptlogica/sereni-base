@@ -1356,7 +1356,7 @@ func (h *TableHandler) ImportTableWithConfig(c *gin.Context) {
 	// Enforce import file size limit
 	maxImportSize := int64(config.AppConfig.Import.MaxSize)
 	if maxImportSize <= 0 {
-		maxImportSize = 2097152 // 2MB fallback
+		maxImportSize = 26214400 // 25MB fallback
 	}
 	if file.Size > maxImportSize {
 		response.SendError(c, responseConst.AssetError.FileTooLargeError)
