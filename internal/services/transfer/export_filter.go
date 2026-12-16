@@ -306,10 +306,8 @@ func fltLinkMatches(raw interface{}, op, val string, texts map[string]string) bo
 	}
 	have := make([]string, 0, len(items))
 	for _, item := range items {
-		if obj, ok := item.(map[string]interface{}); ok {
-			item = obj["id"]
-		}
-		have = append(have, fltLinkName(texts[cellKey(item)]))
+		text, _ := linkedValue(item, texts)
+		have = append(have, fltLinkName(text))
 	}
 	return fltNameListMatches(have, op, val)
 }

@@ -100,7 +100,7 @@ Storage folders (`base_storage_folder`) are synced the same way, with id `folder
 
 A DB name that sereni-auth cannot take (one starting with `_`, or longer than 90 characters) is skipped. Status lists it as `unsupported_tables` with a warning. New DB names can no longer be like this (see `slugify`).
 
-**For the request check (later work):** the public API takes a table by its ID or title, not by its DB name. Before asking `verify-token` with `grant-meta`, the check must rewrite the request path into this canonical form, `/tables/<db_name>/…`.
+**The request check** ([11-request-check.md](11-request-check.md)): the public API takes a table by its ID or title, not by its DB name, so the check rewrites the request path into this canonical form, `/tables/<db_name>/…`, before asking `verify-token` with `grant-meta`.
 
 ## Status
 

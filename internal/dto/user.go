@@ -193,6 +193,10 @@ type ActivateUserRequest struct {
 	UserID string `json:"user_id" mapstructure:"user_id" binding:"required"`
 }
 
+type ResendInviteRequest struct {
+	UserID string `json:"user_id" mapstructure:"user_id" binding:"required"`
+}
+
 type DeactivateUserRequest struct {
 	UserID string `json:"user_id" mapstructure:"user_id" binding:"required"`
 }

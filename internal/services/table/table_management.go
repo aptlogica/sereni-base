@@ -580,14 +580,17 @@ func (s tableManagementService) deleteViewsForModel(ctx context.Context, schemaN
 	return nil
 }
 
-// slugBase is the part of a database name that comes from a title: spaces become underscores, other symbols are
-// dropped, and a name that is empty or starts with a digit gets "table_" in front.
+// slugBase is the part of a database name that comes from a title: spaces become underscores, other symbols and
+// leading underscores are dropped, and a name that is empty or starts with a digit gets "table_" in front.
 func slugBase(input string) string {
 	// Replace spaces with underscores
 	slug := strings.ReplaceAll(input, " ", "_")
 	// Remove special characters, keeping only letters, numbers, and underscores
 	slug = dbNameUnsafe.ReplaceAllString(slug, "")
-	// Ensure it starts with a letter or underscore
+	// A DB name is also the resource of the table's grants in sereni-auth, which must start with a letter or
+	// digit: drop leading underscores
+	slug = strings.TrimLeft(slug, "_")
+	// Ensure it starts with a letter
 	if slug == "" || (slug[0] >= '0' && slug[0] <= '9') {
 		slug = "table_" + slug
 	}
@@ -598,28 +601,12 @@ func slugBase(input string) string {
 const maxSlugTitleLength = 47
 
 func (s tableManagementService) slugify(input string) string {
-	// Replace spaces with underscores
-	slug := strings.ReplaceAll(input, " ", "_")
-	// Remove special characters, keeping only letters, numbers, and underscores
-	reg := regexp.MustCompile(`[^a-zA-Z0-9_]+`)
-	slug = reg.ReplaceAllString(slug, "")
-	// A DB name is also the resource of the table's grants in sereni-auth, which must start with a letter or
-	// digit: drop leading underscores
-	slug = strings.TrimLeft(slug, "_")
-	// Ensure it starts with a letter
-	if slug == "" || (slug[0] >= '0' && slug[0] <= '9') {
-		slug = "table_" + slug
-	}
-	slug = strings.ToLower(slug)
+	slug := slugBase(input)
 	// Cap the title part so the whole name fits Postgres' 63 characters and the longest grant
 	// (<name>:write.own) stays within sereni-auth's 100 (security plan D2)
 	if len(slug) > maxSlugTitleLength {
 		slug = strings.TrimRight(slug[:maxSlugTitleLength], "_")
 	}
-}
-
-func (s tableManagementService) slugify(input string) string {
-	slug := slugBase(input)
 	timestamp := time.Now().Unix()
 	// Random suffix keeps names unique when two columns with the same title are
 	// created in the same second (e.g. both sides of a self-link).
@@ -2763,8 +2750,6 @@ func (s tableManagementService) CreateRowsWithValues(
 	// Each record is inserted with its values in one statement; if one fails, the records created before it
 	// by this request are removed, so nothing is half done
 	var created []string
-	restoredID := false
-
 	for _, row := range rowsInput {
 		inserted, err := s.insertRowValues(ctx, schemaName, model, row, createdBy, updatedBy)
 		if err != nil {
@@ -2778,20 +2763,7 @@ func (s tableManagementService) CreateRowsWithValues(
 		}
 		created = append(created, rowID)
 		rows = append(rows, inserted)
-		if _, given := row[constant.SystemValueKeyPrefix+"id"]; given {
-			restoredID = true
-		}
 	}
-	// Rows that came with their own id do not move the id counter: move it past the largest id, so the next
-	// row created in the app does not get an id that is taken
-	if restoredID {
-		query := fmt.Sprintf("SELECT setval(pg_get_serial_sequence('%s', 'id'), (SELECT COALESCE(MAX(id), 1) FROM %s))", strings.ReplaceAll(tableName, "'", "''"), tableName)
-		if _, err := s.repo.DB.Exec(query); err != nil {
-			s.removeCreatedRows(tableName, created)
-			return nil, fmt.Errorf("move the id counter of %s: %w", tableName, err)
-		}
-	}
-
 	return rows, nil
 }
 

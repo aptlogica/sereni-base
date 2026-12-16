@@ -589,6 +589,15 @@ func (l *apiLinks) table(link *field) (*tableContext, error) {
 	return t, nil
 }
 
+// allowRead refuses a caller who may not read the link field's table
+func (l *apiLinks) allowRead(link *field) error {
+	t, err := l.table(link)
+	if err != nil || t == nil {
+		return err
+	}
+	return l.a.allowLinkedRead(l.ctx, l.base, t.table)
+}
+
 // keys finds what a link cell holds for the linked record named by ref (the filter's value: a record ID for the
 // default key, the row key for any other), for link filters: the record's primary key object as a one-item array
 func (l *apiLinks) keys(f *field, ref string) ([]string, bool, error) {

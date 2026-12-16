@@ -128,11 +128,19 @@ REM Create a temporary file with all default environment variables
     echo EMAIL_HOST=0.0.0.0
     echo EMAIL_PORT=8082
     echo EMAIL_ALLOWED_ORIGIN=http://localhost:8080,http://localhost:5050,http://serenibase:8080,http://base-ui:5050
-    echo EMAIL_SMTP_HOST=mailhog
-    echo EMAIL_SMTP_PORT=1025
+    echo EMAIL_SMTP_HOST=smtp.gmail.com
+    echo EMAIL_SMTP_PORT=587
     echo EMAIL_SMTP_USERNAME=
     echo EMAIL_SMTP_PASSWORD=
-    echo EMAIL_FROM_EMAIL=test@example.com
+    echo # Connection security: starttls ^(port 587^) or implicit ^(port 465^)
+    echo EMAIL_SMTP_TLS_MODE=starttls
+    echo EMAIL_FROM_EMAIL=
+    echo # Sender name of emails that don't set their own, e.g. SereniBase
+    echo EMAIL_FROM_NAME=
+    echo # Shared by serenibase and email-service. Setup generates it
+    echo EMAIL_API_KEY=
+    echo # Database of the email queue; empty: the main one
+    echo EMAIL_OUTBOX_DATABASE_URL=
     echo.
     echo # ┌──────────────────────────────────────────────────────────────────────────────┐
     echo # │                           📁 STORAGE CONFIGURATION                            │

@@ -63,6 +63,10 @@ type WorkspaceLoginSettings struct {
 	SignupEnabled            bool            `json:"signup_enabled"`
 	RequireEmailVerification bool            `json:"require_email_verification"`
 	SenderName               string          `json:"sender_name"`
+	VerifyInvitedUsers       bool            `json:"verify_invited_users"` // setting a password from the invite verifies the email
+	InviteLinkDays           int             `json:"invite_link_days"`
+	VerifyLinkDays           int             `json:"verify_link_days"`
+	ResetLinkHours           int             `json:"reset_link_hours"`
 	MinPasswordLength        int             `json:"min_password_length"`
 	RequireLetterAndDigit    bool            `json:"require_letter_and_digit"`
 	LockoutFailures          int             `json:"lockout_failures"` // 0 = off
@@ -112,6 +116,10 @@ type UpdateWorkspaceLoginSettings struct {
 	SignupEnabled            *bool                 `json:"signup_enabled"`
 	RequireEmailVerification *bool                 `json:"require_email_verification"`
 	SenderName               *string               `json:"sender_name"`
+	VerifyInvitedUsers       *bool                 `json:"verify_invited_users"`
+	InviteLinkDays           *int                  `json:"invite_link_days"` // 1 to 30
+	VerifyLinkDays           *int                  `json:"verify_link_days"` // 1 to 30
+	ResetLinkHours           *int                  `json:"reset_link_hours"` // 1 to 72
 	MinPasswordLength        *int                  `json:"min_password_length"`
 	RequireLetterAndDigit    *bool                 `json:"require_letter_and_digit"`
 	LockoutFailures          *int                  `json:"lockout_failures"`
@@ -208,6 +216,7 @@ type AppUser struct {
 	FirstName     string              `json:"first_name,omitempty"`
 	LastName      string              `json:"last_name,omitempty"`
 	Status        string              `json:"status"`
+	PendingReason string              `json:"pending_reason,omitempty"` // invite or signup, when pending and known
 	EmailVerified bool                `json:"email_verified"`
 	Attributes    map[string][]string `json:"attributes,omitempty"`
 	CreatedAt     *time.Time          `json:"created_at,omitempty"`
@@ -227,6 +236,15 @@ type AppUserPage struct {
 type AppUserDetail struct {
 	AppUser
 	Sessions []AppUserSession `json:"sessions"`
+	// LastEmail is the newest email sent to the user, while it is remembered (sent: 7 days, failed: 30 days)
+	LastEmail *AppUserEmail `json:"last_email,omitempty"`
+}
+
+// AppUserEmail says what became of an email
+type AppUserEmail struct {
+	Kind   string    `json:"kind"`   // verify_email, reset_password, welcome or invite
+	Status string    `json:"status"` // queued, sent or failed
+	At     time.Time `json:"at"`     // when it was sent or failed, or queued
 }
 
 // AppUserSession is a device signed in

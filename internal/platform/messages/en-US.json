@@ -150,11 +150,18 @@
       "action": "1) Look at details in the error response: it lists what uses this item (for example a lookup, a link or a rule). 2) Remove or change those first. 3) Then delete this item again.",
       "note": "409."
     },
+    "error.unauthorized": {
+      "type": "error",
+      "code": "unauthorized",
+      "message": "The request has no API key, or its key is not valid for this base.",
+      "action": "1) Send a key of this base in the X-Api-Key header. 2) Open Developer, then API keys, and check that the key is not revoked or expired. 3) If it is, make a new key and send the request again.",
+      "note": "401."
+    },
     "error.forbidden": {
       "type": "error",
       "code": "forbidden",
-      "message": "Your key is not allowed to do this.",
-      "action": "1) Check that you are using the right key. 2) Ask an owner or co-owner of the base for a key that has this permission. 3) Send the request again with the new key.",
+      "message": "Your key, or the signed-in user, is not allowed to do this.",
+      "action": "1) Check that you are using the right key and user. 2) Ask an owner or co-owner of the base to allow it in Developer, Roles & rules, or for a key that has this permission. 3) Send the request again.",
       "note": "403."
     },
     "error.feature_disabled": {

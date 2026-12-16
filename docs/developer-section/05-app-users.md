@@ -13,7 +13,7 @@ All routes below are owner or co-owner only. Base routes (`/base/{id}/…`) use 
 |---|---|
 | `GET /api/v1/workspace/{id}/app-users?base_id&search&status&page&page_size` | `ListUsers` |
 | `POST /api/v1/workspace/{id}/app-users` | `CreateUser` |
-| `GET /api/v1/workspace/{id}/app-users/{uid}?base_id` | `GetUser` (roles on the base, sessions) |
+| `GET /api/v1/workspace/{id}/app-users/{uid}?base_id` | `GetUser` (roles on the base, sessions, `last_email`) |
 | `PATCH /api/v1/workspace/{id}/app-users/{uid}` | `UpdateUser` |
 | `DELETE /api/v1/workspace/{id}/app-users/{uid}` | `DeleteUser` |
 | `POST /api/v1/workspace/{id}/app-users/{uid}/{action}` | `UserAction`: block, unblock, activate, sign-out, password-reset, resend-invite, resend-verification |
@@ -27,7 +27,7 @@ A `base_id` must belong to the workspace (400 `base_not_in_workspace`).
 |---|---|
 | active | enabled, email verified |
 | unverified | enabled, email not verified |
-| pending | disabled, `pending_activation` (invited, or signed up and waiting for verification: the two can't be told apart) |
+| pending | disabled, `pending_activation` (`pending_reason`: `invite` or `signup`; missing for users made before sereni-auth kept it) |
 | blocked | disabled |
 
 sereni-auth filters on `enabled` only, so `ListUsers` asks for enabled (active, unverified) or disabled (pending, blocked)
@@ -41,11 +41,15 @@ POST /workspace/{id}/app-users {email, names, attributes, password | invite, bas
 └─ CreateUser
    ├─ invite needs a redirect address on the base (409 no_redirect_address) and a mailer (503 email_not_configured)
    ├─ username = email, lower-cased; sereni-auth checks required attributes (400 missing_required_attribute)
-   ├─ CreateUser in the realm (409 user_exists); invite answers set_password_token
+   ├─ CreateUser in the realm (409 user_exists); invite sends verify_email and ttl_seconds from
+   │  the Emails settings and answers set_password_token
    ├─ AssignApplicationRoles on the base's client
-   └─ invite: email "invite" template with {{link}} = redirect address ?token=…&type=invite
+   └─ invite: email "invite" template with {{link}} = redirect address ?token=…&type=invite. If it can't be queued the user is still
+      returned, with last_email.status "failed"
 ```
 
 Actions that send email (password-reset, resend-invite, resend-verification) issue a one-time token
-(`IssueOneTimeToken`) and send the matching template through the same link builder. Block disables and signs out;
+(`IssueOneTimeToken`) and send the matching template through the same link builder. An email that can't be queued is 503
+`email_not_sent`; a user without an address is 400 `no_email`. `last_email` is `{kind, status, at}` of the newest email to the
+user: `queued`, `sent` (email-service accepted it) or `failed`. Block disables and signs out;
 sign-out ends every session (`LogoutUser`).

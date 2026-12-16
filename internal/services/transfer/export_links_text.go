@@ -82,8 +82,8 @@ func (s *baseTransferService) readDisplayTexts(ctx context.Context, schemaName, 
 	if err != nil {
 		return nil, err
 	}
-	pk := s.pkColumn(ctx, schemaName, modelID, warnings)
-	display := pk
+	pk := s.pkColumns(ctx, schemaName, modelID)
+	display := pk[0]
 	for _, c := range cols {
 		if displayColumnID != "" && c.ID.String() == displayColumnID {
 			display = c.ColumnName
@@ -92,7 +92,7 @@ func (s *baseTransferService) readDisplayTexts(ctx context.Context, schemaName, 
 	texts := make(map[string]string, len(res.Records))
 	for _, rec := range res.Records {
 		text := valueText(rec[display])
-		if key := cellKey(rec[pk]); key != "" {
+		if key := recordLinkKey(rec, pk); key != "" {
 			texts[key] = text
 		}
 		if key := cellKey(rec["id"]); key != "" {
@@ -108,10 +108,7 @@ func (s *baseTransferService) readDisplayTexts(ctx context.Context, schemaName, 
 func linkCellText(cell interface{}, texts map[string]string) string {
 	var parts []string
 	for _, item := range toList(cell) {
-		if obj, ok := item.(map[string]interface{}); ok {
-			item = obj["id"]
-		}
-		if text := texts[cellKey(item)]; text != "" {
+		if text, _ := linkedValue(item, texts); text != "" {
 			parts = append(parts, text)
 		}
 	}

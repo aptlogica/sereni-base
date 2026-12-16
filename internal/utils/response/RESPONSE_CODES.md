@@ -63,6 +63,7 @@ Source: `internal/utils/response/constants`
 | `USR_SUCCESS_2012` | 200 | Workspaces fetched successfully | The user's workspaces have been fetched successfully |
 | `USR_SUCCESS_2013` | 200 | User removed from workspace successfully | The user has been removed from the workspace successfully |
 | `USR_SUCCESS_2014` | 200 | User access details fetched successfully | The user's workspace and base access details have been fetched successfully |
+| `USR_SUCCESS_2018` | 200 | Invitation queued | A new invitation email was queued |
 | `WSP_SUCCESS_3001` | 201 | Workspace created successfully | The workspace has been created successfully |
 | `WSP_SUCCESS_3002` | 200 | Workspace updated successfully | The workspace has been updated successfully |
 | `WSP_SUCCESS_3003` | 200 | Workspace deleted successfully | The workspace has been deleted successfully |
@@ -347,6 +348,8 @@ Source: `internal/utils/response/constants`
 | `USR_2023` | 400 | Invalid role ID | The provided role identifier is not valid or not a proper UUID |
 | `USR_2024` | 400 | User ID is required | A user identifier must be provided |
 | `USR_2025` | 400 | Invalid user ID | The provided user identifier is not valid or not a proper UUID |
+| `USR_2028` | 409 | No open invitation | The user has already joined or is deactivated |
+| `USR_2029` | 503 | Email not queued | The email could not be saved for sending |
 | `WSP_3005` | 409 | Workspace already exists | A workspace with the given information already exists |
 | `WSP_3006` | 404 | Workspace not found | The specified workspace could not be found |
 | `WSP_3007` | 500 | Workspace not created | The workspace could not be created due to an internal error |

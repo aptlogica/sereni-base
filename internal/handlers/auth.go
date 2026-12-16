@@ -1033,6 +1033,40 @@ func (h *AuthHandler) ActivateUser(c *gin.Context) {
 	response.SendSuccess(c, responseConst.UserSuccess.UserActivated, updatedProfile)
 }
 
+// @Summary      Send a member's invitation again
+// @Description  Emails a new invitation link to a member who hasn't accepted yet. The earlier link stops working.
+// @Tags         Users
+// @Accept       json
+// @Produce      json
+// @Param        X-Request-ID  header  string  false  "Optional client-generated request trace ID"
+// @Param        request  body      dto.ResendInviteRequest  true  "User ID to invite again"
+// @Success      200      {object}  models.SuccessResponse     "Invitation queued"
+// @Failure      400      {object}  models.ErrorResponse      "Bad Request — missing user_id"
+// @Failure      401      {object}  models.ErrorResponse      "Unauthorized — invalid token"
+// @Failure      403      {object}  models.ErrorResponse      "Forbidden — insufficient privileges"
+// @Failure      404      {object}  models.ErrorResponse      "Not Found — user not found"
+// @Failure      409      {object}  models.ErrorResponse      "Conflict — the user has no open invitation"
+// @Failure      503      {object}  models.ErrorResponse      "Service Unavailable — the email could not be queued"
+// @Security     BearerAuth
+// @Router       /user/resend-invite [post]
+func (h *AuthHandler) ResendInvite(c *gin.Context) {
+	var req dto.ResendInviteRequest
+	if !bindJSONWithValidation(c, &req, func(fe validator.FieldError) {
+		response.SendError(c, validators.ResendInviteRequestError(fe))
+	}, func(_ error) {
+		response.SendError(c, responseConst.Error.InvalidPayload)
+	}) {
+		return
+	}
+
+	if err := h.authManagementService.ResendInvite(c.Request.Context(), getSchema(c), req.UserID, getReqBy(c)); err != nil {
+		response.CheckAndSendError(c, err)
+		return
+	}
+
+	response.SendSuccess(c, responseConst.UserSuccess.InviteResent, nil)
+}
+
 // @Summary      Deactivate a user account
 // @Description  Marks the specified user as inactive and returns the updated profile.
 // @Tags         Users

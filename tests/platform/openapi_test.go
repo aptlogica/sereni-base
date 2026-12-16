@@ -69,10 +69,23 @@ func TestOpenAPISpecDescribesTheTables(t *testing.T) {
 
 	assert.Equal(t, []interface{}{map[string]interface{}{"url": "/api/v1/" + mockBS}}, spec["servers"])
 	paths := obj(t, spec, "paths")
-	for _, p := range []string{"/tables", "/tables/{table}", ordersAt + "/records", ordersAt + "/records/{record}", ordersAt + "/records/delete"} {
+	for _, p := range []string{ordersAt + "/records", ordersAt + "/records/{record}", ordersAt + "/records/delete"} {
 		assert.Contains(t, paths, p)
 	}
 	assert.NotContains(t, paths, "/tables/{table}/records", "the generic records paths give way to the tables'")
+
+	// Reading tables and columns is listed under Base management, which is off here
+	for _, p := range []string{"/tables", "/tables/{table}", "/tables/{table}/columns"} {
+		assert.NotContains(t, paths, p)
+	}
+	// App login is in every base's docs
+	for _, p := range []string{"/auth/signup", "/auth/login", "/auth/refresh", "/auth/logout", "/auth/userinfo", "/auth/user-profile",
+		"/auth/forgot-password", "/auth/resend-verification", "/auth/password", "/auth/verify-email"} {
+		assert.Contains(t, paths, p)
+	}
+	assert.Equal(t, []interface{}{"App login"}, obj(t, paths, "/auth/login", "post")["tags"])
+	assert.Contains(t, obj(t, spec, "components", "securitySchemes"), "ApiKey")
+	assert.Contains(t, obj(t, spec, "components", "securitySchemes"), "UserToken")
 
 	list := obj(t, paths, ordersAt+"/records", "get")
 	assert.Equal(t, "listRecords_"+mockTID, list["operationId"])

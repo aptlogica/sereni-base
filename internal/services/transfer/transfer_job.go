@@ -770,9 +770,14 @@ func (s *transferJobService) notify(schemaName string, job tenant.TransferJob) {
 			Msg("the export link points at localhost, so it will not open for the user: set STORAGE_SERVER_SCHEME and STORAGE_SERVER_IP of the storage service to its public address")
 	}
 	content := email.ExportReadyEmail(job.BaseTitle, link, durationText(s.cfg.TTL))
-	s.mailer.Enqueue(email.EmailJob{To: to, Subject: content.Subject, Body: content.Body})
+	err = s.mailer.Enqueue(email.EmailJob{To: to, Subject: content.Subject, Body: content.Body, Kind: email.KindExport,
+		ExpiresAt: time.Now().Add(s.cfg.TTL)})
+	if err != nil {
+		lg.Error().Err(err).Str("job_id", job.ID).Msg("export finished but its email could not be queued")
+		return
+	}
 	lg.Info().Str("job_id", job.ID).Str("to", maskEmail(to)).
-		Msg("export email with the download link handed to the email service (its log says whether it was sent)")
+		Msg("export email with the download link queued (the log says whether it was sent)")
 }
 
 // isLocalLink reports whether a link points at the machine it was made on

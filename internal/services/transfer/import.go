@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,7 +23,7 @@ import (
 // rowRef is where an imported row ended up.
 type rowRef struct {
 	table string // table key
-	id    int
+	id    string // row key of the new row: its uuid id, or the value of the custom key
 }
 
 // importRun holds the state of one import: what was created so far and the map from file keys to new ids.
@@ -35,7 +34,7 @@ type importRun struct {
 	userID      string
 	plan        *importPlan
 	includeData bool
-	// systemColumns restores the source columns (id, created / modified time and user) from the file
+	// systemColumns restores the source columns (created / modified time and user) from the file; the id is always new
 	systemColumns bool
 	// titleGiven is true when the request names the new base; a name that is already used is then refused instead of
 	// being changed to "name (2)"
@@ -1128,7 +1127,7 @@ func (r *importRun) restoreCardOrder(ctx context.Context) error {
 	for _, p := range r.cardOrders {
 		meta := mapCardOrder(p.meta, func(rid string) (string, bool) {
 			if ref, ok := r.rows[rid]; ok {
-				return strconv.Itoa(ref.id), true
+				return ref.id, true
 			}
 			return "", false
 		})
@@ -1146,8 +1145,7 @@ func (r *importRun) valuesByColumn(ctx context.Context, row dto.BaseExportRow) (
 	for key, val := range row.Values {
 		f := r.plan.fields[key]
 		if f.System {
-			r.impSystemRowValue(out, f, val)
-			continue
+			continue // the id is generated; the times and users are restored once the rows are linked
 		}
 		if _, skipped := r.skippedFields[key]; skipped {
 			r.impCountDroppedValue(key, f, val)
@@ -1166,14 +1164,6 @@ func (r *importRun) valuesByColumn(ctx context.Context, row dto.BaseExportRow) (
 		}
 	}
 	return out, nil
-}
-
-// impSystemRowValue gives the system value of a row that is written when it is created
-func (r *importRun) impSystemRowValue(out map[string]interface{}, f dto.BaseExportField, val interface{}) {
-	// only the id is given when the row is created; the times and users are restored once the rows are linked
-	if r.systemColumns && f.ColumnName == "id" {
-		out[constant.SystemValueKeyPrefix+"id"] = int(numericID(val))
-	}
 }
 
 // impCountDroppedValue counts a value of a field that was not created
@@ -1352,7 +1342,7 @@ func (r *importRun) insertBatch(ctx context.Context, creator rowCreator, t dto.B
 	}
 	if err == nil {
 		for i, rec := range created {
-			r.rows[batchRows[i].RID] = rowRef{table: t.Key, id: int(numericID(rec.Record["id"]))}
+			r.rows[batchRows[i].RID] = rowRef{table: t.Key, id: recordKey(rec.Record)}
 		}
 		return nil
 	}
@@ -1377,7 +1367,7 @@ func (r *importRun) insertRowsOneByOne(ctx context.Context, creator rowCreator, 
 		if len(one) != 1 {
 			return fmt.Errorf("insert rows of table %q: expected 1 row back, got %d", t.Title, len(one))
 		}
-		r.rows[batchRows[i].RID] = rowRef{table: t.Key, id: int(numericID(one[0].Record["id"]))}
+		r.rows[batchRows[i].RID] = rowRef{table: t.Key, id: recordKey(one[0].Record)}
 	}
 	return nil
 }
@@ -1656,11 +1646,11 @@ func (r *importRun) constraintNeedsSkipped(c dto.BaseExportConstraint) (skippedP
 // systemRestorer is implemented by the table service: it writes the source columns of a row as they are, without
 // touching the modified time or user.
 type systemRestorer interface {
-	RestoreRowSystemValues(ctx context.Context, schemaName, modelID string, rowID int, values map[string]interface{}) error
+	RestoreRowSystemValues(ctx context.Context, schemaName, modelID string, rowID string, values map[string]interface{}) error
 }
 
-// restoreSystemColumns writes the created / modified time and user of the file onto the new rows. The id was given
-// when the row was created.
+// restoreSystemColumns writes the created / modified time and user of the file onto the new rows. The id is not
+// restored: every new row gets its own uuid.
 func (r *importRun) restoreSystemColumns(ctx context.Context) error {
 	restorer, ok := r.s.tableService.(systemRestorer)
 	if !ok {
@@ -1692,7 +1682,7 @@ func (r *importRun) restoreSystemColumns(ctx context.Context) error {
 }
 
 // impRestoreRowValues writes the source columns of one imported row; a failure is a warning unless the time ran out
-func (r *importRun) impRestoreRowValues(ctx context.Context, restorer systemRestorer, t dto.BaseExportTable, modelID string, row dto.BaseExportRow, rowID int) error {
+func (r *importRun) impRestoreRowValues(ctx context.Context, restorer systemRestorer, t dto.BaseExportTable, modelID string, row dto.BaseExportRow, rowID string) error {
 	values := r.sourceValues(row)
 	if len(values) == 0 {
 		return nil

@@ -488,7 +488,15 @@ EMAIL_SMTP_HOST=
 EMAIL_SMTP_PORT=
 EMAIL_SMTP_USERNAME=
 EMAIL_SMTP_PASSWORD=
+# Connection security: starttls (port 587) or implicit (port 465)
+EMAIL_SMTP_TLS_MODE=starttls
 EMAIL_FROM_EMAIL=
+# Sender name of emails that don't set their own, e.g. SereniBase
+EMAIL_FROM_NAME=
+# Shared by serenibase and email-service. Setup generates it; make one by hand with: openssl rand -hex 32
+EMAIL_API_KEY=
+# Database of the email queue; empty: the main one. Example: postgres://user:password@host:5432/db?sslmode=require
+EMAIL_OUTBOX_DATABASE_URL=
 
 # ------------------------------------------------------------------------------
 #                           STORAGE CONFIGURATION
@@ -859,6 +867,11 @@ configure_email() {
     # Update email configuration in .env (only if changed)
     update_env_var_if_changed "EMAIL_SMTP_HOST" "$EMAIL_SMTP_HOST"
     update_env_var_if_changed "EMAIL_SMTP_PORT" "$EMAIL_SMTP_PORT"
+    # Other ports keep the value in .env
+    case "$EMAIL_SMTP_PORT" in
+        465) update_env_var_if_changed "EMAIL_SMTP_TLS_MODE" "implicit" ;;
+        587) update_env_var_if_changed "EMAIL_SMTP_TLS_MODE" "starttls" ;;
+    esac
     update_env_var_if_changed "EMAIL_SMTP_USERNAME" "$EMAIL_SMTP_USERNAME"
     update_env_var_if_changed "EMAIL_SMTP_PASSWORD" "$EMAIL_SMTP_PASSWORD"
     update_env_var_if_changed "EMAIL_FROM_EMAIL" "$EMAIL_FROM_EMAIL"

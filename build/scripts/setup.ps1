@@ -255,7 +255,15 @@ EMAIL_SMTP_HOST=
 EMAIL_SMTP_PORT=
 EMAIL_SMTP_USERNAME=
 EMAIL_SMTP_PASSWORD=
+# Connection security: starttls (port 587) or implicit (port 465)
+EMAIL_SMTP_TLS_MODE=starttls
 EMAIL_FROM_EMAIL=
+# Sender name of emails that don't set their own, e.g. SereniBase
+EMAIL_FROM_NAME=
+# Shared by serenibase and email-service. Setup generates it; make one by hand with: openssl rand -hex 32
+EMAIL_API_KEY=
+# Database of the email queue; empty: the main one. Example: postgres://user:password@host:5432/db?sslmode=require
+EMAIL_OUTBOX_DATABASE_URL=
 
 # ------------------------------------------------------------------------------
 #                           STORAGE CONFIGURATION
@@ -784,6 +792,11 @@ if (-not [string]::IsNullOrWhiteSpace($SmtpFromEmail)) {
 
 Update-EnvVarIfChanged -Key "EMAIL_SMTP_HOST" -Value $EMAIL_SMTP_HOST
 Update-EnvVarIfChanged -Key "EMAIL_SMTP_PORT" -Value $EMAIL_SMTP_PORT
+# Other ports keep the value in .env
+switch ($EMAIL_SMTP_PORT) {
+    "465" { Update-EnvVarIfChanged -Key "EMAIL_SMTP_TLS_MODE" -Value "implicit" }
+    "587" { Update-EnvVarIfChanged -Key "EMAIL_SMTP_TLS_MODE" -Value "starttls" }
+}
 Update-EnvVarIfChanged -Key "EMAIL_SMTP_USERNAME" -Value $EMAIL_SMTP_USERNAME
 Update-EnvVarIfChanged -Key "EMAIL_SMTP_PASSWORD" -Value $EMAIL_SMTP_PASSWORD
 Update-EnvVarIfChanged -Key "EMAIL_FROM_EMAIL" -Value $EMAIL_FROM_EMAIL

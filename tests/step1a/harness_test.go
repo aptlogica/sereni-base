@@ -218,10 +218,11 @@ func (h *harness) setBaseManagement(on bool, userID string) {
 // locks, as a second replica of the app would have
 func (h *harness) newServer() (*platform.API, *gin.Engine) {
 	gin.SetMode(gin.TestMode)
-	api := platform.NewAPI(h.db.DB, h.schema, h.svc.recordWrite, 100000).WithSchemaServices(h.svc.tables)
+	api := platform.NewAPI(h.db.DB, h.schema, h.svc.recordWrite, 100000).WithSchemaServices(h.svc.tables).WithAccess(openAccess{})
 	r := gin.New()
 	r.UseRawPath = true
 	r.Use(middleware.RequestID())
+	r.Use(func(c *gin.Context) { c.Request.Header.Set("X-Api-Key", "sk_live_test") })
 	api.Register(r.Group("/api/v1"))
 	r.NoRoute(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/bs_") {

@@ -31,9 +31,11 @@ const (
 	CodeQueryTimeout     ErrorCode = "query_timeout"
 	CodeSchemaChanged    ErrorCode = "schema_changed"
 
-	// Base management (schema writes). CodeForbidden is for the secret key check the security task adds.
+	CodeUnauthorized ErrorCode = "unauthorized" // no API key, or one that isn't valid for the base
+	CodeForbidden    ErrorCode = "forbidden"    // the key or the access rules don't allow the call
+
+	// Base management (schema writes)
 	CodeInUse                ErrorCode = "in_use"
-	CodeForbidden            ErrorCode = "forbidden"
 	CodeFeatureDisabled      ErrorCode = "feature_disabled"
 	CodeConversionNotAllowed ErrorCode = "conversion_not_allowed"
 	CodeSystemColumn         ErrorCode = "system_column"
@@ -53,6 +55,7 @@ var errorStatus = map[ErrorCode]int{
 	CodeInternalError:    http.StatusInternalServerError,
 	CodeQueryTimeout:     http.StatusServiceUnavailable,
 	CodeSchemaChanged:    http.StatusConflict,
+	CodeUnauthorized:     http.StatusUnauthorized,
 
 	CodeInUse:                http.StatusConflict,
 	CodeForbidden:            http.StatusForbidden,
@@ -85,6 +88,16 @@ type Error struct {
 	Code    ErrorCode
 	Message string
 	Details []ErrorDetail
+	// HTTPStatus is the status of a code that comes from sereni-auth, e.g. 401 invalid_credentials; 0 uses the
+	// code's own
+	HTTPStatus int
+}
+
+func (e *Error) status() int {
+	if e.HTTPStatus != 0 {
+		return e.HTTPStatus
+	}
+	return e.Code.Status()
 }
 
 func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
@@ -183,7 +196,7 @@ func respondError(c *gin.Context, err error) {
 			c.Set(ctxErrorKey, key)
 		}
 	}
-	c.AbortWithStatusJSON(apiErr.Code.Status(), envelope{
+	c.AbortWithStatusJSON(apiErr.status(), envelope{
 		Error: &errorBody{Code: apiErr.Code, Message: apiErr.Message, Details: apiErr.Details},
 		Meta:  meta{RequestID: requestID(c)},
 	})

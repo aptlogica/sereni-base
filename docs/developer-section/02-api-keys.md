@@ -28,7 +28,7 @@ All routes below are owner or co-owner only. Base routes (`/base/{id}/…`) use 
 | File | Role |
 |---|---|
 | `internal/models/tenant/api_token.go` | `api_tokens` gains `kind` (`pk`/`sk`, CHECK), `revoked_at`, `revoked_by`, `public_value`, and a unique index on `token_hash` (`CheckConstraints`) |
-| `internal/services/appauth/keys.go` | `NewKey`, `HashKey`, list, create, revoke, `ResolveKey` (finds an active, unexpired key by its value: for the request check, not wired yet) |
+| `internal/services/appauth/keys.go` | `NewKey`, `HashKey`, list, create, revoke, `ResolveKey` (finds an active, unexpired key by its value; `CheckKey` uses it on every request, see [11-request-check.md](11-request-check.md)) |
 | `internal/dto/developer.go` | `APIKey`, `CreateAPIKeyRequest`, `CreatedAPIKey`, `ResolvedKey` |
 
 ## Create

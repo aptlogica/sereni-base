@@ -12,6 +12,7 @@ package appauth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -58,7 +59,7 @@ type AuthClient interface {
 	UpdateUser(ctx context.Context, realm, userID string, req sereniauth.UpdateUserRequest) (sereniauth.User, error)
 	DeleteUser(ctx context.Context, realm, userID string) error
 	UserAction(ctx context.Context, realm, userID, action string) (sereniauth.User, error)
-	IssueOneTimeToken(ctx context.Context, realm, userID, purpose string, activate bool) (sereniauth.IssuedToken, error)
+	IssueOneTimeToken(ctx context.Context, realm, userID string, req sereniauth.OneTimeTokenRequest) (sereniauth.IssuedToken, error)
 	ListSessions(ctx context.Context, realm, userID string) ([]sereniauth.Session, error)
 	LogoutUser(ctx context.Context, realm, userID string) error
 	GetUserRoles(ctx context.Context, realm, userID string) (sereniauth.UserRoles, error)
@@ -66,6 +67,9 @@ type AuthClient interface {
 	UnassignApplicationRole(ctx context.Context, realm, userID, clientID, role string) error
 	// Test as user
 	Verify(ctx context.Context, realm string, req sereniauth.VerifyRequest) (sereniauth.Verified, error)
+	// Requests of apps: the rules check with a user's token, and sign-in
+	VerifyUserToken(ctx context.Context, realm string, req sereniauth.VerifyRequest) (sereniauth.Verified, error)
+	Public(ctx context.Context, realm string, call sereniauth.PublicCall) (json.RawMessage, error)
 }
 
 // Service is the app login side of the base API
@@ -87,9 +91,10 @@ type service struct {
 	mailer  Mailer
 }
 
-// Mailer sends the emails of app users (invite, password reset); nil sends none
+// Mailer sends the emails of app users (invite, password reset) and says what became of them; nil sends none
 type Mailer interface {
-	Enqueue(job email.EmailJob)
+	Enqueue(job email.EmailJob) error
+	Latest(ctx context.Context, userID string) (email.Latest, bool, error)
 }
 
 // New returns the service. auth may be unconfigured: Status still works, Enable answers AppAuthNotConfigured.
@@ -118,6 +123,12 @@ func DefaultRealmSettings() map[string]any {
 }
 
 func (s *service) Enable(ctx context.Context, schemaName, baseID, userID string) (dto.AppAuthStatus, error) {
+	return s.enable(ctx, schemaName, baseID, userID, true)
+}
+
+// enable sets up app login. Without turnOn it only does so for a base whose API is on, and never turns the
+// API on itself.
+func (s *service) enable(ctx context.Context, schemaName, baseID, userID string, turnOn bool) (dto.AppAuthStatus, error) {
 	if s.auth == nil || !s.auth.Configured() {
 		return dto.AppAuthStatus{}, app_errors.AppAuthNotConfigured
 	}
@@ -137,6 +148,9 @@ func (s *service) Enable(ctx context.Context, schemaName, baseID, userID string)
 	before, err := s.baseAPI.Get(ctx, schemaName, baseID)
 	if err != nil {
 		return dto.AppAuthStatus{}, err
+	}
+	if !turnOn && !before.Enabled {
+		return dto.AppAuthStatus{}, app_errors.AppAuthNotOn
 	}
 	api, err := s.baseAPI.Enable(ctx, schemaName, baseID)
 	if err != nil {
@@ -185,16 +199,24 @@ func (s *service) enableRealm(ctx context.Context, st *store, base baseRow, user
 	if err := st.setRealmStatus(ctx, base.WorkspaceID, tenant.AppAuthStatusEnabling, "", userID); err != nil {
 		return realmRow{}, err
 	}
-	err = s.auth.CreateRealm(ctx, sereniauth.CreateRealmRequest{
+	// A closed browser tab must not stop the call halfway: Keycloak would keep a half-built realm
+	authCtx := context.WithoutCancel(ctx)
+	err = s.auth.CreateRealm(authCtx, sereniauth.CreateRealmRequest{
 		Realm:       realm.PublicID,
 		DisplayName: base.WorkspaceTitle,
 		Settings:    DefaultRealmSettings(),
 		Token:       sereniauth.NoRolesNoGrants(),
 	})
 	switch {
-	case err == nil, sereniauth.IsCode(err, sereniauth.CodeRealmExists):
+	case sereniauth.IsCode(err, sereniauth.CodeRealmExists):
+		// Left by an earlier try that failed partway, so its setup may be missing: apply it again
+		_, err = s.auth.UpdateRealm(authCtx, realm.PublicID, sereniauth.UpdateRealmRequest{
+			DisplayName: &base.WorkspaceTitle,
+			Settings:    DefaultRealmSettings(),
+			Token:       sereniauth.NoRolesNoGrants(),
+		})
 	case sereniauth.IsCode(err, sereniauth.CodeRealmPendingDeletion):
-		err = s.auth.RestoreRealm(ctx, realm.PublicID)
+		err = s.auth.RestoreRealm(authCtx, realm.PublicID)
 	}
 	if err != nil {
 		_ = st.setRealmStatus(ctx, base.WorkspaceID, tenant.AppAuthStatusFailed, describe(err), userID)

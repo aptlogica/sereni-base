@@ -27,7 +27,10 @@ import (
 const (
 	defaultTimeout = 2 * time.Second
 	// bulkTimeout bounds a bulk grants call: sereni-auth applies each grant on its own
-	bulkTimeout  = 30 * time.Second
+	bulkTimeout = 30 * time.Second
+	// realmTimeout bounds creating or updating a realm: Keycloak needs seconds to build one, and giving up early
+	// leaves a half-built realm behind. Below SERVER_WRITE_TIMEOUT (30s), so the caller still gets an answer.
+	realmTimeout = 20 * time.Second
 	maxBodyBytes = 4 << 20
 	// MaxBulkGrants is the most grants one bulk call takes (create and delete together)
 	MaxBulkGrants = 100
@@ -181,7 +184,7 @@ func (c *Client) Configured() bool {
 
 // CreateRealm calls POST /v1/realms. 409 realm_exists and realm_pending_deletion come back as *APIError.
 func (c *Client) CreateRealm(ctx context.Context, req CreateRealmRequest) error {
-	return c.do(ctx, c.cfg.Timeout, http.MethodPost, "/v1/realms", req, nil)
+	return c.do(ctx, max(c.cfg.Timeout, realmTimeout), http.MethodPost, "/v1/realms", req, nil)
 }
 
 // RestoreRealm calls POST /v1/realms/{realm}/restore, for a realm deleted less than 30 days ago
@@ -225,15 +228,24 @@ func (c *Client) do(ctx context.Context, timeout time.Duration, method, path str
 	if !c.Configured() {
 		return ErrNotConfigured
 	}
-	err := c.once(ctx, timeout, method, path, body, out)
+	err := c.once(ctx, timeout, method, path, c.serviceHeader(), body, out)
+	if apiErr := (*APIError)(nil); errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized {
+		// It is our credential that was refused, not the caller's
+		return fmt.Errorf("%w: sereni-auth answered %d", ErrUnavailable, apiErr.Status)
+	}
 	if method == http.MethodGet && (errors.Is(err, ErrUnavailable) || errors.Is(err, ErrTimeout)) {
 		// Reads are safe to repeat: one more try for a dropped connection or a busy server
-		err = c.once(ctx, timeout, method, path, body, out)
+		err = c.once(ctx, timeout, method, path, c.serviceHeader(), body, out)
 	}
 	return err
 }
 
-func (c *Client) once(ctx context.Context, timeout time.Duration, method, path string, body, out any) error {
+// serviceHeader authenticates SereniBase itself
+func (c *Client) serviceHeader() http.Header {
+	return http.Header{"Authorization": {"Bearer " + c.cfg.Credential}}
+}
+
+func (c *Client) once(ctx context.Context, timeout time.Duration, method, path string, header http.Header, body, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var reader io.Reader
@@ -248,8 +260,10 @@ func (c *Client) once(ctx context.Context, timeout time.Duration, method, path s
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	for name, values := range header {
+		req.Header[name] = values
+	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.cfg.Credential)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -272,7 +286,7 @@ func (c *Client) once(ctx context.Context, timeout time.Duration, method, path s
 			}
 		}
 		return nil
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode >= 500:
+	case resp.StatusCode >= 500:
 		return fmt.Errorf("%w: sereni-auth answered %d", ErrUnavailable, resp.StatusCode)
 	default:
 		return parseAPIError(resp.StatusCode, raw)

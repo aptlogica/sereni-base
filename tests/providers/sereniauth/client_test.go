@@ -62,6 +62,19 @@ func TestCreateRealmSendsCredentialAndBody(t *testing.T) {
 	assert.Equal(t, false, token["realm_roles"])
 }
 
+// Keycloak needs longer than the timeout of one call to build a realm
+func TestCreateRealmOutlastsTheCallTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(srv.Close)
+	c := sereniauth.New(sereniauth.Config{URL: srv.URL, Credential: "s", Timeout: 20 * time.Millisecond})
+
+	require.NoError(t, c.CreateRealm(context.Background(), sereniauth.CreateRealmRequest{Realm: "ws_a"}))
+	assert.ErrorIs(t, c.RestoreRealm(context.Background(), "ws_a"), sereniauth.ErrTimeout)
+}
+
 func TestConflictIsAPIErrorWithCode(t *testing.T) {
 	srv := server(t, http.StatusConflict, `{"error":{"code":"realm_exists","message":"exists"},"request_id":"r1"}`, nil)
 	c := sereniauth.New(sereniauth.Config{URL: srv.URL, Credential: "s"})
@@ -131,4 +144,26 @@ func TestRoleBodyAndPath(t *testing.T) {
 	require.NoError(t, c.CreateApplicationRole(context.Background(), "ws_a", "bs_b", "authenticated", "Every signed-in user"))
 	assert.Equal(t, "/v1/realms/ws_a/applications/bs_b/roles", got.path)
 	assert.Equal(t, "authenticated", got.body["name"])
+}
+
+// Fields left at their zero value are not sent: sereni-auth refuses activate and verify_email on other purposes
+func TestIssueOneTimeTokenBody(t *testing.T) {
+	for _, tc := range []struct {
+		req  sereniauth.OneTimeTokenRequest
+		want map[string]any
+	}{
+		{sereniauth.OneTimeTokenRequest{Purpose: sereniauth.PurposeSetPassword, VerifyEmail: true, TTLSeconds: 60},
+			map[string]any{"purpose": "set_password", "verify_email": true, "ttl_seconds": 60.0}},
+		{sereniauth.OneTimeTokenRequest{Purpose: sereniauth.PurposeVerifyEmail, Activate: true, TTLSeconds: 60},
+			map[string]any{"purpose": "verify_email", "activate": true, "ttl_seconds": 60.0}},
+		{sereniauth.OneTimeTokenRequest{Purpose: sereniauth.PurposeReset}, map[string]any{"purpose": "reset"}},
+	} {
+		var got captured
+		srv := server(t, http.StatusCreated, `{"token":"tok"}`, &got)
+		c := sereniauth.New(sereniauth.Config{URL: srv.URL, Credential: "secret"})
+		_, err := c.IssueOneTimeToken(context.Background(), "ws_a", "u1", tc.req)
+		require.NoError(t, err)
+		assert.Equal(t, "/v1/realms/ws_a/users/u1/one-time-tokens", got.path)
+		assert.Equal(t, tc.want, got.body)
+	}
 }

@@ -61,9 +61,9 @@ func TestOpenAPIBaseManagementPaths(t *testing.T) {
 	require.NoError(t, err)
 	paths := child(doc, "paths")
 	want := map[string][]string{
-		"/tables":                                  {"post"},
-		"/tables/{table}":                          {"patch", "delete"},
-		"/tables/{table}/columns":                  {"post"},
+		"/tables":                                  {"get", "post"},
+		"/tables/{table}":                          {"get", "patch", "delete"},
+		"/tables/{table}/columns":                  {"get", "post"},
 		"/tables/{table}/columns/{column}":         {"patch", "delete"},
 		"/tables/{table}/columns/reorder":          {"post"},
 		"/tables/{table}/constraints":              {"get", "post"},
@@ -81,13 +81,10 @@ func TestOpenAPIBaseManagementPaths(t *testing.T) {
 
 	stripBaseManagement(doc)
 	paths = child(doc, "paths")
-	assert.NotContains(t, paths, "/tables/{table}/constraints")
-	assert.NotContains(t, paths, "/tables/{table}/primary-key")
-	// The read operations stay, the write ones are gone
-	assert.Contains(t, child(paths, "/tables"), "get")
-	assert.NotContains(t, child(paths, "/tables"), "post")
-	assert.NotContains(t, child(paths, "/tables/{table}"), "delete")
-	assert.NotContains(t, child(paths, "/tables/{table}/columns"), "post")
+	for path := range want {
+		assert.NotContains(t, paths, path)
+	}
+	assert.Contains(t, paths, "/tables/{table}/records")
 	for _, tag := range doc["tags"].([]any) {
 		assert.NotEqual(t, baseManagementTag, tag.(map[string]any)["name"])
 	}

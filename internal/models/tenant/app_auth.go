@@ -84,10 +84,25 @@ func (tbl WorkspaceAuthSettings) TableSchema(prefix string) models.CreateTableRe
 			// Mirrors the realm's signup_requires_activation
 			{Name: "require_email_verification", DataType: "boolean", NotNull: true, DefaultValue: StrPtr("true")},
 			{Name: "sender_name", DataType: "varchar"},
+			// verify_invited_users and the link lifetimes are added by CheckConstraints, so that databases made
+			// before them get them too
 			CreateTimestampColumn("created_time", true, false),
 			CreateTimestampColumn("last_modified_time", true, false),
 		},
 		PrimaryKey: []string{"workspace_id"},
+	}
+}
+
+// CheckConstraints adds the email settings, with their defaults for workspaces that already have a row
+func (tbl WorkspaceAuthSettings) CheckConstraints(prefix string) []string {
+	table := tbl.TableName(prefix)
+	return []string{
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS verify_invited_users boolean NOT NULL DEFAULT true`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS invite_link_days integer NOT NULL DEFAULT 7`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS verify_link_days integer NOT NULL DEFAULT 7`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS reset_link_hours integer NOT NULL DEFAULT 1`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD CONSTRAINT workspace_auth_settings_link_lifetimes CHECK (
+			invite_link_days BETWEEN 1 AND 30 AND verify_link_days BETWEEN 1 AND 30 AND reset_link_hours BETWEEN 1 AND 72)`, table),
 	}
 }
 

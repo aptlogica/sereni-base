@@ -97,7 +97,7 @@ Most no-code tools work… until they don’t.
 | Expensive scaling | ✅ Infrastructure-based cost |
 | Privacy concerns | ✅ Full data ownership |
 | No built-in file security | ✅ ClamAV antivirus scans every upload before storage |
-| Separate email service needed | ✅ SMTP microservice with Redis queue and retry — included |
+| Separate email service needed | ✅ SMTP microservice, with a queue and retries in Postgres — included |
 | Assembling disconnected tools | ✅ Database + API + Auth + Storage + Email + Security — one stack |
 
 ---
@@ -120,7 +120,7 @@ Most no-code tools work… until they don’t.
 | **sereni-base** | Core REST API server | 8080 |
 | **PostgreSQL** | Primary database | 5432 |
 | **JWT Provider** | Authentication service | 8081 |
-| **Email Service** | SMTP email notifications | 8082 |
+| **Email Service** | SMTP email notifications | 8082 (internal only) |
 | **Storage Provider** | File storage (RustFS/S3) | 8083 |
 | **Antivirus Service** | ClamAV malware scanning | 8084 |
 | **RustFS** | Object storage | 9000/9001 |
@@ -214,7 +214,7 @@ SereniBase is the core of a full backend platform. All modules are open-source a
 |--------|---------|---------|
 | [sereni-jwt-provider](https://github.com/aptlogica/sereni-jwt-provider) | JWT auth microservice | Apache 2.0 |
 | [sereni-storage-provider](https://github.com/aptlogica/sereni-storage-provider) | S3/RustFS/local storage | Apache 2.0 |
-| [sereni-email-smtp](https://github.com/aptlogica/sereni-email-smtp) | SMTP email + Redis queue | Apache 2.0 |
+| [sereni-email-smtp](https://github.com/aptlogica/sereni-email-smtp) | SMTP email | Apache 2.0 |
 | [sereni-antivirus-clamav](https://github.com/aptlogica/sereni-antivirus-clamav) | ClamAV file scanning | Apache 2.0 |
 | [go-postgres-rest](https://github.com/aptlogica/go-postgres-rest) | PostgreSQL REST API lib | Apache 2.0 |
 | [base-sdk](https://github.com/aptlogica/base-sdk) | TypeScript SDK | Apache 2.0 |

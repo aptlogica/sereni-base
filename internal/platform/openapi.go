@@ -50,6 +50,7 @@ func openAPIBase() (schemaObject, error) {
 const (
 	genericTablePath = "/tables/{table}"
 	schemasPrefix    = "#/components/schemas/"
+	loginTag         = "App login"
 )
 
 // The generic records paths, by what follows the table in the path
@@ -132,10 +133,10 @@ func (a *API) buildSpec(ctx context.Context, base baseRef) ([]byte, error) {
 		b.templates[suffix] = child(b.paths, genericTablePath+suffix)
 		delete(b.paths, genericTablePath+suffix)
 	}
-	// Keep the Schema tag; the generic Records tag gives way to one tag per table
+	// Keep the App login tag; the generic Records tag gives way to one tag per table
 	if tags, ok := doc["tags"].([]any); ok {
 		for _, t := range tags {
-			if tag, ok := t.(schemaObject); ok && tag["name"] == "Schema" {
+			if tag, ok := t.(schemaObject); ok && tag["name"] == loginTag {
 				b.tags = append(b.tags, tag)
 			}
 		}
@@ -458,11 +459,11 @@ func copyValue(v any) any {
 	return v
 }
 
-// baseManagementTag is the tag of the schema write paths in the generic spec
+// baseManagementTag is the tag of the schema paths in the generic spec
 const baseManagementTag = "Base management"
 
 // stripBaseManagement removes the operations marked x-base-management from the spec, and the paths and the tag
-// left empty: a base lists the schema write paths only while base management is on for it
+// left empty: a base lists the schema paths only while base management is on for it
 func stripBaseManagement(doc schemaObject) {
 	paths := child(doc, "paths")
 	for path, rawItem := range paths {

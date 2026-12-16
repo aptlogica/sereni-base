@@ -8,14 +8,18 @@ package appauth
 import (
 	"context"
 	"fmt"
+	"html"
 	"net/http"
 	"net/mail"
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	"github.com/aptlogica/sereni-base/internal/providers/email"
+	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/aptlogica/sereni-base/internal/providers/sereniauth"
 )
 
@@ -43,7 +47,7 @@ func toAppUser(u sereniauth.User) dto.AppUser {
 		emailAddr = u.Username
 	}
 	return dto.AppUser{
-		ID: u.ID, Email: emailAddr, FirstName: u.FirstName, LastName: u.LastName, Status: userStatus(u),
+		ID: u.ID, Email: emailAddr, FirstName: u.FirstName, LastName: u.LastName, Status: userStatus(u), PendingReason: u.PendingReason,
 		EmailVerified: u.EmailVerified, Attributes: u.Attributes, CreatedAt: u.CreatedAt,
 	}
 }
@@ -173,6 +177,14 @@ func (s *service) userDetail(ctx context.Context, scope usersScope, userID strin
 			ID: se.ID, IPAddress: se.IPAddress, StartedAt: se.StartedAt, LastAccessAt: se.LastAccessAt, ThisBase: thisBase,
 		})
 	}
+	if s.mailer != nil {
+		last, found, err := s.mailer.Latest(ctx, userID)
+		if err != nil { // the user is worth showing without it
+			logger.Get().Error().Err(err).Str("app_user_id", userID).Msg("could not read the last email of an app user")
+		} else if found {
+			out.LastEmail = &dto.AppUserEmail{Kind: last.Kind, Status: last.Status, At: last.At}
+		}
+	}
 	return out, nil
 }
 
@@ -195,6 +207,11 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 		return dto.AppUserDetail{}, err
 	}
 	var link string
+	var settings workspaceRow
+	create := sereniauth.CreateUserRequest{
+		Username: strings.ToLower(addr.Address), Email: addr.Address, FirstName: strings.TrimSpace(req.FirstName),
+		LastName: strings.TrimSpace(req.LastName), Attributes: req.Attributes, Password: req.Password, Invite: req.Invite,
+	}
 	if req.Invite {
 		if link, err = s.linkBase(ctx, st, scope); err != nil {
 			return dto.AppUserDetail{}, err
@@ -202,11 +219,13 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 		if s.mailer == nil {
 			return dto.AppUserDetail{}, refused(http.StatusServiceUnavailable, "email_not_configured", "Email is not set up on this server, so invites can’t be sent. Set a password instead.")
 		}
+		if settings, err = st.workspaceSettings(workspaceID); err != nil {
+			return dto.AppUserDetail{}, err
+		}
+		create.VerifyEmail = settings.verifyInvited
+		create.TTLSeconds = int64(settings.linkLifetime("invite").Seconds())
 	}
-	created, err := s.auth.CreateUser(ctx, scope.realm, sereniauth.CreateUserRequest{
-		Username: strings.ToLower(addr.Address), Email: addr.Address, FirstName: strings.TrimSpace(req.FirstName),
-		LastName: strings.TrimSpace(req.LastName), Attributes: req.Attributes, Password: req.Password, Invite: req.Invite,
-	})
+	created, err := s.auth.CreateUser(ctx, scope.realm, create)
 	if err != nil {
 		return dto.AppUserDetail{}, authError(err)
 	}
@@ -215,10 +234,15 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 			return dto.AppUserDetail{}, authError(err)
 		}
 	}
+	var emailErr error
 	if req.Invite && created.SetPasswordToken != nil {
-		s.sendEmail(ctx, st, workspaceID, "invite", created.User, withToken(link, created.SetPasswordToken.Token, "invite"))
+		emailErr = s.sendLink(ctx, st, workspaceID, inviteLink, settings, created.User, link, *created.SetPasswordToken)
 	}
-	return s.userDetail(ctx, scope, created.ID)
+	out, err := s.userDetail(ctx, scope, created.ID)
+	if emailErr != nil { // the user exists, so the request doesn't fail: the invite can be sent again
+		out.LastEmail = &dto.AppUserEmail{Kind: inviteLink.template, Status: tenant.EmailStatusFailed, At: time.Now()}
+	}
+	return out, err
 }
 
 func checkCustomRoles(roles []string) error {
@@ -271,12 +295,7 @@ func (s *service) UserAction(ctx context.Context, schemaName, workspaceID, baseI
 			return dto.AppUserDetail{}, authError(err)
 		}
 	case "password-reset", "resend-invite", "resend-verification":
-		purpose, kind, activate := "reset", "reset_password", false
-		if action == "resend-invite" {
-			purpose, kind = "set_password", "invite"
-		} else if action == "resend-verification" {
-			purpose, kind, activate = "verify_email", "verify_email", true
-		}
+		kind := map[string]linkKind{"password-reset": resetLink, "resend-invite": inviteLink, "resend-verification": verifyLink}[action]
 		link, err := s.linkBase(ctx, st, scope)
 		if err != nil {
 			return dto.AppUserDetail{}, err
@@ -288,11 +307,12 @@ func (s *service) UserAction(ctx context.Context, schemaName, workspaceID, baseI
 		if err != nil {
 			return dto.AppUserDetail{}, authError(err)
 		}
-		token, err := s.auth.IssueOneTimeToken(ctx, scope.realm, userID, purpose, activate)
-		if err != nil {
+		if u.Email == "" {
+			return dto.AppUserDetail{}, refused(http.StatusBadRequest, "no_email", "This user has no email address.")
+		}
+		if err := s.emailToken(ctx, st, scope.realm, workspaceID, kind, u, link); err != nil {
 			return dto.AppUserDetail{}, authError(err)
 		}
-		s.sendEmail(ctx, st, workspaceID, kind, u, withToken(link, token.Token, strings.TrimPrefix(action, "resend-")))
 	default:
 		return dto.AppUserDetail{}, refused(http.StatusBadRequest, "invalid_action", "Unknown user action.")
 	}
@@ -379,10 +399,46 @@ func withToken(link, token, kind string) string {
 	return u.String()
 }
 
+// linkKind is an email with a one-time link: the token's purpose, the template, and the type added to the link
+type linkKind struct{ purpose, template, linkType string }
+
+var (
+	inviteLink = linkKind{sereniauth.PurposeSetPassword, "invite", "invite"}
+	resetLink  = linkKind{sereniauth.PurposeReset, "reset_password", "password-reset"}
+	verifyLink = linkKind{sereniauth.PurposeVerifyEmail, "verify_email", "verification"}
+)
+
+// emailToken issues a one-time token, with the lifetime of the workspace's settings, and emails the link with it
+func (s *service) emailToken(ctx context.Context, st *store, realm, workspaceID string, kind linkKind, u sereniauth.User, link string) error {
+	settings, err := st.workspaceSettings(workspaceID)
+	if err != nil {
+		return err
+	}
+	token, err := s.auth.IssueOneTimeToken(ctx, realm, u.ID, sereniauth.OneTimeTokenRequest{
+		Purpose:     kind.purpose,
+		Activate:    kind == verifyLink,
+		VerifyEmail: kind == inviteLink && settings.verifyInvited,
+		TTLSeconds:  int64(settings.linkLifetime(kind.template).Seconds()),
+	})
+	if err != nil {
+		return err
+	}
+	return s.sendLink(ctx, st, workspaceID, kind, settings, u, link, token)
+}
+
+func (s *service) sendLink(ctx context.Context, st *store, workspaceID string, kind linkKind, settings workspaceRow, u sereniauth.User, link string, token sereniauth.IssuedToken) error {
+	lifetime := settings.linkLifetime(kind.template)
+	expires := time.Now().Add(lifetime)
+	if token.ExpiresAt != nil {
+		expires = *token.ExpiresAt
+	}
+	return s.sendEmail(ctx, st, workspaceID, kind.template, settings, u, withToken(link, token.Token, kind.linkType), expires)
+}
+
 // sendEmail fills in a template and queues it. The link carries a one-time token: it is never logged.
-func (s *service) sendEmail(ctx context.Context, st *store, workspaceID, kind string, u sereniauth.User, link string) {
+func (s *service) sendEmail(ctx context.Context, st *store, workspaceID, kind string, settings workspaceRow, u sereniauth.User, link string, expires time.Time) error {
 	if s.mailer == nil || u.Email == "" {
-		return
+		return nil
 	}
 	t := st.template(ctx, workspaceID, kind)
 	workspace := st.workspaceTitle(ctx, workspaceID)
@@ -390,8 +446,25 @@ func (s *service) sendEmail(ctx context.Context, st *store, workspaceID, kind st
 	if name == "" {
 		name = "there"
 	}
-	r := strings.NewReplacer("{{link}}", link, "{{workspace}}", workspace, "{{first_name}}", name)
-	s.mailer.Enqueue(email.EmailJob{To: u.Email, Subject: r.Replace(t.Subject), Body: r.Replace(t.BodyHTML)})
+	expiresIn := ""
+	if lifetime := settings.linkLifetime(kind); lifetime > 0 {
+		expiresIn = email.Lifetime(lifetime)
+	}
+	// The subject is plain text. The body is HTML, and with public sign-up anyone can choose a first name: every
+	// value is escaped there.
+	fill := func(text string, value func(string) string) string {
+		return strings.NewReplacer("{{link}}", value(link), "{{workspace}}", value(workspace), "{{first_name}}", value(name),
+			"{{expires_in}}", value(expiresIn)).Replace(text)
+	}
+	plain := func(v string) string { return v }
+	err := s.mailer.Enqueue(email.EmailJob{
+		To: u.Email, Subject: fill(t.Subject, plain), Body: fill(t.BodyHTML, html.EscapeString),
+		FromName: settings.senderName, Kind: kind, UserID: u.ID, ExpiresAt: expires,
+	})
+	if err != nil {
+		return refused(http.StatusServiceUnavailable, "email_not_sent", "The email could not be queued. Try again later.")
+	}
+	return nil
 }
 
 func (st *store) workspaceTitle(ctx context.Context, workspaceID string) string {

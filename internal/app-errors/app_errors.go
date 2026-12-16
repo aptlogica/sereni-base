@@ -71,6 +71,8 @@ var (
 	ErrHTTPDoRequest         = errors.New("failed to execute HTTP request")
 	ErrServiceNotInitialized = errors.New("service not initialized")
 	UserNotActive            = errors.New("user is not active")
+	UserNotPending           = errors.New("user has no open invitation")
+	EmailNotQueued           = errors.New("email could not be queued")
 )
 
 // LogDatabaseError logs the original database error and returns the generic DatabaseError sentinel

@@ -5,8 +5,18 @@ info:
   description: |
     Read and write the records of a SereniBase base from your own apps.
 
-    **Development only:** there is no authentication yet. The API exists only when the server runs with
-    `PUBLIC_API_OPEN_ACCESS=true`, which is refused when `SERVER_ENV=prod`. API keys come with the security stage.
+    **Authentication.** Every request needs an API key of the base in `X-Api-Key` (made in Developer > API keys);
+    only the docs pages and this spec are open.
+
+    - A **public key** (`pk_`) is for apps and may be seen by anyone. What it can do is set by Roles & rules: as
+      Anonymous, or as the app user whose access token is in `Authorization: Bearer` (see the App login calls).
+      A table without rules is locked.
+    - A **secret key** (`sk_`) is for servers only. It reads and writes every record, whatever the rules say. Base
+      management also needs the key's "schema changes" permission.
+
+    A missing or invalid key is `401 unauthorized`, an expired or invalid access token `401 invalid_token`, and a
+    call the rules don't allow `403 forbidden`. `expand` and filters on a linked record's field also need read
+    access to the linked table. Rules that give only **own rows** are refused with `403` for now.
 
     Tables and fields can be named (exact, case-sensitive, URL-encoded in paths) or given by ID
     (`tbl_`, `fld_` + 32 hex characters).
@@ -50,24 +60,372 @@ servers:
         default: bs_8f3k2m9qx7
         description: The base's public ID, shown in the app under the base's API settings.
 
-# No authentication yet (development only). API keys add a security scheme here in the security stage.
-security: []
+# Either a key alone, or a public key with the app user's access token
+security:
+  - ApiKey: []
+  - ApiKey: []
+    UserToken: []
 
 tags:
-  - name: Schema
-    description: Tables and fields of the base (read-only here; change them with Base management)
+  - name: App login
+    description: Sign your app's users up, in and out. Available on every base whose API is on.
   - name: Records
     description: Read and write the records of a table
   - name: Base management
-    description: Create, change and delete tables, columns, constraints and the primary key. Listed only while base management is on for the base; needs a secret key.
+    description: Read, create, change and delete tables, columns, constraints and the primary key. Listed only while base management is on for the base. Changes need a secret key.
 
 paths:
+  /auth/signup:
+    post:
+      tags: [App login]
+      summary: Sign up
+      operationId: signup
+      description: |
+        Creates an app user. New users get the base's default roles. When the workspace asks for email verification
+        (the default), the account is inactive (`pending_activation: true`) until the link in the email is opened: your
+        redirect page then sends the link's `token` to `POST /auth/verify-email`. `409 no_redirect_address` means the base
+        has no redirect address for that link yet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: asha@example.com }
+                password: { type: string, format: password }
+                first_name: { type: string }
+                last_name: { type: string }
+                attributes: { type: object, description: "Custom fields, see `GET /auth/user-profile`", additionalProperties: { type: array, items: { type: string } } }
+      responses:
+        "201":
+          description: The new user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AppUser" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "409": { $ref: "#/components/responses/LoginConflict" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/login:
+    post:
+      tags: [App login]
+      summary: Log in
+      operationId: login
+      description: |
+        Signs an app user in and returns their tokens. Send `access_token` as `Authorization: Bearer` with later requests,
+        next to the public key: the access rules then apply to this user. It lives 15 minutes by default; get a new one
+        with `POST /auth/refresh`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: asha@example.com }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: The user's tokens
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginTokens" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "409": { $ref: "#/components/responses/LoginConflict" }
+        "423": { $ref: "#/components/responses/AccountLocked" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/refresh:
+    post:
+      tags: [App login]
+      summary: Refresh the access token
+      operationId: refreshLogin
+      description: |
+        Returns new tokens for a refresh token. Store both: the refresh token can change too.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200":
+          description: New tokens
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginTokens" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/logout:
+    post:
+      tags: [App login]
+      summary: Log out
+      operationId: logout
+      description: |
+        Ends the session of a refresh token. Its tokens stop working.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginDone" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/userinfo:
+    get:
+      tags: [App login]
+      summary: Get the logged-in user
+      operationId: userInfo
+      description: |
+        Returns the user of the access token in `Authorization: Bearer`.
+      security:
+        - ApiKey: []
+          UserToken: []
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/UserInfo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/user-profile:
+    get:
+      tags: [App login]
+      summary: Get the sign-up fields
+      operationId: userProfile
+      description: |
+        The fields and custom attributes sign-up takes, to build a form from.
+      responses:
+        "200":
+          description: The fields and attributes
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/UserProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/forgot-password:
+    post:
+      tags: [App login]
+      summary: Ask for a password reset
+      operationId: forgotPassword
+      description: |
+        Emails a link to choose a new password, if the address has an account. The answer is the same when it has none.
+        The link opens the base's redirect address with `token` and `type=password-reset`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email, example: asha@example.com }
+      responses:
+        "200":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginDone" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "409": { $ref: "#/components/responses/LoginConflict" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/resend-verification:
+    post:
+      tags: [App login]
+      summary: Send the verification email again
+      operationId: resendVerification
+      description: |
+        Emails a new verification link, if the address has an account that still needs one. The answer is the same when
+        it doesn't.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email, example: asha@example.com }
+      responses:
+        "200":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginDone" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "409": { $ref: "#/components/responses/LoginConflict" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/password:
+    post:
+      tags: [App login]
+      summary: Set a new password
+      operationId: setPassword
+      description: |
+        Sets a password with the `token` from a reset or invite link. A token works once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, new_password]
+              properties:
+                token: { type: string }
+                new_password: { type: string, format: password }
+      responses:
+        "200":
+          description: The password is set
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginDone" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/verify-email:
+    post:
+      tags: [App login]
+      summary: Verify an email address
+      operationId: verifyEmail
+      description: |
+        Confirms an email with the `token` from a verification link, and activates the account. A token works once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "200":
+          description: The email is verified
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/VerifiedEmail" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
   /tables:
     get:
-      tags: [Schema]
+      tags: [Base management]
+      x-base-management: true
       summary: List tables in a base
       operationId: listTables
+      description: Works with any key the access rules allow to read, also while base management is off.
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "200":
           description: The base's tables, in the app's order
           content:
@@ -101,6 +459,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/CreateTable" }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "201":
           description: The new table and its columns
           content:
@@ -122,10 +481,14 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Table"
     get:
-      tags: [Schema]
+      tags: [Base management]
+      x-base-management: true
       summary: Get a table with its fields
       operationId: getTable
+      description: Works with any key the access rules allow to read, also while base management is off.
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "200":
           description: The table and its fields, in the table's field order
           content:
@@ -153,6 +516,7 @@ paths:
           application/json:
             schema: { type: object, properties: { name: { type: string }, description: { type: string } } }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "200":
           description: The changed table
           content:
@@ -184,6 +548,7 @@ paths:
           schema: { type: boolean }
           description: Delete the table although other tables link to it.
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "200":
           description: The table is deleted
           content:
@@ -204,7 +569,8 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Table"
     get:
-      tags: [Schema]
+      tags: [Base management]
+      x-base-management: true
       summary: Get a table's columns with their database types and constraints
       operationId: listColumns
       description: |
@@ -213,7 +579,11 @@ paths:
         `db_default`; null for columns without one, such as lookups), whether it is in the primary key and the
         constraints it is part of. `primary_key` and `constraints` describe the table as Postgres has it, with the
         title of each constraint made in the app. Read fresh on every request.
+
+        Works with any key the access rules allow to read, also while base management is off.
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "200":
           description: The table's primary key, constraints and columns
           content:
@@ -249,6 +619,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/CreateColumn" }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "201":
           description: The new column
           content:
@@ -292,6 +663,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/CreateColumn" }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "200":
           description: The changed column, or with `dry_run` a preview (`filled_values`, `values_lost`, `exact`)
           content:
@@ -322,6 +694,7 @@ paths:
           in: query
           schema: { type: boolean }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "200":
           description: The column is deleted
           content:
@@ -353,6 +726,7 @@ paths:
           application/json:
             schema: { type: object, required: [column], properties: { column: { type: string }, before: { type: string }, after: { type: string } } }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "200":
           description: The table's columns in their new order
           content:
@@ -382,6 +756,7 @@ paths:
           in: query
           schema: { type: string, enum: [unique, check] }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "200":
           description: The constraints with their columns, status (`ok`, or `missing` in Postgres) and check condition
           content:
@@ -414,6 +789,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/CreateConstraint" }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "201":
           description: The new constraint
           content:
@@ -447,6 +823,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/CreateConstraint" }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "200":
           description: Whether the constraint could be added
           content:
@@ -483,6 +860,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/CreateConstraint" }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "200":
           description: The changed constraint
           content:
@@ -506,6 +884,7 @@ paths:
       summary: Drop a constraint
       operationId: deleteConstraint
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "200":
           description: The constraint is dropped
           content:
@@ -532,6 +911,7 @@ paths:
       operationId: getPrimaryKey
       description: The key columns in key order, and which columns could be key columns. Needed to address records by key.
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "200":
           description: The primary key
           content:
@@ -563,6 +943,7 @@ paths:
           application/json:
             schema: { type: object, required: [columns], properties: { columns: { type: array, items: { type: string }, minItems: 1 } } }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "200":
           description: The new primary key
           content:
@@ -652,6 +1033,8 @@ paths:
         - $ref: "#/components/parameters/Expand"
         - $ref: "#/components/parameters/Keys"
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "200":
           description: A page of records
           content:
@@ -701,6 +1084,8 @@ paths:
               one: { value: { fields: { Name: Asha, Status: Active, Price: 499, Customer: [rec_0190f1a2b3c47d4e8f50123456789a12] } } }
               many: { value: { records: [{ fields: { Name: Ravi } }, { fields: { Name: Meera } }] } }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "201":
           description: The created record, or the created records
           content:
@@ -754,6 +1139,8 @@ paths:
                       key: { $ref: "#/components/schemas/RecordKey" }
                       fields: { $ref: "#/components/schemas/Fields" }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "200":
           description: The updated records, in order
           content:
@@ -863,6 +1250,8 @@ paths:
                   where: { field: Status, value: Open }
                   expand: [Customer, Customer.Company]
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "200":
           description: A page of records
           content:
@@ -993,6 +1382,8 @@ paths:
                   where: { field: Status, value: Open }
                   metrics: [{ op: count }, { op: sum, field: Price }, { op: avg, field: Price }, { op: max, field: Price }]
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "200":
           description: The groups, each with its metric values
           content:
@@ -1049,6 +1440,8 @@ paths:
         - $ref: "#/components/parameters/Expand"
         - $ref: "#/components/parameters/Keys"
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "200":
           description: The record
           content:
@@ -1078,6 +1471,8 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/FieldsInput" }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "200":
           description: The updated record
           content:
@@ -1100,6 +1495,8 @@ paths:
       summary: Delete one record
       operationId: deleteRecord
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "200":
           description: Deleted
           content:
@@ -1146,6 +1543,8 @@ paths:
                   maxItems: 100
                   items: { $ref: "#/components/schemas/RecordKey" }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
         "200":
           description: Deleted, in order
           content:
@@ -1166,6 +1565,16 @@ paths:
         "500": { $ref: "#/components/responses/InternalError" }
 
 components:
+  securitySchemes:
+    ApiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: A public key (`pk_live_...`) or, from a server, a secret key (`sk_live_...`) of the base
+    UserToken:
+      type: http
+      scheme: bearer
+      description: The `access_token` of `POST /auth/login`, to act as that app user. Only used with a public key.
   parameters:
     Table:
       name: table
@@ -1219,6 +1628,71 @@ components:
       schema: { type: integer }
 
   schemas:
+    LoginDone:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean, example: true }
+    LoginTokens:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        id_token: { type: string }
+        token_type: { type: string, example: Bearer }
+        expires_in: { type: integer, description: Seconds the access token works, example: 900 }
+        refresh_expires_in: { type: integer, description: Seconds the refresh token works, example: 2592000 }
+        session_state: { type: string }
+        scope: { type: string }
+    AppUser:
+      type: object
+      required: [id, username, enabled, email_verified, pending_activation]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string, example: asha@example.com }
+        email: { type: string, format: email }
+        first_name: { type: string }
+        last_name: { type: string }
+        enabled: { type: boolean }
+        email_verified: { type: boolean }
+        pending_activation: { type: boolean, description: True until the email is verified }
+        attributes: { type: object, additionalProperties: { type: array, items: { type: string } } }
+        created_at: { type: string, format: date-time }
+    UserInfo:
+      type: object
+      description: The OpenID Connect claims of the user
+      required: [sub]
+      additionalProperties: true
+      properties:
+        sub: { type: string, description: The user's ID }
+        email: { type: string, format: email }
+        email_verified: { type: boolean }
+        preferred_username: { type: string }
+        given_name: { type: string }
+        family_name: { type: string }
+    UserProfile:
+      type: object
+      required: [fields, attributes]
+      properties:
+        fields:
+          type: object
+          additionalProperties: { type: object, properties: { required: { type: boolean } } }
+        attributes:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              name: { type: string }
+              required: { type: boolean }
+    VerifiedEmail:
+      type: object
+      properties:
+        user_id: { type: string, format: uuid }
+        username: { type: string }
+        email: { type: string, format: email }
+        activated: { type: boolean }
     CreateTable:
       type: object
       required: [name]
@@ -1629,8 +2103,43 @@ components:
         deleted: { type: boolean, enum: [true] }
 
   responses:
+    Unauthorized:
+      description: "`unauthorized` (no API key, or one that is not valid for this base), `invalid_token` or `session_revoked` (the user's token is wrong, expired or logged out), `invalid_credentials` (wrong email or password), `account_disabled` or `user_disabled`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    RulesForbidden:
+      description: "`forbidden`: the access rules don't allow this, or give only own rows (not supported yet)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    LoginBadRequest:
+      description: "`bad_request`, or what is wrong with the input: `password_policy_violation`, `missing_required_field`, `missing_required_attribute`, `invalid_attribute_value`, `invalid_one_time_token` (used or expired link)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    LoginForbidden:
+      description: "`signup_disabled` (sign-up is off in Login settings) or `account_setup_incomplete`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    LoginConflict:
+      description: "`user_exists`, `no_redirect_address` (an owner must add one in Login settings before emails can be sent) or `session_limit_exceeded`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    AccountLocked:
+      description: "`account_locked`: too many wrong passwords; try again later"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    LoginUnavailable:
+      description: "`unavailable`: app login can't be reached or isn't set up on this server; try again after `Retry-After`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
     Forbidden:
-      description: "`feature_disabled` (base management is off for this base; turn it on in the Developer settings) or `system_column` (system columns can't be changed or deleted)"
+      description: "`forbidden` (the key is not a secret key allowed to make schema changes), `feature_disabled` (base management is off for this base; turn it on in the Developer settings) or `system_column` (system columns can't be changed or deleted)"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }

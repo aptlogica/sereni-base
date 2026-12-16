@@ -19,13 +19,13 @@ const PublicAPIPathPrefix = "/api/v1/bs_"
 
 const (
 	publicAPIAllowMethods   = "GET, POST, PATCH, DELETE, QUERY, OPTIONS"
-	publicAPIAllowHeaders   = "Content-Type, Idempotency-Key, X-Request-Id, Authorization"
+	publicAPIAllowHeaders   = "Content-Type, Idempotency-Key, X-Request-Id, X-Api-Key, Authorization"
 	publicAPIExposeHeaders  = "X-Request-Id, Retry-After, Idempotent-Replayed"
 	publicAPIPreflightCache = "600"
 )
 
 // publicAPICORS lets a site on any origin call the base public API. It uses no cookies or sessions, so
-// browsers send no credentials and "*" is safe; access will be decided by API keys sent in headers.
+// browsers send no credentials and "*" is safe; access is decided by the API key and token sent in headers.
 func publicAPICORS(c *gin.Context) {
 	c.Header("Access-Control-Allow-Origin", "*")
 	c.Header("Access-Control-Allow-Methods", publicAPIAllowMethods)

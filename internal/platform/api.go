@@ -39,6 +39,7 @@ type API struct {
 	bases              *baseCache
 	schemas            *schemaCache
 	now                func() time.Time
+	access             AccessService // keys, rules and app login; nil refuses every keyed route (see WithAccess)
 
 	// Base management (schema writes); nil until WithSchemaServices
 	schemaSvc *SchemaServices
@@ -75,22 +76,26 @@ func (a *API) schemaIdent() string { return pq.QuoteIdentifier(a.schema) }
 // Register adds the /:bs routes to the /api/v1 group. Existing /api/v1/<name> routes always win; any other
 // first segment is looked up as a base public ID.
 func (a *API) Register(api *gin.RouterGroup) {
-	bs := api.Group("/:bs", a.accessLog(), a.resolveBase(), authPlaceholder(), a.rateLimit())
+	bs := api.Group("/:bs", a.accessLog(), a.resolveBase(), a.rateLimit())
 
-	// The base's own spec and its docs pages, as FastAPI serves them
+	// The base's own spec and its docs pages, as FastAPI serves them. They need no key: a browser opens them
 	bs.GET("/openapi.json", a.openAPISpec)
 	bs.GET("/docs", a.swaggerUI)
 	bs.GET("/redoc", a.redoc)
 
-	bs.GET("/tables", a.listTables)
-	bs.GET("/tables/:table", a.getTable)
-	bs.GET("/tables/:table/columns", a.listColumns)
-
+	// Everything else needs an API key (access.go)
+	keyed := bs.Group("", a.requireKey())
+	a.registerLogin(keyed)
 	if a.schemaSvc != nil {
-		a.registerSchemaWrites(bs)
+		a.registerSchemaWrites(keyed.Group("", requireSchemaKey()))
 	}
 
-	records := bs.Group("/tables/:table/records")
+	data := keyed.Group("", a.requireRules())
+	data.GET("/tables", a.listTables)
+	data.GET("/tables/:table", a.getTable)
+	data.GET("/tables/:table/columns", a.listColumns)
+
+	records := data.Group("/tables/:table/records")
 	records.GET("", a.listRecords)
 	records.GET("/:record", a.getRecord)
 	records.POST("", a.idempotent(), a.createRecords)
@@ -103,10 +108,6 @@ func (a *API) Register(api *gin.RouterGroup) {
 	records.Handle(MethodQuery, "/query", a.queryRecords)
 	records.POST("/aggregate", a.aggregateRecords)
 	records.Handle(MethodQuery, "/aggregate", a.aggregateRecords)
-
-
-
-	
 }
 
 // MethodQuery is the HTTP QUERY method: safe and idempotent like GET, with a body like POST
@@ -117,7 +118,7 @@ func NotFound(c *gin.Context) {
 	respondError(c, notFound("No such endpoint. See the API docs for the available paths."))
 }
 
-// ---- Pipeline: resolve base, auth placeholder, rate limit ----
+// ---- Pipeline: resolve base, rate limit; the key and rules checks are in access.go ----
 
 const ctxBase = "platform.base"
 
@@ -155,12 +156,6 @@ func currentBase(c *gin.Context) baseRef {
 	ref, _ := c.Get(ctxBase)
 	base, _ := ref.(baseRef)
 	return base
-}
-
-// authPlaceholder is where API keys plug in during the security stage. The routes are only registered
-// when PUBLIC_API_OPEN_ACCESS is on, which the server refuses in production.
-func authPlaceholder() gin.HandlerFunc {
-	return func(c *gin.Context) { c.Next() }
 }
 
 // rateLimit allows rateLimitPerMinute requests per base per minute

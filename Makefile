@@ -214,7 +214,6 @@ up:
 	@echo "  Frontend:  http://localhost:5050"
 	@echo "  Backend:   http://localhost:8080"
 	@echo "  RustFS:     http://localhost:9001"
-	@echo "  MailHog:   http://localhost:8025"
 	@echo ""
 
 # Stop services (keep data)

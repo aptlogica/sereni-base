@@ -396,6 +396,10 @@ func ActivateUserRequestError(e validator.FieldError) responseConst.ResponseCode
 	return validateUserIDField(e)
 }
 
+func ResendInviteRequestError(e validator.FieldError) responseConst.ResponseCode {
+	return validateUserIDField(e)
+}
+
 func DeactivateUserRequestError(e validator.FieldError) responseConst.ResponseCode {
 	return validateUserIDField(e)
 }

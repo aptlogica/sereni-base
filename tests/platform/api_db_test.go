@@ -306,10 +306,11 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	recordWriter, ok := tableSvc.(platform.RecordWriter)
 	require.True(t, ok)
-	api := platform.NewAPI(db.DB, s, recordWriter, 600)
+	api := platform.NewAPI(db.DB, s, recordWriter, 600).WithAccess(&fakeAccess{})
 	r := gin.New()
 	r.UseRawPath = true
 	r.Use(middleware.RequestID())
+	r.Use(withSecretKey)
 	api.Register(r.Group("/api/v1"))
 	r.NoRoute(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/bs_") {

@@ -64,6 +64,10 @@ type DatabaseConfig struct {
 
 type EmailConfig struct {
 	URL string `mapstructure:"url"`
+	// APIKey is sent to email-service as X-API-Key; the same EMAIL_API_KEY is set there
+	APIKey string `mapstructure:"api_key"`
+	// OutboxDatabaseURL puts the email_outbox table on another Postgres server; empty uses the main database
+	OutboxDatabaseURL string `mapstructure:"outbox_database_url"`
 	// SMTPHost     string `mapstructure:"smtp_host"`
 	// SMTPPort     string `mapstructure:"smtp_port"`
 	// SMTPUsername string `mapstructure:"smtp_username"`
@@ -144,14 +148,11 @@ type CORSConfig struct {
 
 // PublicAPIConfig holds the base public API (/api/v1/{bs}) settings
 type PublicAPIConfig struct {
-	// OpenAccess registers the public API routes without authentication. Dev only: the server
-	// refuses to start with it on when SERVER_ENV is prod.
-	OpenAccess         bool `mapstructure:"open_access"`
-	RateLimitPerMinute int  `mapstructure:"rate_limit_per_minute"`
+	RateLimitPerMinute int `mapstructure:"rate_limit_per_minute"`
 	// SchemaWritesDisabled is the kill switch of base management: on, every schema write through the API
 	// answers 403 feature_disabled on every base, whatever the base's own setting says. Reads still work.
 	SchemaWritesDisabled bool `mapstructure:"schema_writes_disabled"`
-	// Comma-separated workspace slugs whose bases all get the API enabled at startup when open access is on
+	// Comma-separated workspace slugs whose bases all get the API enabled at startup
 	SeedWorkspaces string `mapstructure:"seed_workspaces"`
 	// LogMode is "all" (default): every request is logged; "errors": only those that end with status 400 or
 	// higher; "off": none
@@ -216,6 +217,8 @@ func Load() (*Config, error) {
 
 	// Email Config
 	viper.BindEnv("email.url", "EMAIL_URL")
+	viper.BindEnv("email.api_key", "EMAIL_API_KEY")
+	viper.BindEnv("email.outbox_database_url", "EMAIL_OUTBOX_DATABASE_URL")
 
 	// Antivirus Config
 	viper.BindEnv("antivirus.url", "ANTIVIRUS_URL")
@@ -250,7 +253,6 @@ func Load() (*Config, error) {
 	viper.BindEnv("cors.allow_credentials", "CORS_ALLOW_CREDENTIALS")
 
 	// Public API Config
-	viper.BindEnv("public_api.open_access", "PUBLIC_API_OPEN_ACCESS")
 	viper.BindEnv("public_api.rate_limit_per_minute", "PUBLIC_API_RATE_LIMIT_PER_MINUTE")
 	viper.BindEnv("public_api.schema_writes_disabled", "PUBLIC_API_SCHEMA_WRITES_DISABLED")
 	viper.BindEnv("public_api.seed_workspaces", "PUBLIC_API_SEED_WORKSPACES")
@@ -340,7 +342,6 @@ func Load() (*Config, error) {
 	viper.SetDefault("cors.allowed_headers", "Content-Type,Content-Length,Accept-Encoding,X-CSRF-Token,Authorization,accept,origin,Cache-Control,X-Requested-With,schema,workspace,base,Idempotency-Key,X-Request-Id")
 	viper.SetDefault("cors.allow_credentials", true)
 
-	viper.SetDefault("public_api.open_access", false)
 	viper.SetDefault("public_api.rate_limit_per_minute", 600)
 	viper.SetDefault("public_api.seed_workspaces", "")
 	viper.SetDefault("public_api.log_mode", "all")

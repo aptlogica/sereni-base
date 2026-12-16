@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added – reliable emails
+- Emails are saved in a new table `email_outbox` and sent by workers, so a restart or an email-service outage no longer loses them. Failed attempts are repeated after 1, 5, 15 and 60 minutes. `EMAIL_OUTBOX_DATABASE_URL` puts the table on another database. With several servers, each email is sent once.
+- `EMAIL_API_KEY`, sent to email-service as `X-API-Key`; setup generates it. `docker-compose.all.yaml` no longer publishes port 8082.
+- `EMAIL_SMTP_TLS_MODE` (`starttls`, or `implicit` for port 465) and `EMAIL_FROM_NAME`.
+- Login settings: `verify_invited_users`, `invite_link_days`, `verify_link_days` and `reset_link_hours`. Templates can use `{{expires_in}}`. **Needs sereni-auth with `verify_email` and `ttl_seconds`: update it before SereniBase.**
+- App users: `pending_reason` (`invite` or `signup`) and `last_email` (`queued`, `sent` or `failed`).
+- `POST /api/v1/user/resend-invite` (owner, co-owner) sends a pending workspace member a new invitation.
+
+### Fixed – emails
+- The sender name of Login settings is used, and the welcome email is sent once an app user confirms their email.
+- Names are escaped in email bodies: a sign-up could put links or HTML in an email.
+- Workspace member emails state the real lifetime of their link: invitations 3 days, password resets 1 hour.
+
+### Removed
+- MailHog from the setup scripts. Its container was already gone, so choosing it meant no email was sent.
+
+### Added – the base API checks keys and rules, and signs app users in
+- Every `/api/v1/{bs}` route except the docs pages needs an API key (`X-Api-Key`). Public keys are limited by Roles & rules, as Anonymous or as the user of `Authorization: Bearer`; secret keys are not. Base management needs a secret key with schema changes. `expand` and linked-field filters check the linked table too. Rules for own rows only are refused (403) until rows have an owner.
+- App login at `/api/v1/{bs}/auth/…`: signup, login, refresh, logout, userinfo, user-profile, forgot-password, resend-verification, password, verify-email. No separate switch: turning the base API on sets app login up, and bases turned on earlier are set up at server start. Listed in `/docs`, `/redoc` and `/openapi.json`.
+- Code flow: [docs/developer-section/11-request-check.md](docs/developer-section/11-request-check.md).
+
+### Removed
+- `PUBLIC_API_OPEN_ACCESS`. The base API is always served, in production too, and always checked. **Breaking:** callers that sent no key now get `401`.
+
 ### Added – app login with SERENI-AUTH (Developer › Overview)
 - `internal/providers/sereniauth`: Admin API client of sereni-auth (create and restore realm, create application, application roles, bulk grants). Sends `SERENI_AUTH_SERVICE_CREDENTIAL` as `Authorization: Bearer`; maps `{error:{code,message,reason}}` answers to `*sereniauth.APIError`, and 401, 5xx and transport failures to `ErrUnavailable` or `ErrTimeout`.
 - New config `SERENI_AUTH_SVC_URL`, `SERENI_AUTH_SERVICE_CREDENTIAL`, `SERENI_AUTH_TIMEOUT` (default `2s`; bulk grant calls get 30s). Empty URL or credential: the API cannot be turned on, everything else works.
@@ -37,6 +61,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Code flows: [docs/developer-section/02-api-keys.md](docs/developer-section/02-api-keys.md) to [09-table-api-access.md](docs/developer-section/09-table-api-access.md).
 
 ### Changed
+- The `Schema` section is gone from `/docs` and `/redoc`: `GET /tables`, `GET /tables/{table}` and `GET /tables/{table}/columns` are listed under Base management, so only while it is on. The endpoints work as before.
 - New table and column DB names drop leading underscores and cap their title part at 47 characters, so a DB name is at most 63 characters and the longest grant name (`<db_name>:write.own`) fits sereni-auth's 100 (security plan D2). Existing names are unchanged; a table whose DB name sereni-auth cannot take is listed on Overview and gets no grants.
 - Records are found, updated, deleted, linked and expanded through the table's primary key columns, never through a column named `id`. The default `id` (auto uuid) is only the default key: it can be deleted once it is no longer in the key, while any column in the key stays protected. Every record the app returns carries `row_key`; request fields that carried a row id now take the row key (identical to the old id for the default key).
 - API platform: with the default key a record's ID is still `rec_<id>`; with another key it is the row key (the key value for one field, `k1.…` for several). Treat record `id` as an opaque string. `filter[id]` and `sort=id` are only valid on a table that has an `id` column; sorting and paging end on the key columns.

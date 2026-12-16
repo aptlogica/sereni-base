@@ -129,9 +129,7 @@ func (a *API) acquireDBLock(ctx context.Context, baseID string, wait time.Durati
 // and a per-base lock so two schema changes never interleave. After a successful write it queues a cache
 // refresh.
 //
-// There is no secret key check yet: like every route of the base API today, these routes run without
-// authentication (the API only exists with PUBLIC_API_OPEN_ACCESS=true, which prod refuses). The security
-// task adds the secret key check (and its error message) in front of requireFeature.
+// requireSchemaKey runs before it: only a secret key that may change the schema gets here.
 func (a *API) schemaWrite() []gin.HandlerFunc {
 	return []gin.HandlerFunc{a.schemaWritesSwitch(), a.requireFeature(featureBaseManagement), a.lockSchema()}
 }

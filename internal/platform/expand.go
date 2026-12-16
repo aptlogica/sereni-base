@@ -74,6 +74,9 @@ func (a *API) addExpand(ctx context.Context, base baseRef, set expandSet, fields
 		if target == nil {
 			return badRequest(fmt.Sprintf("expand: the linked table of %q no longer exists.", f.Name))
 		}
+		if err := a.allowLinkedRead(ctx, base, target.table); err != nil {
+			return err
+		}
 		node = &expandNode{target: target, children: expandSet{}, budget: budget}
 		set[f] = node
 	}

@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func publicAPIRouter(t *testing.T, openAccess bool) (*gin.Engine, sqlmock.Sqlmock) {
+func publicAPIRouter(t *testing.T) (*gin.Engine, sqlmock.Sqlmock) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	db, mock, err := sqlmock.New()
@@ -23,7 +23,6 @@ func publicAPIRouter(t *testing.T, openAccess bool) (*gin.Engine, sqlmock.Sqlmoc
 	t.Cleanup(func() { _ = db.Close() })
 
 	cfg := &config.Config{}
-	cfg.PublicAPI.OpenAccess = openAccess
 	handlers := createMockHandlers()
 	handlers.PublicAPI = platform.NewAPI(db, "public", nil, 600)
 	return router.Setup(cfg, handlers, createMockMiddlewares()), mock
@@ -36,7 +35,7 @@ func serve(r *gin.Engine, path string) *httptest.ResponseRecorder {
 }
 
 func TestPublicAPIRoutesSitNextToExistingRoutes(t *testing.T) {
-	r, mock := publicAPIRouter(t, true)
+	r, mock := publicAPIRouter(t)
 	assert.True(t, r.UseRawPath, "URL-encoded names must reach the handlers")
 
 	// Existing /api/v1 routes still win
@@ -74,7 +73,6 @@ func TestPublicAPIPreflightFromAnyOrigin(t *testing.T) {
 		config.AppConfig = &config.Config{}
 	}
 	cfg := &config.Config{}
-	cfg.PublicAPI.OpenAccess = true
 	handlers := createMockHandlers()
 	handlers.PublicAPI = platform.NewAPI(db, "public", nil, 600)
 	middlewares := createMockMiddlewares()
@@ -92,14 +90,4 @@ func TestPublicAPIPreflightFromAnyOrigin(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, w.Code)
 	assert.Equal(t, "*", w.Header().Get("Access-Control-Allow-Origin"))
 	assert.NoError(t, mock.ExpectationsWereMet(), "no database lookup for a preflight")
-}
-
-func TestPublicAPIRoutesOnlyWithOpenAccess(t *testing.T) {
-	r, mock := publicAPIRouter(t, false)
-	for _, route := range r.Routes() {
-		assert.NotContains(t, route.Path, ":bs", "no public API route without PUBLIC_API_OPEN_ACCESS")
-	}
-	w := serve(r, "/api/v1/bs_abcdefghij/tables")
-	assert.Equal(t, http.StatusNotFound, w.Code)
-	assert.NoError(t, mock.ExpectationsWereMet(), "no base lookup")
 }

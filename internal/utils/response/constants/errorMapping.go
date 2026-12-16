@@ -49,6 +49,8 @@ var errorMappings = []ErrorMappingEntry{
 	// user management
 	{app_errors.UserAlreadyExists, UserError.UserAlreadyExists},
 	{app_errors.UserNotFound, UserError.ErrNotFound},
+	{app_errors.UserNotPending, UserError.UserNotPending},
+	{app_errors.EmailNotQueued, UserError.EmailNotQueued},
 	{app_errors.EmailAlreadyVerified, UserError.EmailAlreadyVerified},
 	{app_errors.InvalidOldPassword, UserError.InvalidOldPassword},
 	{app_errors.NewPasswordInvalid, UserError.NewPasswordInvalid},

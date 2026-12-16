@@ -111,6 +111,7 @@ func CreateMasterSchema(dbService *pkg.DatabaseService) {
 	createTableUsingSchema(dbService, tenant.WorkspaceAuthRealm{}.TableSchema(appConstant.MasterDatabase))
 	addCheckConstraints(dbService, tenant.WorkspaceAuthRealm{}.CheckConstraints(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.WorkspaceAuthSettings{}.TableSchema(appConstant.MasterDatabase))
+	addCheckConstraints(dbService, tenant.WorkspaceAuthSettings{}.CheckConstraints(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.BaseAuthApp{}.TableSchema(appConstant.MasterDatabase))
 	addCheckConstraints(dbService, tenant.BaseAuthApp{}.CheckConstraints(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.BaseAuthSettings{}.TableSchema(appConstant.MasterDatabase))
@@ -141,6 +142,23 @@ func CreateMasterSchema(dbService *pkg.DatabaseService) {
 	if err := MigrateLinkKeys(dbService, appConstant.MasterDatabase); err != nil {
 		fmt.Printf("⚠ Warning: link key migration failed: %v\n", err)
 	}
+}
+
+// CreateEmailOutbox creates the email outbox. It may be on a server of its own, so it also creates the schema.
+func CreateEmailOutbox(db *pkg.DatabaseService, schemaName string) error {
+	if _, err := db.DB.Exec("CREATE SCHEMA IF NOT EXISTS " + quoteIdent(schemaName)); err != nil {
+		return fmt.Errorf("create the schema of the email outbox: %w", err)
+	}
+	table := tenant.EmailOutbox{}
+	if err := db.TableService.CreateTable(table.TableSchema(schemaName)); err != nil && !contains(err.Error(), "already exists") {
+		return fmt.Errorf("create the email outbox: %w", err)
+	}
+	for _, stmt := range table.Statements(schemaName) {
+		if _, err := db.DB.Exec(stmt); err != nil {
+			return fmt.Errorf("index the email outbox: %w", err)
+		}
+	}
+	return nil
 }
 
 // MigrateColumnOrderType widens columns.order_index from real to double precision. A real holds about 7

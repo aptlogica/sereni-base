@@ -42,7 +42,7 @@ Sereni is built as a modular microservices ecosystem with the following componen
 | **Base UI** | `base-ui` | 5050 | React/TS | Primary user interface |
 | **Base SDK** | `base-sdk` | - | TypeScript | Official API client library |
 | **JWT Provider** | `sereni-jwt-provider` | 8081 | Go | Authentication service |
-| **Email Service** | `sereni-email-smtp` | 8082 | Go | Email delivery service |
+| **Email Service** | `sereni-email-smtp` | 8082 (internal only) | Go | Email delivery service |
 | **Storage Provider** | `sereni-storage-provider` | 8083 | Go | File storage service |
 | **Antivirus Service** | `sereni-antivirus-clamav` | 8084 | Go | File security scanning |
 | **Log Service** | `sereni-log` | 8089 (internal only) | Go | API log storage and search, backed by Loki |

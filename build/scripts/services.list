@@ -1,7 +1,7 @@
 antivirus-service https://github.com/aptlogica/sereni-antivirus-clamav v0.3.0
 storage-service https://github.com/aptlogica/sereni-storage-provider v0.3.0
 auth-service https://github.com/aptlogica/sereni-jwt-provider v0.3.0
-email-service https://github.com/aptlogica/sereni-email-smtp v0.3.0
+email-service https://github.com/aptlogica/sereni-email-smtp feat/api-key-sender-name-implicit-tls
 sereni-log https://github.com/aptlogica/sereni-log initial-commit
 base-ui https://github.com/aptlogica/base-ui feat/developer-section
 sereni-auth https://github.com/aptlogica/sereni-auth-provider grants-improvements

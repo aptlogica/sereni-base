@@ -9,7 +9,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/aptlogica/sereni-base/internal/config"
 	"github.com/aptlogica/sereni-base/internal/constant"
@@ -242,10 +241,10 @@ type authProviders struct {
 
 func initAuthProviders(cfg *config.Config) authProviders {
 	emailTemplateService := emailProvider.NewEmailTemplateService()
-	emailProviderService := emailProvider.NewService(cfg.Email, 100, emailTemplateService)
-	emailProviderService.Start(5)
+	// Registering the owner sends no email
+	emailProviderService := emailProvider.NewService(cfg.Email, nil, constant.MasterDatabase)
 
-	otpProviderService := otpProvider.NewService(5 * time.Minute)
+	otpProviderService := otpProvider.NewService(emailProvider.MemberOTPTTL)
 
 	return authProviders{
 		emailTemplateService: emailTemplateService,

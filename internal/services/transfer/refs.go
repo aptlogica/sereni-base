@@ -188,6 +188,56 @@ func cellKey(v interface{}) string {
 	}
 }
 
+// recordKey names a record as the table service does: by its row_key, or by its id when it carries none.
+func recordKey(rec map[string]interface{}) string {
+	if key := cellKey(rec["row_key"]); key != "" {
+		return key
+	}
+	return cellKey(rec["id"])
+}
+
+// linkKey turns one item of a link cell into a map key. The app stores the key of the linked row as an object of its
+// primary key columns ({"id": "..."}, or the columns of a custom key); an older cell holds the plain value.
+func linkKey(item interface{}) string {
+	obj, ok := item.(map[string]interface{})
+	if !ok {
+		return cellKey(item)
+	}
+	if len(obj) == 1 {
+		for _, v := range obj {
+			return cellKey(v)
+		}
+	}
+	parts := make(map[string]string, len(obj))
+	for col, v := range obj {
+		parts[col] = cellKey(v)
+	}
+	key, _ := json.Marshal(parts) // object keys are written in sorted order
+	return string(key)
+}
+
+// recordLinkKey is the linkKey of a record, from its primary key columns.
+func recordLinkKey(rec map[string]interface{}, keyColumns []string) string {
+	key := make(map[string]interface{}, len(keyColumns))
+	for _, col := range keyColumns {
+		key[col] = rec[col]
+	}
+	return linkKey(key)
+}
+
+// linkedValue finds what byKey holds for one item of a link cell: by the key of the linked row, or by its id when the
+// item is a whole record.
+func linkedValue(item interface{}, byKey map[string]string) (string, bool) {
+	if v, ok := byKey[linkKey(item)]; ok {
+		return v, true
+	}
+	if obj, ok := item.(map[string]interface{}); ok && obj["id"] != nil {
+		v, ok := byKey[cellKey(obj["id"])]
+		return v, ok
+	}
+	return "", false
+}
+
 // toList reads a link cell: a JSON array, a JSON text of an array, or one value.
 func toList(v interface{}) []interface{} {
 	switch x := v.(type) {

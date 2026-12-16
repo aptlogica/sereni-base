@@ -7,7 +7,7 @@ Code flow of screens 3 and 3b, backend side. UI: base-ui `docs/developer-section
 | Part | Where it is kept | Applies to |
 |---|---|---|
 | Sign-up, verification, passwords, lockout, sessions, devices, token lifetime, user profile | sereni-auth realm `settings` (PATCH /v1/realms/{realm}) | every base of the workspace (one realm per workspace) |
-| Sender name, email templates | `workspace_auth_settings`, `auth_email_template` (SereniBase sends the emails) | every base of the workspace |
+| Sender name, email templates, "Mark invited users as verified", link lifetimes | `workspace_auth_settings`, `auth_email_template` (SereniBase sends the emails) | every base of the workspace |
 | Redirect addresses, allowed origins, default roles, "Anonymous rules also apply to signed-in users" | `base_auth_settings` | this base |
 
 All routes below are owner or co-owner only. Base routes (`/base/{id}/…`) use `NewObjectRoleGuard([owner, co-owner], …, baseParam)`; workspace routes (`/workspace/{id}/…`) use the same guard with `wsParam`. Every route except Logs needs the API on with app login (`AppAuthNotOn`, 409 `APA_1004`, otherwise). Refusals from sereni-auth keep their status, code and message (`authError` in `internal/services/appauth/common.go`); an unreachable sereni-auth is 502 `APA_1003`.
@@ -33,6 +33,7 @@ token and session lifetimes, `session_limit`, and `user_profile`. Templates come
 PATCH /workspace/{id}/app-auth/settings (only the fields sent change)
 └─ UpdateWorkspaceLoginSettings
    ├─ validate: min length 8–128, lockout 0–100, session 1–365 days, devices 0–100, token 1–1440 min, sender ≤ 100 chars,
+   │  invite and verification links 1–30 days, reset links 1–72 hours (invalid_link_lifetime),
    │  templates of a known kind (reset → built-in), profile ≤ 50 attributes with valid names ─▶ 400
    ├─ realmPatch → PATCH realm settings FIRST (sereni-auth may refuse, e.g. a bad pattern)
    │    password_policy "length(n)[ and digits(1) and regexPattern(.*[A-Za-z].*)]"
@@ -40,6 +41,24 @@ PATCH /workspace/{id}/app-auth/settings (only the fields sent change)
    │    (attributes always sent, [] when none: a removed attribute loses its values)
    └─ then save workspace_auth_settings and auth_email_template
 ```
+
+## Emails
+
+| Setting | Field | Default | Used for |
+|---|---|---|---|
+| Sender name | `sender_name` | empty (`EMAIL_FROM_NAME`) | `from_name` of every app user email |
+| Mark invited users as verified | `verify_invited_users` | on | `verify_email` of the invite's token: opening the link proves the address |
+| Invite link lifetime | `invite_link_days` | 7 days | `ttl_seconds` of the token, and `{{expires_in}}` |
+| Verification link lifetime | `verify_link_days` | 7 days | same |
+| Reset link lifetime | `reset_link_hours` | 1 hour | same |
+
+`workspaceSettings` returns the defaults only when the workspace has no row; a failed read is an error. `sendEmail` fills in
+`{{link}}`, `{{workspace}}`, `{{first_name}}` and `{{expires_in}}`: escaped in the body, plain in the subject. The "welcome"
+email goes out once, when `verify-email` answers `activated: true`.
+
+Emails are saved in `email_outbox` (`internal/providers/email/outbox.go`) and sent by 5 workers per server. A failed attempt is
+repeated after 1, 5, 15 and 60 minutes, unless the link would expire first or email-service answers 400. The body is emptied once
+an email is sent or has failed; rows are deleted after 7 days (sent) or 30 days (failed).
 
 ## Save the base part
 

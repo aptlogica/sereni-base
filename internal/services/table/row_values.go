@@ -154,8 +154,6 @@ func (s tableManagementService) insertRowValues(
 	createdBy,
 	updatedBy string,
 ) (dto.RecordResponse, error) {
-	// values of system columns (the import restores the id) are not cells: they are set by column name
-	values, system := splitSystemValues(values)
 	byName, err := s.rowValuesByName(ctx, schemaName, values)
 	if err != nil {
 		return dto.RecordResponse{}, err
@@ -181,9 +179,6 @@ func (s tableManagementService) insertRowValues(
 	data["last_modified_by"] = updatedBy
 	data["created_time"] = now
 	data["last_modified_time"] = now
-	for name, value := range system {
-		data[name] = value
-	}
 
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
 	record, err := s.repo.TableService.CreateRecord(tableName, data)
@@ -217,35 +212,6 @@ func WithDatabaseReason(result, cause error) error {
 	return app_errors.WithMessage(result, reason)
 }
 
-// splitSystemValues separates the values given for system columns (keys with constant.SystemValueKeyPrefix, followed
-// by the column name) from the cells, which are keyed by column id.
-func splitSystemValues(values map[string]interface{}) (cells, system map[string]interface{}) {
-	for key, value := range values {
-		if name, ok := strings.CutPrefix(key, constant.SystemValueKeyPrefix); ok {
-			if system == nil {
-				system = map[string]interface{}{}
-				cells = rvCellsWithoutSystem(values)
-			}
-			system[name] = value
-		}
-	}
-	if system == nil {
-		return values, nil
-	}
-	return cells, system
-}
-
-// rvCellsWithoutSystem copies the values that are not system values
-func rvCellsWithoutSystem(values map[string]interface{}) map[string]interface{} {
-	cells := make(map[string]interface{}, len(values)-1)
-	for k, v := range values {
-		if !strings.HasPrefix(k, constant.SystemValueKeyPrefix) {
-			cells[k] = v
-		}
-	}
-	return cells
-}
-
 // restorableSystemColumns are the system columns RestoreRowSystemValues may write
 var restorableSystemColumns = map[string]struct{}{
 	"created_time": {}, "last_modified_time": {}, "created_by": {}, "last_modified_by": {},
@@ -253,7 +219,7 @@ var restorableSystemColumns = map[string]struct{}{
 
 // RestoreRowSystemValues writes the created / modified time and user of a record exactly as given. It does not touch
 // the modified time or user itself, unlike a normal update. Used by the base import to restore the source columns.
-func (s tableManagementService) RestoreRowSystemValues(ctx context.Context, schemaName, modelID string, rowID int, values map[string]interface{}) error {
+func (s tableManagementService) RestoreRowSystemValues(ctx context.Context, schemaName, modelID string, rowID string, values map[string]interface{}) error {
 	model, err := s.modelService.GetModelByID(ctx, schemaName, modelID)
 	if err != nil {
 		return err
@@ -268,7 +234,7 @@ func (s tableManagementService) RestoreRowSystemValues(ctx context.Context, sche
 	if len(data) == 0 {
 		return nil
 	}
-	_, err = s.repo.TableService.UpdateRecord(fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias), rowID, data)
+	_, err = s.updateRowByKey(ctx, fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias), rowID, data)
 	return err
 }
 

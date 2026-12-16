@@ -86,7 +86,8 @@ func newMockAPI(t *testing.T, rateLimit int) *mockAPI {
 	r := gin.New()
 	r.UseRawPath = true
 	r.Use(middleware.RequestID())
-	platform.NewAPI(db, "public", writer, rateLimit).Register(r.Group("/api/v1"))
+	r.Use(withSecretKey)
+	platform.NewAPI(db, "public", writer, rateLimit).WithAccess(&fakeAccess{}).Register(r.Group("/api/v1"))
 	return &mockAPI{r: r, mock: mock, writer: writer}
 }
 

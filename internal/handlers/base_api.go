@@ -6,8 +6,11 @@
 package handlers
 
 import (
+	"context"
+
 	"github.com/aptlogica/sereni-base/internal/dto"
 	_ "github.com/aptlogica/sereni-base/internal/models" // swagger: models.ErrorResponse
+	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
 	"github.com/aptlogica/sereni-base/internal/utils/response"
 	responseConst "github.com/aptlogica/sereni-base/internal/utils/response/constants"
@@ -17,10 +20,22 @@ import (
 
 type BaseAPIHandler struct {
 	baseAPIService interfaces.BaseAPIService
+	login          AppLogin // nil: turning the API on sets up nothing else
 }
 
 func NewBaseAPIHandler(baseAPIService interfaces.BaseAPIService) *BaseAPIHandler {
 	return &BaseAPIHandler{baseAPIService: baseAPIService}
+}
+
+// AppLogin sets up app login for a base whose API is on
+type AppLogin interface {
+	EnsureLogin(ctx context.Context, schemaName, baseID, userID string) error
+}
+
+// WithAppLogin makes turning the base API on set up app login too, so /api/v1/{bs}/auth works at once
+func (h *BaseAPIHandler) WithAppLogin(login AppLogin) *BaseAPIHandler {
+	h.login = login
+	return h
 }
 
 // @Summary      Get the base API status
@@ -63,6 +78,12 @@ func (h *BaseAPIHandler) EnableBaseAPI(c *gin.Context) {
 	if err != nil {
 		response.CheckAndSendError(c, err)
 		return
+	}
+	if h.login != nil {
+		// The API is on either way; Developer > Overview shows app login's own status and can try again
+		if err := h.login.EnsureLogin(c, schemaName, c.Param("id"), c.GetString("user_id")); err != nil {
+			logger.Get().Error().Err(err).Str("base_id", c.Param("id")).Msg("could not set up app login for the base")
+		}
 	}
 	response.SendSuccess(c, responseConst.BaseAPISuccess.Enabled, out)
 }

@@ -2,29 +2,62 @@
 
 The base API lets your own apps, sites and scripts read and write the records in a SereniBase base over HTTP. Each base has its own API address. Workspaces, bases, tables and fields are still set up in the SereniBase app; the API works with the data inside them.
 
-> **Development only.** There is no authentication yet: anyone who knows a base's address can read and change its data. The API exists only when the server runs with `PUBLIC_API_OPEN_ACCESS=true`, and the server refuses to start that way when `SERVER_ENV=prod`. API keys come with the security stage.
+> **Every request needs an API key** of the base in the `X-Api-Key` header. Only the docs pages (`/docs`, `/redoc`, `/openapi.json`) are open, and they show table and field names.
 
 - Full reference: [openapi.yaml](openapi.yaml) (OpenAPI 3)
 - Design and decisions: [API_PLATFORM_FOUNDATION.md](../API_PLATFORM_FOUNDATION.md)
 
 ## 1. Turn it on
 
-1. In `.env`, set `PUBLIC_API_OPEN_ACCESS=true` and rebuild the backend (`docker compose up -d --build`).
-2. Enable the API for a base, either:
+1. Enable the API for a base, either:
    - in the app: the base's API settings (**Enable API**, for those who can update the base), or `POST /api/v1/base/{id}/api/enable`, or
    - at startup: `PUBLIC_API_SEED_WORKSPACES=<workspace-slug>` (comma-separated) enables every base of those workspaces; the log prints each address.
-3. Copy the **Base URL** shown in the Developer popup, e.g. `http://localhost:8080/api/v1/bs_8f3k2m9qx7`. The `bs_...` part never changes, even if the base is renamed or the API is turned off and on again.
+2. Copy the **Base URL** shown in the Developer popup, e.g. `http://localhost:8080/api/v1/bs_8f3k2m9qx7`. The `bs_...` part never changes, even if the base is renamed or the API is turned off and on again.
+3. Copy a key from **Developer > API keys**:
+   - a **public key** (`pk_live_…`) for apps. Roles & rules decide what it can do, and a table without rules is locked.
+   - a **secret key** (`sk_live_…`) for servers. It reads and writes every record, so keep it out of apps. Base management also needs its "schema changes" permission.
 
 ```bash
 export BASE=http://localhost:8080/api/v1/bs_8f3k2m9qx7
+export KEY=sk_live_...
+curl "$BASE/tables" -H "X-Api-Key: $KEY"
 ```
 
 Browser apps can call it from any site: CORS is open for the base API (`Access-Control-Allow-Origin: *`), with no cookies involved. For example, from any page's console:
 
 ```js
-const res = await fetch("http://localhost:8080/api/v1/bs_8f3k2m9qx7/tables");
+const res = await fetch("http://localhost:8080/api/v1/bs_8f3k2m9qx7/tables", { headers: { "X-Api-Key": "pk_live_..." } });
 console.log(await res.json(), res.headers.get("X-Request-Id"));
 ```
+
+The examples below leave the key out to stay short: add `-H "X-Api-Key: $KEY"` to each.
+
+### App login
+
+Your app's own users sign up and log in at the base's address. These calls work on every base whose API is on, with no switch of their own, and take the public key.
+
+| Call | Body | Does |
+|---|---|---|
+| `POST /auth/signup` | `email`, `password`, optional `first_name`, `last_name`, `attributes` | Creates a user, with the base's default roles |
+| `POST /auth/login` | `email`, `password` | Returns `access_token` and `refresh_token` |
+| `POST /auth/refresh` | `refresh_token` | Returns new tokens |
+| `POST /auth/logout` | `refresh_token` | Ends the session |
+| `GET /auth/userinfo` | | The user of the access token |
+| `GET /auth/user-profile` | | The fields sign-up takes |
+| `POST /auth/forgot-password` | `email` | Emails a reset link |
+| `POST /auth/resend-verification` | `email` | Emails the verification link again |
+| `POST /auth/password` | `token`, `new_password` | Sets a password with a link's token |
+| `POST /auth/verify-email` | `token` | Verifies the email with a link's token |
+
+```bash
+curl -X POST "$BASE/auth/login" -H "X-Api-Key: pk_live_..." -H "Content-Type: application/json" \
+  -d '{"email": "asha@example.com", "password": "..."}'
+curl "$BASE/tables/Orders/records" -H "X-Api-Key: pk_live_..." -H "Authorization: Bearer <access_token>"
+```
+
+- Emails link to the base's first redirect address (**Developer > Login settings**). Without one, sign-up with email verification and password resets answer `409 no_redirect_address`.
+- `expand` and filters such as `Customer.Country` also need read access to the linked table.
+- Rules that give **own rows** only are refused with `403` for now: rows have no owner yet.
 
 ## 2. Find your tables and fields
 
@@ -284,10 +317,10 @@ curl -X POST "$BASE/tables/Orders/records" -H "Content-Type: application/json" \
 Base management lets your **server** create, change and delete tables, columns, constraints and the primary key. It is **off by default**:
 
 1. An owner or co-owner turns it on for the base in the Developer popup (**Base management API**), or with `PATCH /api/v1/base/{id}/api/settings` and `{"base_management": {"enabled": true}}`.
-2. There is no secret key check yet: like the rest of the base API, the write routes run without authentication, and only when the server runs with `PUBLIC_API_OPEN_ACCESS=true` (dev only). A secret key will be required once the security work lands.
+2. Use a secret key with the "schema changes" permission. Any other key gets `403 forbidden`.
 3. Writes are made in the name of the user who turned the feature on (the base owner if that user has left). Only one schema change per base runs at a time (`503 unavailable` if one is still running after 30 seconds).
 
-While the feature is off, the write routes answer `403 feature_disabled`, and the base's `/docs`, `/redoc` and `/openapi.json` do not list them.
+While the feature is off, the write routes answer `403 feature_disabled`, and the base's `/docs`, `/redoc` and `/openapi.json` do not list them. `GET /tables`, `GET /tables/{table}` and `GET /tables/{table}/columns` are listed under Base management too, so they are hidden with it, but they keep working while it is off, with any key the rules allow to read.
 
 | Method and path | What it does |
 |---|---|
@@ -399,7 +432,10 @@ Rules worth knowing:
 | `internal_error` | 500 | Server error; quote `meta.request_id` when reporting it. If an automation on the table failed, the message says so: check the table's automations |
 | `query_timeout` | 503 | A read ran longer than 10 seconds and was stopped; narrow the filter or search, expand fewer fields, or ask for a smaller page |
 | `schema_changed` | 409 | A field or table used by the request was changed or deleted in the app while the request was being answered; try again |
-| `forbidden` | 403 | Reserved for the secret key check of the security work; not returned yet |
+| `unauthorized` | 401 | No API key, or one that isn't valid for this base |
+| `invalid_token` | 401 | The user's access token is wrong or expired; refresh it |
+| `invalid_credentials` | 401 | Wrong email or password |
+| `forbidden` | 403 | The access rules don't allow this, or the key may not change the schema |
 | `feature_disabled` | 403 | Base management is off for this base; turn it on in the Developer settings |
 | `system_column` | 403 | System columns can't be changed, moved or deleted |
 | `in_use` | 409 | Other tables, constraints or lookups depend on what you are deleting (`details` lists them) |

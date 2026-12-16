@@ -9,12 +9,19 @@ import (
 	"context"
 
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/platform"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
 )
 
 // Developer is every Developer screen's backend: Overview (Service) and screens 2 to 9
 type Developer interface {
 	Service
+
+	// The base API itself: keys, rules and sign-in of every request
+	platform.AccessService
+	// EnsureLogin sets up app login for a base whose API is on; EnsureLogins does so for all of them
+	EnsureLogin(ctx context.Context, schemaName, baseID, userID string) error
+	EnsureLogins(ctx context.Context, schemaName string)
 
 	// Screen 2: API keys
 	ListKeys(ctx context.Context, schemaName, baseID string) ([]dto.APIKey, error)

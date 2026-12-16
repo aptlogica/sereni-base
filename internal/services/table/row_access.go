@@ -79,7 +79,6 @@ func withRowKey(key rowkey.Key, record map[string]interface{}) map[string]interf
 	return record
 }
 
-
 // withRowKeys adds the row key to every record
 func withRowKeys(key rowkey.Key, records []map[string]interface{}) []map[string]interface{} {
 	for _, r := range records {

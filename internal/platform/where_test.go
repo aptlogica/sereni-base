@@ -65,6 +65,8 @@ func (l *fakeLinks) matching(_ *field, cond filterTerm, limit int) ([]string, in
 	return arrays, n, nil
 }
 
+func (l *fakeLinks) allowRead(*field) error { return nil }
+
 var testLinks linkResolver = &fakeLinks{matches: 2}
 
 // whereSQL returns the WHERE part of the list query and its arguments, without limit

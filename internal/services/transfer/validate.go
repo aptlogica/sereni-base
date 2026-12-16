@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/aptlogica/sereni-base/internal/dto"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -485,8 +487,9 @@ func (c *cellChecker) checkUniqueID(tkey string, val interface{}, where string) 
 func checkSourceValue(f dto.BaseExportField, val interface{}, where string, problems *problemList) {
 	switch f.ColumnName {
 	case "id":
-		if n := numericID(val); n < 1 || n != math.Trunc(n) {
-			problems.add("%s: the id must be a whole number above 0", where)
+		// a uuid, or the number of a file exported before ids were uuids
+		if n := numericID(val); uuid.Validate(cellKey(val)) != nil && (n < 1 || n != math.Trunc(n)) {
+			problems.add("%s: the id must be a uuid or a whole number above 0", where)
 		}
 	case "created_time", "last_modified_time":
 		text, _ := val.(string)

@@ -61,13 +61,20 @@ func (s tableManagementService) keyFields(ctx context.Context, schemaName string
 
 // checkKeyValues rejects saving key fields (new values by column name) that are empty or that make the record's
 // key equal to another record's, naming the fields or the record that already holds the key. rowID 0 checks a
-// new record, which must have every key field. Other fields, and tables keyed by id alone, are not checked.
+// new record, which must have every key field; id counts as one when people enter it (a manual uuid field). Other
+// fields, and tables keyed by a generated id alone, are not checked.
 func (s tableManagementService) checkKeyValues(ctx context.Context, schemaName string, model tenant.Model, rowID string, values map[string]interface{}) error {
 	keyCols, err := s.primaryKeyColumns(ctx, schemaName, model.Alias)
-	if err != nil || len(keyCols) == 0 || slices.Equal(keyCols, []string{constant.PrimaryKeyIDColumn}) {
+	if err != nil || len(keyCols) == 0 {
 		return err
 	}
 	insert := strings.TrimSpace(rowID) == ""
+	// Generated ids are already in values, so only a missing one needs a look at the field's settings
+	idMissing := insert && slices.Contains(keyCols, constant.PrimaryKeyIDColumn) &&
+		isEmptyKeyValue(values[constant.PrimaryKeyIDColumn]) && s.idIsManual(ctx, schemaName, model)
+	if !idMissing && slices.Equal(keyCols, []string{constant.PrimaryKeyIDColumn}) {
+		return nil
+	}
 	changed := insert
 	for _, c := range keyCols {
 		if _, ok := values[c]; ok {
@@ -79,11 +86,11 @@ func (s tableManagementService) checkKeyValues(ctx context.Context, schemaName s
 	}
 	fields := s.keyFields(ctx, schemaName, model, keyCols)
 
-	// A new record needs every key field except id, which the database assigns; an update only the ones it changes
+	// A new record needs every key field except an id the system assigns; an update only the ones it changes
 	var empty []string
 	for _, c := range keyCols {
 		v, given := values[c]
-		if c == constant.PrimaryKeyIDColumn && !given {
+		if c == constant.PrimaryKeyIDColumn && !given && !idMissing {
 			continue
 		}
 		if (given || insert) && isEmptyKeyValue(v) {
@@ -94,6 +101,22 @@ func (s tableManagementService) checkKeyValues(ctx context.Context, schemaName s
 		return keyMissingError(empty, fields)
 	}
 	return s.checkKeyClash(ctx, schemaName, model, rowID, keyCols, fields, values)
+}
+
+// idIsManual reports whether people enter the table's id: a uuid field that is not auto-generated. The number id of
+// older tables is assigned by the database.
+func (s tableManagementService) idIsManual(ctx context.Context, schemaName string, model tenant.Model) bool {
+	columns, err := s.columnsService.GetColumnByModelID(ctx, schemaName, model.ID.String())
+	if err != nil {
+		return false
+	}
+	for _, col := range columns {
+		if col.ColumnName == constant.PrimaryKeyIDColumn {
+			cfg, _ := dto.IDGenerationFromMeta(col.Meta)
+			return col.UIDT == constant.UIDTUUID && cfg.Mode != constant.IDModeAuto
+		}
+	}
+	return false
 }
 
 // checkKeyClash rejects a record whose key equals another record's, naming the record that already holds it

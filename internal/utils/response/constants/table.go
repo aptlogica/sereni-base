@@ -178,7 +178,7 @@ var TableError = struct {
 	DisplayColumnInUse:             "TBL_1082",
 	FieldValueRequired:             "TBL_1083",
 	InvalidFieldValue:              "TBL_1084",
-	ColumnTitleInvalid:             "TBL_1083",
+	ColumnTitleInvalid:             "TBL_1085",
 }
 
 var TableErrorCodes = map[ResponseCode]MetaResponse{
@@ -591,6 +591,7 @@ var TableErrorCodes = map[ResponseCode]MetaResponse{
 		HTTPStatus:  http.StatusBadRequest,
 		Message:     "Value not allowed",
 		Description: "The value doesn't fit the field's settings, e.g. an option the field doesn't have or an invalid email",
+	},
 	TableError.ColumnTitleInvalid: {
 		HTTPStatus:  http.StatusBadRequest,
 		Message:     "Invalid column title",
@@ -632,7 +633,7 @@ var TableSuccess = struct {
 	RemoveFormattingDate               ResponseCode
 	RemoveFormattingCustom             ResponseCode
 	RemoveDuplicates                   ResponseCode
-	ColumnSplit                  	   ResponseCode
+	ColumnSplit                        ResponseCode
 	MergeColumns                       ResponseCode
 	ExtractSubstring                   ResponseCode
 	ViewCreated                        ResponseCode

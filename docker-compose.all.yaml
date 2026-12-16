@@ -95,8 +95,12 @@ services:
       SMTP_USERNAME: ${EMAIL_SMTP_USERNAME}
       SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD}
       FROM_EMAIL: ${EMAIL_FROM_EMAIL}
-    ports:
-      - "${EMAIL_PORT}:${EMAIL_PORT}"
+      FROM_NAME: ${EMAIL_FROM_NAME:-}
+      SMTP_TLS_MODE: ${EMAIL_SMTP_TLS_MODE:-starttls}
+      EMAIL_API_KEY: ${EMAIL_API_KEY:-}
+    # Not published: only serenibase calls it
+    expose:
+      - "${EMAIL_PORT}"
     networks:
       - serenibase-network
 

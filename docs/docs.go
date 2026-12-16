@@ -8039,6 +8039,87 @@ const docTemplate = `{
                 }
             }
         },
+        "/user/resend-invite": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Emails a new invitation link to a member who hasn't accepted yet. The earlier link stops working.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Send a member's invitation again",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "User ID to invite again",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ResendInviteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Invitation queued",
+                        "schema": {
+                            "$ref": "#/definitions/models.SuccessResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request — missing user_id",
+                        "schema": {
+                            "$ref": "#/definitions/models.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized — invalid token",
+                        "schema": {
+                            "$ref": "#/definitions/models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden — insufficient privileges",
+                        "schema": {
+                            "$ref": "#/definitions/models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found — user not found",
+                        "schema": {
+                            "$ref": "#/definitions/models.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict — the user has no open invitation",
+                        "schema": {
+                            "$ref": "#/definitions/models.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable — the email could not be queued",
+                        "schema": {
+                            "$ref": "#/definitions/models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/user/roles-and-access/{id}": {
             "get": {
                 "security": [
@@ -10165,6 +10246,10 @@ const docTemplate = `{
                 "last_name": {
                     "type": "string"
                 },
+                "pending_reason": {
+                    "description": "invite or signup, when pending and known",
+                    "type": "string"
+                },
                 "roles": {
                     "description": "Roles on the base asked for (base_id), when one was",
                     "type": "array",
@@ -10204,7 +10289,19 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "last_email": {
+                    "description": "LastEmail is the newest email sent to the user, while it is remembered (sent: 7 days, failed: 30 days)",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserEmail"
+                        }
+                    ]
+                },
                 "last_name": {
+                    "type": "string"
+                },
+                "pending_reason": {
+                    "description": "invite or signup, when pending and known",
                     "type": "string"
                 },
                 "roles": {
@@ -10221,6 +10318,23 @@ const docTemplate = `{
                     }
                 },
                 "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppUserEmail": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "description": "when it was sent or failed, or queued",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "verify_email, reset_password, welcome or invite",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "queued, sent or failed",
                     "type": "string"
                 }
             }
@@ -12163,6 +12277,17 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.ResendInviteRequest": {
+            "type": "object",
+            "required": [
+                "user_id"
+            ],
+            "properties": {
+                "user_id": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.ResendOTPRequest": {
             "type": "object",
             "required": [
@@ -12863,6 +12988,10 @@ const docTemplate = `{
                 "access_token_minutes": {
                     "type": "integer"
                 },
+                "invite_link_days": {
+                    "description": "1 to 30",
+                    "type": "integer"
+                },
                 "lockout_failures": {
                     "type": "integer"
                 },
@@ -12877,6 +13006,10 @@ const docTemplate = `{
                 },
                 "require_letter_and_digit": {
                     "type": "boolean"
+                },
+                "reset_link_hours": {
+                    "description": "1 to 72",
+                    "type": "integer"
                 },
                 "sender_name": {
                     "type": "string"
@@ -12895,6 +13028,13 @@ const docTemplate = `{
                 },
                 "user_profile": {
                     "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserProfile"
+                },
+                "verify_invited_users": {
+                    "type": "boolean"
+                },
+                "verify_link_days": {
+                    "description": "1 to 30",
+                    "type": "integer"
                 }
             }
         },
@@ -13351,6 +13491,9 @@ const docTemplate = `{
                 "access_token_minutes": {
                     "type": "integer"
                 },
+                "invite_link_days": {
+                    "type": "integer"
+                },
                 "lockout_failures": {
                     "description": "0 = off",
                     "type": "integer"
@@ -13367,6 +13510,9 @@ const docTemplate = `{
                 },
                 "require_letter_and_digit": {
                     "type": "boolean"
+                },
+                "reset_link_hours": {
+                    "type": "integer"
                 },
                 "sender_name": {
                     "type": "string"
@@ -13385,6 +13531,13 @@ const docTemplate = `{
                 },
                 "user_profile": {
                     "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserProfile"
+                },
+                "verify_invited_users": {
+                    "description": "setting a password from the invite verifies the email",
+                    "type": "boolean"
+                },
+                "verify_link_days": {
+                    "type": "integer"
                 }
             }
         },

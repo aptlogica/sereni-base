@@ -143,13 +143,18 @@ func (f *fakeDB) CreateTableWithDefaultsImport(_ context.Context, req dto.Create
 		title string
 		uidt  string
 		order float64
-	}{{"Id", "number", 0}, {"Created Time", "datetime", 2}, {"Last Modified Time", "datetime", 3}, {"Created By", "text", 4}}
+	}{{"Id", "uuid", 0}, {"Created Time", "datetime", 2}, {"Last Modified Time", "datetime", 3}, {"Created By", "text", 4}}
 	for _, s := range system {
 		f.columns[id] = append(f.columns[id], dto.ColumnResponse{
-			DT: map[string]string{"number": "BIGSERIAL", "datetime": "TIMESTAMP", "text": "TEXT"}[s.uidt],
+			DT: map[string]string{"uuid": "UUID", "datetime": "TIMESTAMP", "text": "TEXT"}[s.uidt],
 			ID: uuid.New(), ModelID: m.ID, BaseID: baseID, Title: s.title, ColumnName: columnName(s.title),
 			UIDT: s.uidt, System: ptr(true), Deleted: ptr(false), OrderIndex: ptr(s.order), Meta: map[string]interface{}{},
 		})
+		if s.uidt == "uuid" {
+			// like the real service, the id is an ordinary auto uuid field, not a system one
+			id := &f.columns[id][len(f.columns[id])-1]
+			id.System, id.Meta = ptr(false), map[string]interface{}{"idGeneration": map[string]interface{}{"mode": "auto", "version": "v7"}}
+		}
 	}
 	view := dto.ViewResponse{ID: uuid.New(), ModelID: m.ID, BaseID: baseID, Title: "Default Grid View", Type: "grid", OrderIndex: ptr(0.0), Meta: &map[string]interface{}{}}
 	f.views[id] = append(f.views[id], view)
@@ -378,7 +383,7 @@ func (f *fakeDB) CreateRowsWithValues(ctx context.Context, _, modelID string, ro
 // txBuildRow stores one row of CreateRowsWithValues and returns it.
 func (f *fakeDB) txBuildRow(modelID string, in map[string]interface{}) (map[string]interface{}, error) {
 	f.nextRow[modelID]++
-	row := map[string]interface{}{"id": f.nextRow[modelID]}
+	row := map[string]interface{}{"id": uuid.Must(uuid.NewV7()).String()}
 	for colID, val := range in {
 		if err := f.txPutValue(modelID, row, colID, val); err != nil {
 			return nil, err
@@ -386,6 +391,9 @@ func (f *fakeDB) txBuildRow(modelID string, in map[string]interface{}) (map[stri
 	}
 	// the system fills in an auto uuid field for every new row
 	for _, col := range f.columns[modelID] {
+		if col.ColumnName == "id" {
+			continue // given above
+		}
 		if isAutoUUIDColumn(col) {
 			row[col.ColumnName] = uuid.NewString()
 		}
@@ -395,14 +403,6 @@ func (f *fakeDB) txBuildRow(modelID string, in map[string]interface{}) (map[stri
 }
 
 func (f *fakeDB) txPutValue(modelID string, row map[string]interface{}, colID string, val interface{}) error {
-	// like the real service: the import can give the id of a row
-	if name, ok := strings.CutPrefix(colID, "@system:"); ok {
-		row[name] = val
-		if n, isInt := val.(int); isInt && n > f.nextRow[modelID] {
-			f.nextRow[modelID] = n
-		}
-		return nil
-	}
 	col, ok := f.columnByID(colID)
 	if !ok || col.ModelID.String() != modelID {
 		return fmt.Errorf("unknown column %s", colID)
@@ -463,17 +463,18 @@ func (f *fakeDB) cell(modelID string, row int, title string) interface{} {
 }
 
 // addRow adds a row; values are keyed by column title.
-func (f *fakeDB) addRow(modelID, _ string, vals map[string]interface{}) int {
+func (f *fakeDB) addRow(modelID, _ string, vals map[string]interface{}) string {
 	f.nextRow[modelID]++
-	row := map[string]interface{}{"id": f.nextRow[modelID]}
+	id := uuid.Must(uuid.NewV7()).String()
+	row := map[string]interface{}{"id": id}
 	for title, v := range vals {
 		row[f.colByTitle(modelID, title).ColumnName] = v
 	}
 	f.rows[modelID] = append(f.rows[modelID], row)
-	return f.nextRow[modelID]
+	return id
 }
 
-func (f *fakeDB) rowByID(modelID string, id int) map[string]interface{} {
+func (f *fakeDB) rowByID(modelID string, id string) map[string]interface{} {
 	for _, r := range f.rows[modelID] {
 		if r["id"] == id {
 			return r
@@ -831,14 +832,14 @@ func isAutoUUIDColumn(col dto.ColumnResponse) bool {
 }
 
 // RestoreRowSystemValues writes system columns of a row as they are, like the real service.
-func (f *fakeDB) RestoreRowSystemValues(_ context.Context, _, modelID string, rowID int, values map[string]interface{}) error {
+func (f *fakeDB) RestoreRowSystemValues(_ context.Context, _, modelID string, rowID string, values map[string]interface{}) error {
 	for _, row := range f.rows[modelID] {
-		if id, _ := row["id"].(int); id == rowID {
+		if row["id"] == rowID {
 			for k, v := range values {
 				row[k] = v
 			}
 			return nil
 		}
 	}
-	return fmt.Errorf("no row %d", rowID)
+	return fmt.Errorf("no row %s", rowID)
 }

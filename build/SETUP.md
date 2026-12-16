@@ -101,9 +101,11 @@ AUTH_JWT_SECRET=replace-with-a-strong-random-secret
 
 EMAIL_SMTP_HOST=your_email_host
 EMAIL_SMTP_PORT=587
+EMAIL_SMTP_TLS_MODE=starttls   # implicit for port 465
 EMAIL_SMTP_USERNAME=your_email@gmail.com
 EMAIL_SMTP_PASSWORD=your_app_password
 EMAIL_FROM_EMAIL=your_email@gmail.com
+EMAIL_API_KEY=replace-with-a-strong-random-secret
 ```
 
 Then run:
@@ -132,9 +134,12 @@ These are prompted and configured when you run `make setup`:
 | `AUTH_JWT_SECRET` | Auto-generated | JWT signing secret | Authentication setup |
 | `EMAIL_SMTP_HOST` | `your_email_host` | SMTP server host | Email setup |
 | `EMAIL_SMTP_PORT` | `587` | SMTP server port | Email setup |
+| `EMAIL_SMTP_TLS_MODE` | `starttls` | `starttls` (port 587) or `implicit` (port 465) | Set from the port |
 | `EMAIL_SMTP_USERNAME` | (required) | SMTP username | Email setup |
 | `EMAIL_SMTP_PASSWORD` | (required) | SMTP password | Email setup |
 | `EMAIL_FROM_EMAIL` | Same as username | Sender email | Email setup |
+| `EMAIL_FROM_NAME` | (empty) | Sender name of emails that don't set their own | - |
+| `EMAIL_API_KEY` | Auto-generated | Secret shared by serenibase and email-service | - |
 | `STORAGE_DRIVER` | `RustFS` | Storage driver (local/RustFS/s3) | Storage setup |
 | `STORAGE_DEV_PATH` | `./uploads` | Local storage path | Storage setup (if local) |
 | `STORAGE_RustFS_ENDPOINT` | `RustFS:9000` | RustFS endpoint | Storage setup (if RustFS) |
@@ -347,7 +352,7 @@ Default login credentials will be displayed at the end of setup.
 | Health Check | `http://localhost:8080/api/v1/health` | API health status |
 | RustFS Console | `http://localhost:9001` | Object storage admin |
 | Auth Service | `http://localhost:8081` | JWT authentication |
-| Email Service | `http://localhost:8082` | Email notifications |
+| Email Service | internal only | Email notifications |
 | Storage Service | `http://localhost:8083` | File storage API |
 | Antivirus Service | `http://localhost:8084` | Malware scanning |
 

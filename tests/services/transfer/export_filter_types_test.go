@@ -188,8 +188,10 @@ func TestExportRowFilterByLink(t *testing.T) {
 		{"is not equal", `["2"]`, "Globex"},
 		{"does not contains any of", `["2"]`, "Globex"}, // the spelling of the table view's filter builder
 	}
+	// the numbers in the cases stand for the first and second customer; the app sends their ids
+	ids := strings.NewReplacer(`"1"`, `"`+cellText(c.db.rows[c.customers][0]["id"])+`"`, `"2"`, `"`+cellText(c.db.rows[c.customers][1]["id"])+`"`)
 	for _, tc := range cases {
-		if got := names(tc.op, tc.value); got != tc.want {
+		if got := names(tc.op, ids.Replace(tc.value)); got != tc.want {
 			t.Errorf("Referrals %s %q: got %q, want %q", tc.op, tc.value, got, tc.want)
 		}
 	}
@@ -203,7 +205,7 @@ func TestExportRowFilterByLinkSeesTheStoredTargetTable(t *testing.T) {
 	ctx := context.Background()
 	orders := columnID(t, c, c.customers, "Orders")
 	amount := columnID(t, c, c.orders, "Amount")
-	byLink := dto.ExportTableFilter{Conditions: []dto.ExportFilterCondition{{Column: orders, Operator: "contains any of", Value: `["2"]`}}}
+	byLink := dto.ExportTableFilter{Conditions: []dto.ExportFilterCondition{{Column: orders, Operator: "contains any of", Value: `["` + cellText(c.db.rows[c.orders][1]["id"]) + `"]`}}}
 
 	customers := func(opts dto.ExportBaseOptions) (string, *dto.BaseExportFile) {
 		opts.IncludeData = true

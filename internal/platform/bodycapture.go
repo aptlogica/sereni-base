@@ -35,7 +35,8 @@ const (
 )
 
 // builtinRedactFields are always masked; PUBLIC_API_LOG_REDACT_FIELDS adds to them
-var builtinRedactFields = []string{"password", "token", "secret", "authorization", "api_key", "access_key"}
+var builtinRedactFields = []string{"password", "token", "secret", "authorization", "api_key", "access_key",
+	"new_password", "access_token", "refresh_token", "id_token"}
 
 // bodyPolicy says which bodies are captured, how much of them, and what is masked
 type bodyPolicy struct {

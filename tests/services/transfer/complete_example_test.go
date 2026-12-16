@@ -187,7 +187,7 @@ func completeBase(t *testing.T) (db *fakeDB, baseID string) {
 	view("Projects", "Project calendar", "calendar", 4, map[string]interface{}{"date_field_id": find("Projects", "Start").ID.String()})
 
 	// ---- rows
-	row := func(table string, values map[string]interface{}) int {
+	row := func(table string, values map[string]interface{}) string {
 		return db.addRow(model(table).String(), "", values)
 	}
 	pdf := func(name string) []interface{} {
@@ -219,18 +219,18 @@ func completeBase(t *testing.T) (db *fakeDB, baseID string) {
 		"Attachment": pdf("all-types.pdf"), "Formula": "19.345",
 	})
 
-	linkRows := func(table string, col dto.ColumnResponse, pairs [][2]int) {
+	linkRows := func(table string, col dto.ColumnResponse, pairs [][2]string) {
 		for _, p := range pairs {
 			_, err := db.UpdateRawDataForLinks(ctx, "s", dto.UpdateRowDataLinksRequest{ModelID: model(table).String(), ColumnId: col.ID.String(), SourceRowId: p[0], TargetRowId: p[1], Action: "link"})
 			must(t, err)
 		}
 	}
-	linkRows("Customers", orders, [][2]int{{c1, o1}, {c1, o2}, {c2, o3}})
-	linkRows("Customers", profile, [][2]int{{c1, p1}, {c2, p2}})
-	linkRows("Customers", referrals, [][2]int{{c1, c2}, {c1, c3}})
-	linkRows("Customers", friends, [][2]int{{c1, c2}, {c2, c3}})
-	linkRows("Customers", partner, [][2]int{{c1, c2}})
-	linkRows("Orders", orderTags, [][2]int{{o1, t1}, {o1, t2}, {o2, t1}, {o3, t2}})
+	linkRows("Customers", orders, [][2]string{{c1, o1}, {c1, o2}, {c2, o3}})
+	linkRows("Customers", profile, [][2]string{{c1, p1}, {c2, p2}})
+	linkRows("Customers", referrals, [][2]string{{c1, c2}, {c1, c3}})
+	linkRows("Customers", friends, [][2]string{{c1, c2}, {c2, c3}})
+	linkRows("Customers", partner, [][2]string{{c1, c2}})
+	linkRows("Orders", orderTags, [][2]string{{o1, t1}, {o1, t2}, {o2, t1}, {o3, t2}})
 
 	// ---- constraints
 	cons := fakeConstraints{db: db}

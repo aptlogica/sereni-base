@@ -87,10 +87,12 @@ func NewAuthManagementService(
 	}
 }
 
-func (s *authManagementService) sendOtpViaEmail(email string) {
+func (s *authManagementService) sendOtpViaEmail(userID, email string) {
 	otp := s.otpProviderService.Generate(email)
 	emailData := s.emailTemplateService.EmailVerificationOTPBody(otp)
-	s.emailProviderService.Enqueue(emailProvider.EmailJob{To: email, Subject: emailData.Subject, Body: emailData.Body})
+	// Enqueue logs its own errors
+	_ = s.emailProviderService.Enqueue(emailProvider.EmailJob{To: email, Subject: emailData.Subject, Body: emailData.Body,
+		Kind: emailProvider.KindMemberOTP, UserID: userID, ExpiresAt: time.Now().Add(emailProvider.MemberOTPTTL)})
 }
 
 func (a *authManagementService) RegisterOwner(ctx context.Context, req dto.RegisterRequest) (dto.LoginResponse, error) {
@@ -335,7 +337,7 @@ func (a *authManagementService) ResendOTP(ctx context.Context, req dto.ResendOTP
 		return app_errors.EmailAlreadyVerified
 	}
 
-	a.sendOtpViaEmail(user.Email)
+	a.sendOtpViaEmail(user.ID.String(), user.Email)
 
 	return nil
 }
@@ -409,7 +411,7 @@ func (a *authManagementService) ForgotPassword(ctx context.Context, req dto.Forg
 		"user_id": user.ID.String(),
 	}
 
-	token, err := helpers.GenerateCustomJWT(tokenAttrs, user.ID.String(), 259200)
+	token, err := helpers.GenerateCustomJWT(tokenAttrs, user.ID.String(), int64(emailProvider.MemberResetTTL.Seconds()))
 	if err != nil {
 		return err
 	}
@@ -436,7 +438,8 @@ func (a *authManagementService) ForgotPassword(ctx context.Context, req dto.Forg
 	resetLink := fmt.Sprintf(resetURLTemplate, token) // Use token directly
 	emailData := a.emailTemplateService.PasswordResetBody(resetLink)
 
-	a.emailProviderService.Enqueue(emailProvider.EmailJob{To: user.Email, Subject: emailData.Subject, Body: emailData.Body})
+	_ = a.emailProviderService.Enqueue(emailProvider.EmailJob{To: user.Email, Subject: emailData.Subject, Body: emailData.Body,
+		Kind: emailProvider.KindMemberReset, UserID: user.ID.String(), ExpiresAt: time.Now().Add(emailProvider.MemberResetTTL)})
 
 	return nil
 }
@@ -582,10 +585,31 @@ func (a *authManagementService) AddUser(ctx context.Context, schema string, user
 		return tenant.User{}, err
 	}
 
-	// Send invitation email
-	a.sendInvitationEmail(user, token)
+	// Send invitation email. The user exists now, so a failure doesn't fail the request: the invite can be sent again.
+	_ = a.sendInvitationEmail(user, token)
 
 	return user, nil
+}
+
+// ResendInvite makes a new invitation link for a member who hasn't accepted yet and emails it. The old link stops
+// working.
+func (a *authManagementService) ResendInvite(ctx context.Context, schema string, userID string, reqBy string) error {
+	user, err := a.userManagementService.GetUserByID(ctx, schema, userID)
+	if err != nil {
+		return err
+	}
+	if user.Status != "pending" || user.EmailVerified {
+		return app_errors.UserNotPending
+	}
+	token, err := a.generateInvitationToken(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if err := a.sendInvitationEmail(user, token); err != nil {
+		return app_errors.EmailNotQueued
+	}
+	logger.Get().Info().Str("user_id", userID).Str("requested_by", reqBy).Msg("invitation sent again")
+	return nil
 }
 
 func (a *authManagementService) validateEmailAvailability(ctx context.Context, schema string, email string) error {
@@ -620,7 +644,7 @@ func (a *authManagementService) generateInvitationToken(ctx context.Context, use
 		"user_id": userID,
 	}
 
-	token, err := helpers.GenerateCustomJWT(tokenAttrs, userID, 259200)
+	token, err := helpers.GenerateCustomJWT(tokenAttrs, userID, int64(emailProvider.MemberInviteTTL.Seconds()))
 	if err != nil {
 		return "", err
 	}
@@ -672,7 +696,7 @@ func (a *authManagementService) handleMembershipSetup(ctx context.Context, schem
 	return nil
 }
 
-func (a *authManagementService) sendInvitationEmail(user tenant.User, token string) {
+func (a *authManagementService) sendInvitationEmail(user tenant.User, token string) error {
 	resetURLTemplate := appConfig.AppConfig.Auth.ResetPasswordURL
 	if resetURLTemplate == "" {
 		resetURLTemplate = "http://localhost:5050/reset-password?token=%s"
@@ -681,7 +705,8 @@ func (a *authManagementService) sendInvitationEmail(user tenant.User, token stri
 
 	emailData := a.emailTemplateService.PlatformInvitationBody(user.FirstName, "SereniBase", resetLink)
 
-	a.emailProviderService.Enqueue(emailProvider.EmailJob{To: user.Email, Subject: emailData.Subject, Body: emailData.Body})
+	return a.emailProviderService.Enqueue(emailProvider.EmailJob{To: user.Email, Subject: emailData.Subject, Body: emailData.Body,
+		Kind: emailProvider.KindMemberInvite, UserID: user.ID.String(), ExpiresAt: time.Now().Add(emailProvider.MemberInviteTTL)})
 }
 
 // EditUser updates user details with support for profile, avatar, membership, and co-owner status changes
@@ -1184,7 +1209,7 @@ func (a *authManagementService) RemoveUserFromWorkspace(ctx context.Context, sch
 	}
 
 	emailData := a.emailTemplateService.RemovedFromWorkspaceBody(workspaceLabel)
-	a.emailProviderService.Enqueue(emailProvider.EmailJob{To: user.Email, Subject: emailData.Subject, Body: emailData.Body})
+	_ = a.emailProviderService.Enqueue(emailProvider.EmailJob{To: user.Email, Subject: emailData.Subject, Body: emailData.Body, Kind: emailProvider.KindMemberAccess})
 
 	return nil
 }
@@ -1231,7 +1256,7 @@ func (a *authManagementService) RemoveUserFromBase(ctx context.Context, schema s
 	}
 
 	emailData := a.emailTemplateService.RemovedFromWorkspaceBody(baseLabel)
-	a.emailProviderService.Enqueue(emailProvider.EmailJob{To: user.Email, Subject: emailData.Subject, Body: emailData.Body})
+	_ = a.emailProviderService.Enqueue(emailProvider.EmailJob{To: user.Email, Subject: emailData.Subject, Body: emailData.Body, Kind: emailProvider.KindMemberAccess})
 
 	return nil
 }

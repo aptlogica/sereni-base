@@ -60,7 +60,7 @@ type Handlers struct {
 	BaseAPILogs     *handlers.BaseAPILogsHandler
 	AppAuth         *handlers.AppAuthHandler
 	Developer       *handlers.DeveloperHandler
-	// PublicAPI serves /api/v1/{bs}; registered only when PUBLIC_API_OPEN_ACCESS is on
+	// PublicAPI serves /api/v1/{bs}; it checks API keys and access rules itself
 	PublicAPI *platform.API
 }
 
@@ -137,8 +137,8 @@ func Setup(cfg *config.Config,
 		setupAssetRoutes(private, handlerGroups, middlewareGroups)
 	}
 
-	// Base public API (/api/v1/{bs}); no authentication yet, so only when open access is on (never in prod)
-	if cfg.PublicAPI.OpenAccess && handlerGroups.PublicAPI != nil {
+	// Base public API (/api/v1/{bs}); it has its own checks (API keys and access rules), not the app's JWT
+	if handlerGroups.PublicAPI != nil {
 		handlerGroups.PublicAPI.Register(api)
 	}
 	// Unknown /api/v1/bs_... paths get the public API's 404 envelope; everything else keeps gin's plain 404
@@ -206,6 +206,11 @@ func setupUserRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
 				middlewares.AccessMemberService, "").Middleware(),
 			handlers.Auth.AddUser)
+		user.POST("/resend-invite",
+			middleware.NewRoleGuard(
+				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
+				middlewares.AccessMemberService, "").Middleware(),
+			handlers.Auth.ResendInvite)
 		user.POST("/edit",
 			middleware.NewRoleGuard(
 				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
@@ -418,7 +423,6 @@ func setupBaseRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Delete, baseParam),
 			handlers.Base.DeleteBase)
 
-
 		// Base public API: any member sees the status; only those who can update the base turn it on
 		base.GET("/:id/api",
 			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Read, baseParam),
@@ -487,7 +491,6 @@ func setupBaseRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 			objectGuard(middlewares, appConstant.ResourceCodes.Records, appConstant.ActionCodes.Export, baseParam),
 			automationsAccess(middlewares, appConstant.ActionCodes.Read),
 			handlers.BaseTransfer.ExportDependencies)
-
 
 		// All access operations
 		base.GET("/:id", baseAccess, handlers.Base.GetBaseByID)

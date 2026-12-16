@@ -41,6 +41,7 @@ type Realm struct {
 type UpdateRealmRequest struct {
 	DisplayName *string        `json:"display_name,omitempty"`
 	Settings    map[string]any `json:"settings,omitempty"`
+	Token       *TokenContents `json:"token,omitempty"`
 }
 
 // Role is a realm or application role
@@ -62,17 +63,26 @@ type Grant struct {
 
 // User is an app user
 type User struct {
-	ID                string              `json:"id"`
-	Username          string              `json:"username"`
-	Email             string              `json:"email,omitempty"`
-	FirstName         string              `json:"first_name,omitempty"`
-	LastName          string              `json:"last_name,omitempty"`
-	Enabled           bool                `json:"enabled"`
-	EmailVerified     bool                `json:"email_verified"`
-	PendingActivation bool                `json:"pending_activation"`
-	Attributes        map[string][]string `json:"attributes,omitempty"`
-	CreatedAt         *time.Time          `json:"created_at,omitempty"`
+	ID                string `json:"id"`
+	Username          string `json:"username"`
+	Email             string `json:"email,omitempty"`
+	FirstName         string `json:"first_name,omitempty"`
+	LastName          string `json:"last_name,omitempty"`
+	Enabled           bool   `json:"enabled"`
+	EmailVerified     bool   `json:"email_verified"`
+	PendingActivation bool   `json:"pending_activation"`
+	// PendingReason is PendingInvite or PendingSignup, only while pending; empty for accounts that became
+	// pending before sereni-auth recorded it
+	PendingReason string              `json:"pending_reason,omitempty"`
+	Attributes    map[string][]string `json:"attributes,omitempty"`
+	CreatedAt     *time.Time          `json:"created_at,omitempty"`
 }
+
+// Why an account is pending
+const (
+	PendingInvite = "invite"
+	PendingSignup = "signup"
+)
 
 // UserPage is one page of users
 type UserPage struct {
@@ -101,6 +111,10 @@ type CreateUserRequest struct {
 	Attributes map[string][]string `json:"attributes,omitempty"`
 	Password   string              `json:"password,omitempty"`
 	Invite     bool                `json:"invite,omitempty"`
+	// Only with Invite. VerifyEmail: setting the password from the invite also verifies the email. TTLSeconds is
+	// the link's lifetime.
+	VerifyEmail bool  `json:"verify_email,omitempty"`
+	TTLSeconds  int64 `json:"ttl_seconds,omitempty"`
 }
 
 // UpdateUserRequest changes the fields sent; an attribute set to [] is removed
@@ -109,6 +123,24 @@ type UpdateUserRequest struct {
 	FirstName  *string             `json:"first_name,omitempty"`
 	LastName   *string             `json:"last_name,omitempty"`
 	Attributes map[string][]string `json:"attributes,omitempty"`
+}
+
+// Purposes of a one-time token
+const (
+	PurposeReset       = "reset"
+	PurposeSetPassword = "set_password"
+	PurposeVerifyEmail = "verify_email"
+)
+
+// OneTimeTokenRequest asks for a one-time token
+type OneTimeTokenRequest struct {
+	Purpose string `json:"purpose"`
+	// Activate (verify_email only): using the token also enables the account
+	Activate bool `json:"activate,omitempty"`
+	// VerifyEmail (set_password only): using the token also marks the email verified
+	VerifyEmail bool `json:"verify_email,omitempty"`
+	// TTLSeconds is the lifetime, up to 30 days; 0 uses sereni-auth's default for the purpose
+	TTLSeconds int64 `json:"ttl_seconds,omitempty"`
 }
 
 // IssuedToken is a one-time token, returned once
@@ -187,7 +219,7 @@ func (c *Client) GetRealm(ctx context.Context, realm string) (Realm, error) {
 // UpdateRealm calls PATCH /v1/realms/{realm}
 func (c *Client) UpdateRealm(ctx context.Context, realm string, req UpdateRealmRequest) (Realm, error) {
 	var out Realm
-	err := c.do(ctx, c.cfg.Timeout, http.MethodPatch, realmPath(realm), req, &out)
+	err := c.do(ctx, max(c.cfg.Timeout, realmTimeout), http.MethodPatch, realmPath(realm), req, &out)
 	return out, err
 }
 
@@ -305,14 +337,10 @@ func (c *Client) UserAction(ctx context.Context, realm, userID, action string) (
 	return out, err
 }
 
-// IssueOneTimeToken calls POST .../users/{id}/one-time-tokens: reset, set_password or verify_email
-func (c *Client) IssueOneTimeToken(ctx context.Context, realm, userID, purpose string, activate bool) (IssuedToken, error) {
-	body := map[string]any{"purpose": purpose}
-	if activate {
-		body["activate"] = true
-	}
+// IssueOneTimeToken calls POST .../users/{id}/one-time-tokens
+func (c *Client) IssueOneTimeToken(ctx context.Context, realm, userID string, req OneTimeTokenRequest) (IssuedToken, error) {
 	var out IssuedToken
-	err := c.do(ctx, c.cfg.Timeout, http.MethodPost, userPath(realm, userID)+"/one-time-tokens", body, &out)
+	err := c.do(ctx, c.cfg.Timeout, http.MethodPost, userPath(realm, userID)+"/one-time-tokens", req, &out)
 	return out, err
 }
 

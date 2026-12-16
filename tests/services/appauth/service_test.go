@@ -39,6 +39,8 @@ type fakeAuth struct {
 	bulkErr       error
 	bulkFail      map[string]bool // grant names answered as failed
 	realms        []sereniauth.CreateRealmRequest
+	updateErr     error
+	updates       []sereniauth.UpdateRealmRequest
 	apps          []sereniauth.CreateApplicationRequest
 	roles         []string
 	bulk          []sereniauth.BulkGrantsRequest
@@ -54,6 +56,10 @@ func (f *fakeAuth) ListRoleGrants(context.Context, string, string, string) ([]se
 func (f *fakeAuth) CreateRealm(_ context.Context, req sereniauth.CreateRealmRequest) error {
 	f.realms = append(f.realms, req)
 	return f.realmErr
+}
+func (f *fakeAuth) UpdateRealm(_ context.Context, realm string, req sereniauth.UpdateRealmRequest) (sereniauth.Realm, error) {
+	f.updates = append(f.updates, req)
+	return sereniauth.Realm{Realm: realm}, f.updateErr
 }
 func (f *fakeAuth) RestoreRealm(context.Context, string) error { f.restoreCalled = true; return nil }
 func (f *fakeAuth) CreateApplication(_ context.Context, _ string, req sereniauth.CreateApplicationRequest) error {
@@ -243,6 +249,43 @@ func TestEnableRestoresRealmPendingDeletion(t *testing.T) {
 	_, err := svc.Enable(ctx, schema, baseID, "u1")
 	assert.ErrorIs(t, err, stop)
 	assert.True(t, auth.restoreCalled)
+	require.NoError(t, m.ExpectationsWereMet())
+}
+
+// A try that timed out leaves the realm in Keycloak; the next one repairs it and goes on
+func TestEnableRepairsRealmLeftByFailedTry(t *testing.T) {
+	m, api, auth, svc := setup(t)
+	ctx := context.Background()
+	auth.realmErr = &sereniauth.APIError{Status: 409, Code: sereniauth.CodeRealmExists, Message: "a realm with this name already exists"}
+	stop := errors.New("stop after the realm")
+
+	expectBase(m)
+	expectRealm(m, "failed")
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
+	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_settings`)).WillReturnResult(ok())
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "on", "", "u1").WillReturnResult(ok())
+	api.EXPECT().Get(ctx, schema, baseID).Return(dto.BaseAPIResponse{}, stop)
+
+	_, err := svc.Enable(ctx, schema, baseID, "u1")
+	assert.ErrorIs(t, err, stop)
+	require.NoError(t, m.ExpectationsWereMet())
+	require.Len(t, auth.updates, 1)
+	assert.Equal(t, appauth.DefaultRealmSettings(), auth.updates[0].Settings)
+	assert.Equal(t, sereniauth.NoRolesNoGrants(), auth.updates[0].Token)
+}
+
+func TestEnableRealmRepairFailureIsNotMarkedOn(t *testing.T) {
+	m, _, auth, svc := setup(t)
+	auth.realmErr = &sereniauth.APIError{Status: 409, Code: sereniauth.CodeRealmExists}
+	auth.updateErr = sereniauth.ErrTimeout
+
+	expectBase(m)
+	expectRealm(m, "failed")
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "failed", sqlmock.AnyArg(), "u1").WillReturnResult(ok())
+
+	_, err := svc.Enable(context.Background(), schema, baseID, "u1")
+	assert.ErrorIs(t, err, app_errors.AppAuthUnavailable)
 	require.NoError(t, m.ExpectationsWereMet())
 }
 

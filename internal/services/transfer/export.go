@@ -18,6 +18,8 @@ import (
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
+
+	"github.com/google/uuid"
 )
 
 // exportTable is a table while it is being exported.
@@ -79,21 +81,36 @@ func (s *baseTransferService) ExportBase(ctx context.Context, schemaName, baseID
 	if opts.IncludeSystemColumns && !opts.IncludeData {
 		*warnings = append(*warnings, "source columns not exported: they are values of the rows, so they need the data")
 	}
+	cardRIDs := map[string]string{}
 	if opts.IncludeData {
 		file.Data, err = s.exportData(ctx, schemaName, tables, exportDataOptions{
 			skipped: skipped, asText: asText, filters: resolveFilters(tableResponses, opts.Filters),
-			withFiles: withFiles, systemColumns: opts.IncludeSystemColumns, warnings: warnings,
+			withFiles: withFiles, systemColumns: opts.IncludeSystemColumns, warnings: warnings, cardRIDs: cardRIDs,
 		})
 		if err != nil {
 			return nil, err
 		}
 	}
+	nameCards(file.Schema.Tables, cardRIDs)
 	reportProgress(ctx, 65)
 	// What was left out is only logged: the file and the response carry nothing about the export run
 	for _, w := range file.Skipped {
 		logger.Get().Warn().Str("base_id", baseID).Msg("base export: " + w)
 	}
 	return file, nil
+}
+
+// nameCards names the cards of the kanban views by the _rid of their rows. A card whose row is not in the file is left
+// out, so the file holds no record id of the source base.
+func nameCards(tables []dto.BaseExportTable, cardRIDs map[string]string) {
+	for _, t := range tables {
+		for i, v := range t.Views {
+			t.Views[i].Meta = mapCardOrder(v.Meta, func(card string) (string, bool) {
+				rid, ok := cardRIDs[card]
+				return rid, ok
+			})
+		}
+	}
 }
 
 // skippedKeysOf turns the ids of the fields that cannot be used as they were into their keys in the file
@@ -236,11 +253,17 @@ func sortedModels(responses []dto.TableResponse) []dto.ModelResponse {
 	return models
 }
 
-// liveColumns keeps the columns that are not deleted, by order_index
+// liveColumns keeps the columns that are not deleted, by order_index. The id column every table starts with is marked
+// as a system column: the app stores it as an ordinary uuid field, but every new table already has one, so import must
+// map it instead of creating it again.
 func liveColumns(cols []dto.ColumnResponse) []dto.ColumnResponse {
 	live := make([]dto.ColumnResponse, 0, len(cols))
 	for _, c := range cols {
 		if !boolOf(c.Deleted) {
+			if c.ColumnName == constant.PrimaryKeyIDColumn {
+				system := true
+				c.System = &system
+			}
 			live = append(live, c)
 		}
 	}
@@ -479,7 +502,7 @@ func columnFieldRef(t *exportTable, name string) (string, bool) {
 func exportViewMeta(t *exportTable, meta map[string]interface{}, idMap map[string]string, skippedKeys map[string]struct{}) map[string]interface{} {
 	// the app names the columns of filters, sorts and groups by column_name: they go in the file as field keys
 	named := mapViewColumns(meta, func(name string) (string, bool) { return columnFieldRef(t, name) })
-	// widths saved under a column_name, and the cards of each kanban stack (by record id, which the rows get as _rid)
+	// widths saved under a column_name, and the cards of each kanban stack (by record id; nameCards turns it into the _rid of the row)
 	named = mapColumnWidths(named, func(k string) []string {
 		if ref, ok := columnFieldRef(t, k); ok {
 			return []string{ref}
@@ -579,20 +602,17 @@ func cleanViewList(k string, v interface{}, skippedKeys map[string]struct{}) ([]
 	return filtered, true
 }
 
-// pkColumn returns the column whose values link cells of this table hold.
-func (s *baseTransferService) pkColumn(ctx context.Context, schemaName, modelID string, warnings *[]string) string {
+// pkColumns returns the primary key columns of a table, in key order: link cells hold their values. It is the id column
+// when the key cannot be read.
+func (s *baseTransferService) pkColumns(ctx context.Context, schemaName, modelID string) []string {
 	if s.primaryKeyService == nil {
-		return constant.PrimaryKeyIDColumn
+		return []string{constant.PrimaryKeyIDColumn}
 	}
 	pk, err := s.primaryKeyService.Get(ctx, schemaName, modelID)
 	if err != nil || len(pk.ColumnNames) == 0 {
-		return constant.PrimaryKeyIDColumn
+		return []string{constant.PrimaryKeyIDColumn}
 	}
-	if len(pk.ColumnNames) > 1 {
-		*warnings = append(*warnings, fmt.Sprintf("table %s has a composite primary key; its link cells are read by id", modelID))
-		return constant.PrimaryKeyIDColumn
-	}
-	return pk.ColumnNames[0]
+	return pk.ColumnNames
 }
 
 // exportDataOptions are what exportData needs besides the tables
@@ -603,6 +623,8 @@ type exportDataOptions struct {
 	withFiles     bool
 	systemColumns bool
 	warnings      *[]string
+	// cardRIDs is filled with the _rid of every exported row, by table key + "_" + record id (or row key)
+	cardRIDs map[string]string
 }
 
 // exportRecords are the records of the tables read in pass 1 of exportData
@@ -668,7 +690,15 @@ func (s *baseTransferService) readExportRecords(ctx context.Context, schemaName 
 			return nil, err
 		}
 		recs := res.Records
-		sort.SliceStable(recs, func(i, j int) bool { return numericID(recs[i]["id"]) < numericID(recs[j]["id"]) })
+		// In id order, so the same base always gives the same file. Ids are v7 uuids, which sort by the time they were
+		// made; ids that are numbers (tables made before ids were uuids) are put in number order.
+		sort.SliceStable(recs, func(i, j int) bool {
+			if a, b := numericID(recs[i]["id"]), numericID(recs[j]["id"]); a != b {
+				return a < b
+			}
+			return cellKey(recs[i]["id"]) < cellKey(recs[j]["id"])
+		})
+		names := rowNames(t.key, recs)
 		// A row filter keeps only the rows that match. It runs before the rows get a _rid, so links to a row that was
 		// filtered out are dropped, and files, row counts and the rest only see the rows that stay.
 		if f, ok := opts.filters[modelID]; ok {
@@ -676,12 +706,14 @@ func (s *baseTransferService) readExportRecords(ctx context.Context, schemaName 
 		}
 		out.records[modelID] = recs
 
-		pk := s.pkColumn(ctx, schemaName, modelID, opts.warnings)
+		pk := s.pkColumns(ctx, schemaName, modelID)
 		out.rids[modelID] = map[string]string{}
 		for _, rec := range recs {
-			rid := fmt.Sprintf("%s_%s", t.key, cellKey(rec["id"]))
+			rid := names[recordKey(rec)]
+			opts.cardRIDs[t.key+"_"+recordKey(rec)] = rid
+			opts.cardRIDs[t.key+"_"+cellKey(rec["id"])] = rid
 			out.rowRID[modelID] = append(out.rowRID[modelID], rid)
-			out.rids[modelID][cellKey(rec[pk])] = rid
+			out.rids[modelID][recordLinkKey(rec, pk)] = rid
 			// A key may also be written by id when the key column holds nothing useful
 			if _, ok := out.rids[modelID][cellKey(rec["id"])]; !ok {
 				out.rids[modelID][cellKey(rec["id"])] = rid
@@ -689,6 +721,28 @@ func (s *baseTransferService) readExportRecords(ctx context.Context, schemaName 
 		}
 	}
 	return out, nil
+}
+
+// rowNames gives every record of a table its _rid, by record key: the table key and the number of the id, or the place
+// of the row when the id is a uuid. A uuid never goes in a _rid: it would put a record id of the source base in the file
+// and make two exports of the same content differ.
+func rowNames(tableKey string, recs []map[string]interface{}) map[string]string {
+	numbered := true
+	for _, rec := range recs {
+		if numericID(rec["id"]) < 1 {
+			numbered = false
+			break
+		}
+	}
+	names := make(map[string]string, len(recs))
+	for i, rec := range recs {
+		name := fmt.Sprint(i + 1)
+		if numbered {
+			name = cellKey(rec["id"])
+		}
+		names[recordKey(rec)] = tableKey + "_" + name
+	}
+	return names
 }
 
 // cellWriter turns the records of a table into rows of values by field key (pass 2 of exportData)
@@ -834,10 +888,7 @@ func linkedRIDs(cell interface{}, byKey map[string]string) ([]string, int) {
 	var out []string
 	dropped := 0
 	for _, item := range toList(cell) {
-		if obj, ok := item.(map[string]interface{}); ok {
-			item = obj["id"]
-		}
-		if rid, ok := byKey[cellKey(item)]; ok {
+		if rid, ok := linkedValue(item, byKey); ok {
 			out = append(out, rid)
 		} else {
 			dropped++
@@ -977,7 +1028,7 @@ func isAutoUUID(meta map[string]interface{}) bool {
 	return ok && cfg.Mode == constant.IDModeAuto
 }
 
-// sourceColumns are the system columns that "include source columns" writes and import restores.
+// sourceColumns are the system columns that "include source columns" writes. Import restores them, except the id.
 var sourceColumns = map[string]struct{}{
 	"id": {}, "created_time": {}, "last_modified_time": {}, "created_by": {}, "last_modified_by": {},
 }
@@ -987,7 +1038,7 @@ func isSourceColumn(columnName string) bool {
 	return ok
 }
 
-// sourceValue turns the value of a source column into what the file holds: the id as a number, a time as RFC 3339
+// sourceValue turns the value of a source column into what the file holds: the id as its uuid, a time as RFC 3339
 // in UTC, a user as text. It returns nil for an empty value, which is then left out.
 func sourceValue(columnName string, v interface{}) interface{} {
 	switch x := v.(type) {
@@ -999,7 +1050,10 @@ func sourceValue(columnName string, v interface{}) interface{} {
 	switch columnName {
 	case "id":
 		if n := numericID(v); n > 0 {
-			return int64(n)
+			return int64(n) // a table made before ids were uuids
+		}
+		if id := cellKey(v); uuid.Validate(id) == nil {
+			return id
 		}
 		return nil
 	case "created_time", "last_modified_time":

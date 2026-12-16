@@ -79,7 +79,8 @@ func newPartsAPI(t *testing.T) (*mockAPI, *keyWriter) {
 	r := gin.New()
 	r.UseRawPath = true
 	r.Use(middleware.RequestID())
-	platform.NewAPI(db, "public", writer, 600).Register(r.Group("/api/v1"))
+	r.Use(withSecretKey)
+	platform.NewAPI(db, "public", writer, 600).WithAccess(&fakeAccess{}).Register(r.Group("/api/v1"))
 	m := &mockAPI{r: r, mock: mock}
 	m.mock.ExpectQuery(q(`FROM "public".models WHERE base_id = $1`)).WithArgs(mockBaseID).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "base_id", "title", "alias"}).AddRow(mockTableID, mockBaseID, "Parts", "parts_x"))

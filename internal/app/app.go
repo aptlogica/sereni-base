@@ -29,12 +29,12 @@ import (
 	"github.com/aptlogica/sereni-base/internal/platform"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/aptlogica/sereni-base/internal/providers/logquery"
-	"github.com/aptlogica/sereni-base/internal/providers/sereniauth"
-	"github.com/aptlogica/sereni-base/internal/services/appauth"
 	"github.com/aptlogica/sereni-base/internal/providers/logship"
+	"github.com/aptlogica/sereni-base/internal/providers/sereniauth"
 	"github.com/aptlogica/sereni-base/internal/router"
 	"github.com/aptlogica/sereni-base/internal/scripts"
 	"github.com/aptlogica/sereni-base/internal/services"
+	"github.com/aptlogica/sereni-base/internal/services/appauth"
 	rbac "github.com/aptlogica/sereni-base/internal/services/rbac"
 
 	"github.com/aptlogica/sereni-base/internal/providers/antivirus"
@@ -53,6 +53,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const emailWorkers = 5
+
 type App struct {
 	config       *config.Config
 	server       *http.Server
@@ -60,15 +62,13 @@ type App struct {
 	authProvider auth.AuthProvider
 	dbService    *pkg.DatabaseService
 	publicAPI    *platform.API
-	logShipper   *logship.Client // sends API platform logs to sereni-log; nil when LOG_SERVICE_URL is empty
+	appLogin     appauth.Developer
+	emails       email.EmailService
+	outboxDB     *pkg.DatabaseService // holds the email outbox: dbService, or EMAIL_OUTBOX_DATABASE_URL
+	logShipper   *logship.Client      // sends API platform logs to sereni-log; nil when LOG_SERVICE_URL is empty
 }
 
 func New(cfg *config.Config) (*App, error) {
-	// The public API has no authentication yet, so it must never be open in production
-	if env := strings.ToLower(strings.TrimSpace(cfg.Server.Env)); cfg.PublicAPI.OpenAccess && (env == "prod" || env == "production") {
-		return nil, fmt.Errorf("PUBLIC_API_OPEN_ACCESS must be false when SERVER_ENV is %s", cfg.Server.Env)
-	}
-
 	// Keep Swagger runtime metadata aligned with active server config.
 	host := cfg.Server.Host
 	if host == "" || host == "0.0.0.0" {
@@ -112,10 +112,14 @@ func New(cfg *config.Config) (*App, error) {
 
 	// providers
 	emailTemplateService := email.NewEmailTemplateService()
-	emailProvider := email.NewService(cfg.Email, 100, emailTemplateService)
-	emailProvider.Start(5)
+	outboxDB, err := openOutboxDatabase(cfg, dbService)
+	if err != nil {
+		return nil, err
+	}
+	// Run starts its workers, once the table exists
+	emailProvider := email.NewService(cfg.Email, outboxDB.DB, appConstant.MasterDatabase)
 
-	otpProvider := otp.NewService(5 * time.Minute)
+	otpProvider := otp.NewService(email.MemberOTPTTL)
 	// otpProvider := otp.NewService(24 * time.Hour)
 
 	authProvider, err := auth.NewAuthProvider(&cfg.Auth)
@@ -238,27 +242,23 @@ func New(cfg *config.Config) (*App, error) {
 	organizationService := services.NewOrganizationService(dbService)
 	baseAPIService := platform.NewBaseAPIService(dbService)
 
-	// Base public API, open without authentication: only built when PUBLIC_API_OPEN_ACCESS is on
-	var publicAPI *platform.API
-	var logShipper *logship.Client
-	if cfg.PublicAPI.OpenAccess {
-		recordWriter, ok := tableManagementService.(platform.RecordWriter)
-		if !ok {
-			return nil, fmt.Errorf("table management service does not support public API writes")
-		}
-		publicAPI = platform.NewAPI(dbService.DB, appConstant.MasterDatabase, recordWriter, cfg.PublicAPI.RateLimitPerMinute).
-			WithSchemaServices(platform.SchemaServices{
-				Tables:      tableManagementService,
-				Constraints: tableConstraintService,
-				PrimaryKeys: primaryKeyService,
-			}).
-			WithSchemaWritesDisabled(cfg.PublicAPI.SchemaWritesDisabled)
-		var err error
-		if logShipper, err = configurePublicAPILog(publicAPI, cfg); err != nil {
-			return nil, err
-		}
-		publicAPI.StartBackground(context.Background())
+	// Base public API (/api/v1/{bs}). Keys and access rules are checked by developerService, set below.
+	recordWriter, ok := tableManagementService.(platform.RecordWriter)
+	if !ok {
+		return nil, fmt.Errorf("table management service does not support public API writes")
 	}
+	publicAPI := platform.NewAPI(dbService.DB, appConstant.MasterDatabase, recordWriter, cfg.PublicAPI.RateLimitPerMinute).
+		WithSchemaServices(platform.SchemaServices{
+			Tables:      tableManagementService,
+			Constraints: tableConstraintService,
+			PrimaryKeys: primaryKeyService,
+		}).
+		WithSchemaWritesDisabled(cfg.PublicAPI.SchemaWritesDisabled)
+	logShipper, err := configurePublicAPILog(publicAPI, cfg)
+	if err != nil {
+		return nil, err
+	}
+	publicAPI.StartBackground(context.Background())
 
 	// Initialize handlers
 	authHandler := handlers.NewAuthHandler(authService, workspaceManagementService, baseManagementService)
@@ -271,8 +271,7 @@ func New(cfg *config.Config) (*App, error) {
 	automationHandler := handlers.NewAutomationHandler(automationService)
 	tableConstraintHandler := handlers.NewTableConstraintHandler(tableConstraintService)
 	primaryKeyHandler := handlers.NewPrimaryKeyHandler(primaryKeyService)
-	baseAPIHandler := handlers.NewBaseAPIHandler(baseAPIService)
-	// Reading the API logs only needs LOG_SERVICE_URL; it does not depend on PUBLIC_API_OPEN_ACCESS
+	// Reading the API logs only needs LOG_SERVICE_URL; it does not depend on the API itself
 	logQuery := logquery.New(logquery.Config{URL: cfg.PublicAPI.LogServiceURL, APIKey: cfg.PublicAPI.LogServiceAPIKey})
 	baseAPILogsHandler := handlers.NewBaseAPILogsHandler(services.NewBaseAPILogService(baseAPIService, logQuery))
 	// App login (sereni-auth): with no SERENI_AUTH_SVC_URL the API cannot be turned on; status still works
@@ -283,6 +282,8 @@ func New(cfg *config.Config) (*App, error) {
 		Timeout:    sereniAuthTimeout,
 	})
 	developerService := appauth.NewDeveloper(dbService.DB, sereniAuth, baseAPIService, emailProvider)
+	publicAPI.WithAccess(developerService)
+	baseAPIHandler := handlers.NewBaseAPIHandler(baseAPIService).WithAppLogin(developerService)
 	appAuthHandler := handlers.NewAppAuthHandler(developerService)
 	developerHandler := handlers.NewDeveloperHandler(developerService)
 	// Exports with data run in the background; the finished zip is kept for a while in the storage service (or a local
@@ -384,8 +385,26 @@ func New(cfg *config.Config) (*App, error) {
 		authProvider: authProvider,
 		dbService:    dbService,
 		publicAPI:    publicAPI,
+		appLogin:     developerService,
+		emails:       emailProvider,
+		outboxDB:     outboxDB,
 		logShipper:   logShipper,
 	}, nil
+}
+
+// openOutboxDatabase returns the database of the email outbox: the main one, or the server of
+// EMAIL_OUTBOX_DATABASE_URL. When that can't be reached SereniBase does not start: using the main database
+// instead would split the emails between two places.
+func openOutboxDatabase(cfg *config.Config, main *pkg.DatabaseService) (*pkg.DatabaseService, error) {
+	url := strings.TrimSpace(cfg.Email.OutboxDatabaseURL)
+	if url == "" {
+		return main, nil
+	}
+	db, err := pkg.NewDatabaseServiceWithInit(&dbConfig.Config{Database: dbConfig.DatabaseConfig{Driver: "postgres", URL: url}})
+	if err != nil {
+		return nil, fmt.Errorf("cannot connect to EMAIL_OUTBOX_DATABASE_URL: %w", err)
+	}
+	return db, nil
 }
 
 // configurePublicAPILog sets up the access log of the public API from the PUBLIC_API_LOG_* and LOG_SERVICE_*
@@ -457,9 +476,21 @@ func (a *App) Run() error {
 
 	runBeforeServer(a.dbService, a.authProvider, a.config)
 
+	if a.emails != nil {
+		if err := scripts.CreateEmailOutbox(a.outboxDB, appConstant.MasterDatabase); err != nil {
+			return err
+		}
+		a.emails.Start(emailWorkers)
+		defer a.emails.Stop()
+	}
+
 	// Idempotency keys of the public API are kept for 24 hours
 	if a.publicAPI != nil {
 		a.publicAPI.StartIdempotencyCleanup(time.Hour)
+	}
+	// Bases whose API was turned on before app login came with it
+	if a.appLogin != nil {
+		go a.appLogin.EnsureLogins(context.Background(), appConstant.MasterDatabase)
 	}
 
 	fmt.Printf("🚀 Serenibase server starting on %s\n", a.server.Addr)
@@ -516,8 +547,8 @@ func runBeforeServer(repo *pkg.DatabaseService, authProvider auth.AuthProvider, 
 	if err := scripts.RegisterOwner(repo, authProvider, cfg); err != nil {
 		fmt.Printf("⚠ Warning: Owner registration failed: %v\n", err)
 	}
-	// Test bases for the public API, only while it is open without authentication
-	if cfg.PublicAPI.OpenAccess && cfg.PublicAPI.SeedWorkspaces != "" {
+	// Bases of these workspaces get the public API turned on
+	if cfg.PublicAPI.SeedWorkspaces != "" {
 		scripts.SeedAPIBases(repo, cfg.PublicAPI.SeedWorkspaces)
 	}
 }

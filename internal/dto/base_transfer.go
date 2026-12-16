@@ -256,8 +256,9 @@ type ImportBaseOptions struct {
 	// IncludeAutomations creates the trigger functions and triggers of the file in Postgres. They run SQL from the
 	// file, so this is off by default and needs the automations permission.
 	IncludeAutomations bool
-	// IncludeSystemColumns restores the source columns of the rows from the file: id, created / modified time and
-	// created / modified by. When false the rows get a new id, the time of the import and the importing user.
+	// IncludeSystemColumns restores the source columns of the rows from the file: created / modified time and
+	// created / modified by. When false the rows get the time of the import and the importing user.
+	// The id is never restored: every imported row gets a new auto-generated uuid.
 	IncludeSystemColumns bool
 	// Format is the file format of the upload: "sbase" (the default, also when empty), "csv" (a zip of .csv
 	// files, which becomes a new base with one table per file) or "xlsx" (a workbook, one table per sheet).

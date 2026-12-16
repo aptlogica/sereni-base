@@ -265,10 +265,14 @@ type recordingMailer struct {
 
 func (r *recordingMailer) Start(int) {}
 func (r *recordingMailer) Stop()     {}
-func (r *recordingMailer) Enqueue(j email.EmailJob) {
+func (r *recordingMailer) Enqueue(j email.EmailJob) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sent = append(r.sent, j)
+	return nil
+}
+func (r *recordingMailer) Latest(context.Context, string) (email.Latest, bool, error) {
+	return email.Latest{}, false, nil
 }
 
 func (r *recordingMailer) emails() []email.EmailJob {

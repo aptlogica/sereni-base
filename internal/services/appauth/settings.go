@@ -16,9 +16,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/aptlogica/sereni-base/internal/providers/sereniauth"
 )
 
@@ -42,16 +44,17 @@ var (
 	templateKinds = []string{"verify_email", "reset_password", "welcome", "invite"}
 )
 
-// DefaultTemplates are the built-in emails. {{link}}, {{workspace}} and {{first_name}} are filled in.
+// DefaultTemplates are the built-in emails. {{link}}, {{workspace}}, {{first_name}} and {{expires_in}} (how long the
+// link works) are filled in.
 var DefaultTemplates = map[string]dto.EmailTemplate{
 	"verify_email": {Kind: "verify_email", Subject: "Confirm your email for {{workspace}}",
-		BodyHTML: `<p>Hi {{first_name}},</p><p>Confirm your email to finish signing up:</p><p><a href="{{link}}">Confirm email</a></p>`},
+		BodyHTML: `<p>Hi {{first_name}},</p><p>Confirm your email to finish signing up:</p><p><a href="{{link}}">Confirm email</a></p><p>The link works for {{expires_in}}.</p>`},
 	"reset_password": {Kind: "reset_password", Subject: "Reset your {{workspace}} password",
-		BodyHTML: `<p>Hi {{first_name}},</p><p>Someone asked to reset your password. If it was you, choose a new one:</p><p><a href="{{link}}">Reset password</a></p><p>If not, ignore this email.</p>`},
+		BodyHTML: `<p>Hi {{first_name}},</p><p>Someone asked to reset your password. If it was you, choose a new one:</p><p><a href="{{link}}">Reset password</a></p><p>The link works for {{expires_in}}.</p><p>If not, ignore this email.</p>`},
 	"welcome": {Kind: "welcome", Subject: "Welcome to {{workspace}}",
 		BodyHTML: `<p>Hi {{first_name}},</p><p>Your email is confirmed. You can sign in now.</p>`},
 	"invite": {Kind: "invite", Subject: "You’re invited to {{workspace}}",
-		BodyHTML: `<p>Hi {{first_name}},</p><p>You’ve been given an account. Set your password to sign in:</p><p><a href="{{link}}">Set password</a></p>`},
+		BodyHTML: `<p>Hi {{first_name}},</p><p>You’ve been given an account. Set your password to sign in:</p><p><a href="{{link}}">Set password</a></p><p>The link works for {{expires_in}}.</p>`},
 }
 
 func (st *store) baseLoginSettings(ctx context.Context, baseID string) (dto.BaseLoginSettings, error) {
@@ -114,22 +117,45 @@ func (st *store) renameDefaultRole(ctx context.Context, baseID, from, to string)
 	return st.saveBaseLoginSettings(ctx, baseID, v)
 }
 
+// workspaceRow holds the workspace's settings that SereniBase keeps
 type workspaceRow struct {
 	requireVerification bool
 	senderName          string
+	verifyInvited       bool
+	inviteDays          int
+	verifyDays          int
+	resetHours          int
 }
 
-func (st *store) workspaceSettings(ctx context.Context, workspaceID string) workspaceRow {
-	out := workspaceRow{requireVerification: true}
-	var sender sql.NullString
-	if err := st.db.QueryRow(fmt.Sprintf(
-		`SELECT require_email_verification, sender_name FROM %s WHERE workspace_id = $1`, st.t("workspace_auth_settings")),
-		workspaceID).Scan(&out.requireVerification, &sender); err == nil {
-		out.senderName = sender.String
+// linkLifetime is how long the link in an email of this kind works; 0 for an email without one
+func (r workspaceRow) linkLifetime(kind string) time.Duration {
+	switch kind {
+	case "invite":
+		return time.Duration(r.inviteDays) * 24 * time.Hour
+	case "verify_email":
+		return time.Duration(r.verifyDays) * 24 * time.Hour
+	case "reset_password":
+		return time.Duration(r.resetHours) * time.Hour
 	}
-	return out
+	return 0
 }
 
+// workspaceSettings returns the workspace's settings, or the defaults when it has none. A read error is returned,
+// not hidden: with the defaults, saved settings would be silently ignored.
+func (st *store) workspaceSettings(workspaceID string) (workspaceRow, error) {
+	out := workspaceRow{requireVerification: true, verifyInvited: true, inviteDays: 7, verifyDays: 7, resetHours: 1}
+	err := st.db.QueryRow(fmt.Sprintf(
+		`SELECT require_email_verification, COALESCE(sender_name, ''), verify_invited_users, invite_link_days, verify_link_days,
+		        reset_link_hours
+		 FROM %s WHERE workspace_id = $1`, st.t("workspace_auth_settings")), workspaceID).
+		Scan(&out.requireVerification, &out.senderName, &out.verifyInvited, &out.inviteDays, &out.verifyDays, &out.resetHours)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return out, app_errors.LogDatabaseError(err, "failed to read workspace login settings")
+	}
+	return out, nil
+}
+
+// templates returns every email: the workspace's own text, or the built-in one
 func (st *store) templates(ctx context.Context, workspaceID string) []dto.EmailTemplate {
 	custom := map[string]dto.EmailTemplate{}
 	rows, err := st.db.QueryContext(ctx, fmt.Sprintf(
@@ -138,11 +164,18 @@ func (st *store) templates(ctx context.Context, workspaceID string) []dto.EmailT
 		defer rows.Close()
 		for rows.Next() {
 			var t dto.EmailTemplate
-			if rows.Scan(&t.Kind, &t.Subject, &t.BodyHTML) == nil {
-				t.Custom = true
-				custom[t.Kind] = t
+			if err = rows.Scan(&t.Kind, &t.Subject, &t.BodyHTML); err != nil {
+				break
 			}
+			t.Custom = true
+			custom[t.Kind] = t
 		}
+		if err == nil {
+			err = rows.Err()
+		}
+	}
+	if err != nil {
+		logger.Get().Error().Err(err).Str("workspace_id", workspaceID).Msg("could not read the custom email templates; the built-in ones are used")
 	}
 	out := make([]dto.EmailTemplate, 0, len(templateKinds))
 	for _, k := range templateKinds {
@@ -193,8 +226,13 @@ func (s *service) workspaceLoginSettings(ctx context.Context, st *store, workspa
 		return dto.WorkspaceLoginSettings{}, authError(err)
 	}
 	out := fromRealmSettings(r.Settings)
-	row := st.workspaceSettings(ctx, workspaceID)
+	row, err := st.workspaceSettings(workspaceID)
+	if err != nil {
+		return dto.WorkspaceLoginSettings{}, err
+	}
 	out.SenderName = row.senderName
+	out.VerifyInvitedUsers = row.verifyInvited
+	out.InviteLinkDays, out.VerifyLinkDays, out.ResetLinkHours = row.inviteDays, row.verifyDays, row.resetHours
 	out.Templates = st.templates(ctx, workspaceID)
 	return out, nil
 }
@@ -285,19 +323,18 @@ func (s *service) UpdateWorkspaceLoginSettings(ctx context.Context, schemaName, 
 			return dto.WorkspaceLoginSettings{}, authError(err)
 		}
 	}
-	verification := current.RequireEmailVerification
-	if req.RequireEmailVerification != nil {
-		verification = *req.RequireEmailVerification
-	}
-	sender := current.SenderName
-	if req.SenderName != nil {
-		sender = strings.TrimSpace(*req.SenderName)
-	}
 	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(
-		`INSERT INTO %s (workspace_id, require_email_verification, sender_name) VALUES ($1, $2, NULLIF($3, ''))
+		`INSERT INTO %s (workspace_id, require_email_verification, sender_name, verify_invited_users, invite_link_days,
+		   verify_link_days, reset_link_hours)
+		 VALUES ($1, $2, NULLIF($3, ''), $4, $5, $6, $7)
 		 ON CONFLICT (workspace_id) DO UPDATE SET require_email_verification = EXCLUDED.require_email_verification,
-		   sender_name = EXCLUDED.sender_name, last_modified_time = now()`, st.t("workspace_auth_settings")),
-		workspaceID, verification, sender); err != nil {
+		   sender_name = EXCLUDED.sender_name, verify_invited_users = EXCLUDED.verify_invited_users,
+		   invite_link_days = EXCLUDED.invite_link_days, verify_link_days = EXCLUDED.verify_link_days,
+		   reset_link_hours = EXCLUDED.reset_link_hours, last_modified_time = now()`, st.t("workspace_auth_settings")),
+		workspaceID, valueOr(req.RequireEmailVerification, current.RequireEmailVerification),
+		strings.TrimSpace(valueOr(req.SenderName, current.SenderName)), valueOr(req.VerifyInvitedUsers, current.VerifyInvitedUsers),
+		valueOr(req.InviteLinkDays, current.InviteLinkDays), valueOr(req.VerifyLinkDays, current.VerifyLinkDays),
+		valueOr(req.ResetLinkHours, current.ResetLinkHours)); err != nil {
 		return dto.WorkspaceLoginSettings{}, app_errors.LogDatabaseError(err, "failed to save workspace login settings")
 	}
 	for _, t := range req.Templates {
@@ -318,6 +355,14 @@ func (s *service) UpdateWorkspaceLoginSettings(ctx context.Context, schemaName, 
 	return s.workspaceLoginSettings(ctx, st, workspaceID)
 }
 
+// valueOr is the value sent, or the current one when the field was left out
+func valueOr[T any](sent *T, current T) T {
+	if sent != nil {
+		return *sent
+	}
+	return current
+}
+
 func validateWorkspaceSettings(req dto.UpdateWorkspaceLoginSettings) error {
 	bad := func(code, msg string) error { return refused(http.StatusBadRequest, code, msg) }
 	switch {
@@ -333,6 +378,12 @@ func validateWorkspaceSettings(req dto.UpdateWorkspaceLoginSettings) error {
 		return bad("invalid_token_lifetime", "Login token lifetime is 1 to 1440 minutes.")
 	case req.SenderName != nil && len(*req.SenderName) > 100:
 		return bad("invalid_sender_name", "Sender name is at most 100 characters.")
+	case req.InviteLinkDays != nil && (*req.InviteLinkDays < 1 || *req.InviteLinkDays > 30):
+		return bad("invalid_link_lifetime", "Invite links work for 1 to 30 days.")
+	case req.VerifyLinkDays != nil && (*req.VerifyLinkDays < 1 || *req.VerifyLinkDays > 30):
+		return bad("invalid_link_lifetime", "Email verification links work for 1 to 30 days.")
+	case req.ResetLinkHours != nil && (*req.ResetLinkHours < 1 || *req.ResetLinkHours > 72):
+		return bad("invalid_link_lifetime", "Password reset links work for 1 to 72 hours.")
 	}
 	for _, t := range req.Templates {
 		known := false

@@ -86,6 +86,8 @@ type linkResolver interface {
 	keys(f *field, ref string) (arrays []string, ok bool, err error)
 	// target returns the fields of the link field's linked table; ok is false when it no longer exists
 	target(link *field) (fields []*field, ok bool, err error)
+	// allowRead returns an error when the caller may not read the link field's linked table
+	allowRead(link *field) error
 	// matching returns the arrays of the linked records where cond (built on the linked table's fields) holds,
 	// for at most limit+1 records, and how many records it found
 	matching(link *field, cond filterTerm, limit int) (arrays []string, found int, err error)
@@ -499,6 +501,11 @@ func buildCondition(fields []*field, c filterCondition, links linkResolver) (fil
 	if err != nil {
 		// Customer.Country: a field of the linked records
 		if link, rest, splitErr := splitExpandPath(fields, ref); splitErr == nil && rest != "" && link.Type == typeLinks {
+			if links != nil {
+				if err := links.allowRead(link); err != nil {
+					return filterTerm{}, err
+				}
+			}
 			return linkedCondition(link, rest, c, links)
 		}
 		return filterTerm{}, fieldLookupError(err, c.label, fields, ref)
