@@ -19,6 +19,7 @@ import (
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/platform"
 	"github.com/google/uuid"
 )
 
@@ -65,7 +66,12 @@ func HashKey(key string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-const keyColumns = `id::text, name, COALESCE(kind, 'sk'), prefix, COALESCE(public_value, ''), COALESCE(scopes, ''),
+// keyColumns are the columns scanKey reads. The last one is the creator's name as it is now.
+func keyColumns(st *store) string {
+	return keyFields + ", " + platform.UserNameSQL(st.schema, st.t("api_tokens")+".user_id")
+}
+
+const keyFields = `id::text, name, COALESCE(kind, 'sk'), prefix, COALESCE(public_value, ''), COALESCE(scopes, ''),
 	COALESCE(status, 'active'), created_time, last_used_at, COALESCE(usage_count, 0), expires_at, revoked_at,
 	COALESCE(user_id, '')`
 
@@ -75,7 +81,7 @@ func scanKey(scan func(dest ...any) error) (dto.APIKey, error) {
 	var lastUsed, expires, revoked sql.NullTime
 	var created time.Time
 	if err := scan(&k.ID, &k.Name, &kind, &prefix, &value, &scopes, &status, &created, &lastUsed, &k.UsageCount,
-		&expires, &revoked, &k.CreatedBy); err != nil {
+		&expires, &revoked, &k.CreatedBy, &k.CreatedByName); err != nil {
 		return k, err
 	}
 	k.Kind = KeyKindSecret
@@ -112,7 +118,7 @@ func (s *service) ListKeys(ctx context.Context, schemaName, baseID string) ([]dt
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(
-		`SELECT %s FROM %s WHERE base_id = $1 AND kind IS NOT NULL ORDER BY created_time DESC`, keyColumns, st.t("api_tokens")), baseID)
+		`SELECT %s FROM %s WHERE base_id = $1 AND kind IS NOT NULL ORDER BY created_time DESC`, keyColumns(st), st.t("api_tokens")), baseID)
 	if err != nil {
 		return nil, app_errors.LogDatabaseError(err, "failed to list API keys")
 	}
@@ -178,7 +184,7 @@ func (s *service) insertKey(ctx context.Context, st *store, base baseRow, userID
 	if err != nil {
 		return dto.CreatedAPIKey{}, app_errors.LogDatabaseError(err, "failed to create API key")
 	}
-	k, err := scanKey(s.db.QueryRow(fmt.Sprintf(`SELECT %s FROM %s WHERE id = $1`, keyColumns, st.t("api_tokens")), id).Scan)
+	k, err := scanKey(s.db.QueryRow(fmt.Sprintf(`SELECT %s FROM %s WHERE id = $1`, keyColumns(st), st.t("api_tokens")), id).Scan)
 	if err != nil {
 		return dto.CreatedAPIKey{}, app_errors.LogDatabaseError(err, "failed to read new API key")
 	}
@@ -197,7 +203,7 @@ func (s *service) RevokeKey(ctx context.Context, schemaName, baseID, keyID, user
 	if n, _ := res.RowsAffected(); n == 0 {
 		return dto.APIKey{}, refused(http.StatusNotFound, "key_not_found", "No such key on this base.")
 	}
-	k, err := scanKey(s.db.QueryRow(fmt.Sprintf(`SELECT %s FROM %s WHERE id = $1`, keyColumns, st.t("api_tokens")), keyID).Scan)
+	k, err := scanKey(s.db.QueryRow(fmt.Sprintf(`SELECT %s FROM %s WHERE id = $1`, keyColumns(st), st.t("api_tokens")), keyID).Scan)
 	if err != nil {
 		return dto.APIKey{}, app_errors.LogDatabaseError(err, "failed to read API key")
 	}

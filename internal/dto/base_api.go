@@ -25,15 +25,19 @@ type BaseAPIResponse struct {
 type BaseManagementSettings struct {
 	Enabled bool `json:"enabled"`
 	// The user who turned it on; schema writes through the API are made in this user's name
-	EnabledBy string     `json:"enabled_by,omitempty"`
-	EnabledAt *time.Time `json:"enabled_at,omitempty"`
+	EnabledBy string `json:"enabled_by,omitempty"`
+	// The current name of that user, looked up for every answer; empty when the account is gone
+	EnabledByName string     `json:"enabled_by_name,omitempty"`
+	EnabledAt     *time.Time `json:"enabled_at,omitempty"`
 }
 
 // UserManagementSettings turns the app user routes of the base API (/users) on for a base
 type UserManagementSettings struct {
-	Enabled   bool       `json:"enabled"`
-	EnabledBy string     `json:"enabled_by,omitempty"`
-	EnabledAt *time.Time `json:"enabled_at,omitempty"`
+	Enabled   bool   `json:"enabled"`
+	EnabledBy string `json:"enabled_by,omitempty"`
+	// The current name of that user, looked up for every answer; empty when the account is gone
+	EnabledByName string     `json:"enabled_by_name,omitempty"`
+	EnabledAt     *time.Time `json:"enabled_at,omitempty"`
 }
 
 // BaseAPISettings has one entry per feature

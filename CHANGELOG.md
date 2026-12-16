@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added – names instead of user IDs in the Developer section
+- API keys answer with `created_by_name`, and the base API's feature settings with `enabled_by_name`: the user's current name, looked up for every answer. `created_by` and `enabled_by` are still the user ID.
+
 ### Added – manage app users from a server
 - `/api/v1/{bs}/users`: add (with roles, by password or invite), list and get the base's app users, set their roles on the base, block and unblock them. Off by default: turn on `user_management` (`PATCH /base/{id}/api/settings`) and use a secret key made with `users_manage`. Existing keys don't get the permission.
 - **Block and unblock work on every base of the workspace**, because the account is shared; the answer says so in `warning`.

@@ -44,4 +44,6 @@ POST /base/{id}/api-keys {name, kind, expires_in_days, schema_write, users_manag
    └─ answer {key, secret}: the only time a secret key's value leaves the server
 ```
 
+`created_by` is the creator's user ID and `created_by_name` their name (display name, else first and last name, else email). Only the ID is stored; the name is read from `users` for every answer (`platform.UserNameSQL`), so a rename shows at once. It is missing when the account no longer exists. `GET /base/{id}/api` does the same with `enabled_by_name` for both feature switches.
+
 Revoke sets `status = revoked`, `revoked_at`, `revoked_by`. A revoked or expired key is listed with that status and can't be used again.

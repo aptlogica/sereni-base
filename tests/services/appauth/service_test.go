@@ -186,8 +186,8 @@ func TestEnableFirstBaseOfWorkspace(t *testing.T) {
 	expectKeyCounts(m, false)
 	m.ExpectExec(q(`INSERT INTO "public".api_tokens`)).WillReturnResult(ok())
 	m.ExpectQuery(q(`FROM "public".api_tokens WHERE id`)).WillReturnRows(sqlmock.NewRows(
-		[]string{"id", "name", "kind", "prefix", "public_value", "scopes", "status", "created_time", "last_used_at", "usage_count", "expires_at", "revoked_at", "user_id"}).
-		AddRow("k1", "Web app", "pk", "pk_live_abcd", "pk_live_abc", "", "active", time.Now(), nil, 0, nil, nil, "u1"))
+		[]string{"id", "name", "kind", "prefix", "public_value", "scopes", "status", "created_time", "last_used_at", "usage_count", "expires_at", "revoked_at", "user_id", "created_by_name"}).
+		AddRow("k1", "Web app", "pk", "pk_live_abcd", "pk_live_abc", "", "active", time.Now(), nil, 0, nil, nil, "u1", "Asha Rao"))
 	m.ExpectExec(q(`UPDATE "public".base_auth_app SET status`)).WithArgs(baseID, "on", "", "u1").WillReturnResult(ok())
 	// grant sync
 	expectApp(m, "on", "pending", "[]")
@@ -420,4 +420,22 @@ func TestStatusBaseNotFound(t *testing.T) {
 	m.ExpectQuery(q(`FROM "public".bases b`)).WillReturnError(sql.ErrNoRows)
 	_, err := svc.Status(context.Background(), schema, baseID)
 	assert.ErrorIs(t, err, app_errors.BaseNotFound)
+}
+
+func TestListKeysNamesTheirCreators(t *testing.T) {
+	m, _, _, _, svc := requestSetup(t)
+	expectBase(m)
+	// The name is read from users with every list; only the ID is stored
+	m.ExpectQuery(`(?s)btrim\(u\.display_name\).*FROM "public"\.users u WHERE u\.id::text = "public"\.api_tokens\.user_id.*FROM "public"\.api_tokens`).
+		WithArgs(baseID).WillReturnRows(sqlmock.NewRows(
+		[]string{"id", "name", "kind", "prefix", "public_value", "scopes", "status", "created_time", "last_used_at", "usage_count", "expires_at", "revoked_at", "user_id", "created_by_name"}).
+		AddRow("k1", "Server", "sk", "sk_live_abcd", "", "", "active", time.Now(), nil, 0, nil, nil, "u1", "Asha Rao").
+		AddRow("k2", "Old", "sk", "sk_live_efgh", "", "", "active", time.Now(), nil, 0, nil, nil, "u2", ""))
+
+	keys, err := svc.ListKeys(context.Background(), schema, baseID)
+	require.NoError(t, err)
+	require.Len(t, keys, 2)
+	assert.Equal(t, "u1", keys[0].CreatedBy)
+	assert.Equal(t, "Asha Rao", keys[0].CreatedByName)
+	assert.Empty(t, keys[1].CreatedByName, "the account is gone")
 }

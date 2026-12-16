@@ -9839,6 +9839,10 @@ const docTemplate = `{
                 "created_by": {
                     "type": "string"
                 },
+                "created_by_name": {
+                    "description": "CreatedByName is the creator's current name, looked up for every answer; empty when the account is gone",
+                    "type": "string"
+                },
                 "expires_at": {
                     "type": "string"
                 },
@@ -10505,6 +10509,10 @@ const docTemplate = `{
                 },
                 "enabled_by": {
                     "description": "The user who turned it on; schema writes through the API are made in this user's name",
+                    "type": "string"
+                },
+                "enabled_by_name": {
+                    "description": "The current name of that user, looked up for every answer; empty when the account is gone",
                     "type": "string"
                 }
             }
@@ -13108,6 +13116,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "enabled_by": {
+                    "type": "string"
+                },
+                "enabled_by_name": {
+                    "description": "The current name of that user, looked up for every answer; empty when the account is gone",
                     "type": "string"
                 }
             }

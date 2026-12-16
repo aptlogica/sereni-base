@@ -13,6 +13,7 @@ import (
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/lib/pq"
 )
 
@@ -117,6 +118,40 @@ func (s *baseAPIService) settings(ctx context.Context, schemaName, baseID string
 		return baseSettings{}
 	}
 	return parseBaseSettings(raw)
+}
+
+// namedSettings is the answer for s, with the current names of the users who turned the features on
+func (s *baseAPIService) namedSettings(schemaName string, set baseSettings) *dto.BaseAPISettings {
+	out := toSettingsResponse(set)
+	out.BaseManagement.EnabledByName = s.userName(schemaName, out.BaseManagement.EnabledBy)
+	if out.UserManagement.EnabledBy == out.BaseManagement.EnabledBy {
+		out.UserManagement.EnabledByName = out.BaseManagement.EnabledByName
+	} else {
+		out.UserManagement.EnabledByName = s.userName(schemaName, out.UserManagement.EnabledBy)
+	}
+	return out
+}
+
+// userName is a SereniBase user's current name. It is only shown, so a failed lookup leaves it empty.
+func (s *baseAPIService) userName(schemaName, userID string) string {
+	if userID == "" || s.repo == nil || s.repo.DB == nil {
+		return ""
+	}
+	var name string
+	if err := s.repo.DB.QueryRow("SELECT "+UserNameSQL(pq.QuoteIdentifier(schemaName), "$1::text"), userID).Scan(&name); err != nil {
+		logger.Get().Warn().Err(err).Msg("could not read the name of the user who turned on a base API feature")
+		return ""
+	}
+	return name
+}
+
+// UserNameSQL is an SQL expression for the current name of the SereniBase user whose ID is idExpr: the display
+// name, else first and last name, else the email, or ” when there is no such user. Only IDs are stored, so a
+// renamed user shows under the new name everywhere. quotedSchema and idExpr are SQL, never user input.
+func UserNameSQL(quotedSchema, idExpr string) string {
+	return fmt.Sprintf(`COALESCE((SELECT COALESCE(NULLIF(btrim(u.display_name), ''),
+		NULLIF(btrim(concat_ws(' ', u.first_name, u.last_name)), ''), u.email)
+		FROM %s.users u WHERE u.id::text = %s LIMIT 1), '')`, quotedSchema, idExpr)
 }
 
 func toSettingsResponse(s baseSettings) *dto.BaseAPISettings {

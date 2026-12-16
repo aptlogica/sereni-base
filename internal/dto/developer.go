@@ -13,20 +13,22 @@ import "time"
 
 // APIKey is a key of a base. Value is set only for public keys, which are not secret.
 type APIKey struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Kind        string     `json:"kind"` // public or secret
-	Prefix      string     `json:"prefix"`
-	Value       string     `json:"value,omitempty"`
-	SchemaWrite bool       `json:"schema_write"`
-	UsersManage bool       `json:"users_manage"`
-	Status      string     `json:"status"` // active, revoked or expired
-	CreatedAt   time.Time  `json:"created_at"`
-	CreatedBy   string     `json:"created_by,omitempty"`
-	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
-	UsageCount  int64      `json:"usage_count"`
-	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
-	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Kind        string    `json:"kind"` // public or secret
+	Prefix      string    `json:"prefix"`
+	Value       string    `json:"value,omitempty"`
+	SchemaWrite bool      `json:"schema_write"`
+	UsersManage bool      `json:"users_manage"`
+	Status      string    `json:"status"` // active, revoked or expired
+	CreatedAt   time.Time `json:"created_at"`
+	CreatedBy   string    `json:"created_by,omitempty"`
+	// CreatedByName is the creator's current name, looked up for every answer; empty when the account is gone
+	CreatedByName string     `json:"created_by_name,omitempty"`
+	LastUsedAt    *time.Time `json:"last_used_at,omitempty"`
+	UsageCount    int64      `json:"usage_count"`
+	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
+	RevokedAt     *time.Time `json:"revoked_at,omitempty"`
 }
 
 // CreateAPIKeyRequest creates a key. ExpiresInDays is 30, 90, 365 or 0 (never).

@@ -87,7 +87,7 @@ func (s *baseAPIService) Get(ctx context.Context, schemaName, baseID string) (dt
 		return dto.BaseAPIResponse{BaseID: baseID}, nil
 	}
 	out := toResponse(row)
-	out.Settings = toSettingsResponse(s.settings(ctx, schemaName, baseID))
+	out.Settings = s.namedSettings(schemaName, s.settings(ctx, schemaName, baseID))
 	return out, nil
 }
 

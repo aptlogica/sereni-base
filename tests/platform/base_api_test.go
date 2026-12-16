@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/aptlogica/go-postgres-rest/pkg"
 	dbModels "github.com/aptlogica/go-postgres-rest/pkg/models"
 	pgInterfaces "github.com/aptlogica/go-postgres-rest/pkg/services/interfaces"
@@ -247,4 +248,25 @@ func TestEnableOtherDatabaseError(t *testing.T) {
 	_, err := svc.Enable(context.Background(), schema, baseID)
 
 	assert.ErrorIs(t, err, app_errors.DatabaseError)
+}
+
+func TestSettingsNameWhoTurnedFeaturesOn(t *testing.T) {
+	const on = `{"base_management":{"enabled":true,"enabled_by":"u1"},"user_management":{"enabled":true,"enabled_by":"u2"}}`
+	db, sqlm, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	m := &mockTableService{}
+	m.On("GetTableData", mock.Anything, mock.Anything).Return([]map[string]interface{}{row(true)}, nil)
+	sqlm.ExpectQuery("SELECT settings").WithArgs(baseID).WillReturnRows(sqlmock.NewRows([]string{"settings"}).AddRow(on))
+	sqlm.ExpectQuery("users").WithArgs("u1").WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("Asha Rao"))
+	sqlm.ExpectQuery("users").WithArgs("u2").WillReturnError(errors.New("connection refused"))
+
+	out, err := platform.NewBaseAPIService(&pkg.DatabaseService{TableService: m, DB: db}).Get(context.Background(), schema, baseID)
+
+	require.NoError(t, err, "a name that can't be read doesn't fail the answer")
+	assert.Equal(t, "u1", out.Settings.BaseManagement.EnabledBy)
+	assert.Equal(t, "Asha Rao", out.Settings.BaseManagement.EnabledByName)
+	assert.True(t, out.Settings.UserManagement.Enabled)
+	assert.Empty(t, out.Settings.UserManagement.EnabledByName)
+	require.NoError(t, sqlm.ExpectationsWereMet())
 }
