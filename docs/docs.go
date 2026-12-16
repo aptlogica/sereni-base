@@ -2002,7 +2002,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Turns base management (the schema write APIs) on or off for the base. The user who turns it on becomes the actor of every schema write made through the API. Owner and co-owner only.",
+                "description": "Turns base management (the schema write APIs) on or off for the base. The user who turns it on becomes the actor of every schema write made through the API. user_management turns the app user routes of the base API on or off. Only the settings sent change. Owner and co-owner only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8078,43 +8078,43 @@ const docTemplate = `{
                     "200": {
                         "description": "Invitation queued",
                         "schema": {
-                            "$ref": "#/definitions/models.SuccessResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request — missing user_id",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized — invalid token",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden — insufficient privileges",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found — user not found",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict — the user has no open invitation",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable — the email could not be queued",
                         "schema": {
-                            "$ref": "#/definitions/models.ErrorResponse"
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -9871,6 +9871,9 @@ const docTemplate = `{
                 "usage_count": {
                     "type": "integer"
                 },
+                "users_manage": {
+                    "type": "boolean"
+                },
                 "value": {
                     "type": "string"
                 }
@@ -10448,6 +10451,9 @@ const docTemplate = `{
             "properties": {
                 "base_management": {
                     "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseManagementSettings"
+                },
+                "user_management": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserManagementSettings"
                 }
             }
         },
@@ -11057,6 +11063,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "schema_write": {
+                    "type": "boolean"
+                },
+                "users_manage": {
                     "type": "boolean"
                 }
             }
@@ -12696,6 +12705,17 @@ const docTemplate = `{
                             "type": "boolean"
                         }
                     }
+                },
+                "user_management": {
+                    "type": "object",
+                    "required": [
+                        "enabled"
+                    ],
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean"
+                        }
+                    }
                 }
             }
         },
@@ -13075,6 +13095,20 @@ const docTemplate = `{
                 },
                 "signup": {
                     "type": "boolean"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UserManagementSettings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "enabled_at": {
+                    "type": "string"
+                },
+                "enabled_by": {
+                    "type": "string"
                 }
             }
         },

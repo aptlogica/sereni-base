@@ -89,7 +89,7 @@ func (h *BaseAPIHandler) EnableBaseAPI(c *gin.Context) {
 }
 
 // @Summary      Change the base API settings
-// @Description  Turns base management (the schema write APIs) on or off for the base. The user who turns it on becomes the actor of every schema write made through the API. Owner and co-owner only.
+// @Description  Turns base management (the schema write APIs) on or off for the base. The user who turns it on becomes the actor of every schema write made through the API. user_management turns the app user routes of the base API on or off. Only the settings sent change. Owner and co-owner only.
 // @Tags         Admin Base
 // @Accept       json
 // @Produce      json

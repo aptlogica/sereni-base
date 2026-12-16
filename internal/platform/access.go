@@ -16,7 +16,8 @@ import (
 
 // The request check. Every route of a base except its docs needs an API key in X-Api-Key (or as the Bearer
 // token):
-//   - a secret key (sk_) reads and writes every record; schema changes also need its schema:write scope
+//   - a secret key (sk_) reads and writes every record; schema changes also need its schema:write scope, and
+//     app users its users:manage scope
 //   - a public key (pk_) is limited by Roles & rules, as the app user whose access token is in
 //     Authorization: Bearer, or as Anonymous without one
 // Anything the check can't settle is refused.
@@ -25,6 +26,7 @@ import (
 type KeyAccess struct {
 	Secret      bool
 	SchemaWrite bool
+	UsersManage bool
 }
 
 // AccessService checks keys and rules and signs app users in (appauth.Service). Its errors are *Error when
@@ -36,6 +38,7 @@ type AccessService interface {
 	// empty. route is relative to the base and names the table by its DB name.
 	Authorize(ctx context.Context, schemaName, baseID, token, method, route string) error
 	AppLogin
+	AppUsers
 }
 
 // WithAccess sets the request check. Without it every route that needs a key answers 503.

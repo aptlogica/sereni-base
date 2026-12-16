@@ -91,13 +91,53 @@ func TestInviteUsesTheWorkspacesEmailSettings(t *testing.T) {
 }
 
 // sereni-auth answers 400 to invite options without an invite
-func TestUserWithAPasswordSendsNoInviteOptions(t *testing.T) {
-	m, _, auth, _, svc := requestSetup(t)
+func TestUserWithAPasswordGetsAWelcomeAndNoInviteOptions(t *testing.T) {
+	m, _, auth, mail, svc := requestSetup(t)
+	auth.user = sereniauth.User{ID: "u1", Email: "a@b.co", FirstName: "Asha", Enabled: true, EmailVerified: true}
 	expectUsersScope(m)
-	_, err := svc.CreateUser(context.Background(), schema, wsID, dto.CreateAppUserRequest{Email: "a@b.co", Password: "pw", BaseID: baseID})
+	expectLoginSettings(m, `["https://app.example.com/cb"]`, "[]", true)
+	expectWorkspaceSettings(m, "Acme", true, 7, 7, 1)
+	expectTemplate(m, "welcome", "Welcome to {{workspace}}", `{{first_name}}|{{link}}`)
+	_, err := svc.CreateUser(context.Background(), schema, wsID, dto.CreateAppUserRequest{Email: "a@b.co", Password: "s3cret-pw", BaseID: baseID})
 	require.NoError(t, err)
 	assert.False(t, auth.created[0].VerifyEmail)
 	assert.Zero(t, auth.created[0].TTLSeconds)
+
+	job := receive(t, mail)
+	assert.Equal(t, "Acme welcome u1 a@b.co", job.FromName+" "+job.Kind+" "+job.UserID+" "+job.To)
+	assert.Equal(t, "Welcome to Acme & Co", job.Subject)
+	assert.Equal(t, "Asha|https://app.example.com/cb", job.Body)
+	assert.True(t, job.ExpiresAt.IsZero())
+	assert.Empty(t, auth.tokens)
+	assert.Empty(t, mail, "one email only")
+}
+
+// Without a redirect address, or when the email can't be queued, the user is still added
+func TestWelcomeNeverStopsAddingAUser(t *testing.T) {
+	db, m, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	m.MatchExpectationsInOrder(false)
+	auth := &requestAuth{fakeAuth: fakeAuth{configured: true}, user: sereniauth.User{ID: "u1", Email: "a@b.co", Enabled: true}}
+	req := dto.CreateAppUserRequest{Email: "a@b.co", Password: "pw", BaseID: baseID}
+	create := func(mailer appauth.Mailer) dto.AppUserDetail {
+		expectRealm(m, "on")
+		expectLoginOn(m)
+		expectLoginSettings(m, "[]", "[]", true)
+		expectWorkspaceSettings(m, "", true, 7, 7, 1)
+		out, err := appauth.NewDeveloper(db, auth, mocks.NewMockBaseAPIService(gomock.NewController(t)), mailer).
+			CreateUser(context.Background(), schema, wsID, req)
+		require.NoError(t, err)
+		assert.Equal(t, "u1", out.ID)
+		return out
+	}
+	mail := make(outbox, 1)
+	create(mail)
+	assert.Equal(t, "welcome", receive(t, mail).Kind)
+
+	out := create(brokenMailer{})
+	require.NotNil(t, out.LastEmail)
+	assert.Equal(t, "welcome failed", out.LastEmail.Kind+" "+out.LastEmail.Status)
 }
 
 // The invited user exists when their email can't be queued: they are returned, with the email as failed

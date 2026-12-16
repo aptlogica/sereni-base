@@ -239,7 +239,7 @@ func (s *service) sendWelcome(ctx context.Context, st *store, ref appRef, userID
 	if err != nil {
 		link = ""
 	}
-	return s.sendEmail(ctx, st, ref.base.WorkspaceID, "welcome", settings, u, link, time.Time{})
+	return s.sendEmail(ctx, st, ref.base.WorkspaceID, welcomeKind, settings, u, link, time.Time{})
 }
 
 func (s *service) ForgotPassword(ctx context.Context, from platform.LoginClient, email string) error {

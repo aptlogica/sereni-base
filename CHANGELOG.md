@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added – manage app users from a server
+- `/api/v1/{bs}/users`: add (with roles, by password or invite), list and get the base's app users, set their roles on the base, block and unblock them. Off by default: turn on `user_management` (`PATCH /base/{id}/api/settings`) and use a secret key made with `users_manage`. Existing keys don't get the permission.
+- **Block and unblock work on every base of the workspace**, because the account is shared; the answer says so in `warning`.
+- Setting a user's roles gives the new roles before taking the old ones, so a refused role no longer leaves the user without any. Adding a user whose roles can't be given no longer leaves an account behind.
+
 ### Added – reliable emails
 - Emails are saved in a new table `email_outbox` and sent by workers, so a restart or an email-service outage no longer loses them. Failed attempts are repeated after 1, 5, 15 and 60 minutes. `EMAIL_OUTBOX_DATABASE_URL` puts the table on another database. With several servers, each email is sent once.
 - `EMAIL_API_KEY`, sent to email-service as `X-API-Key`; setup generates it. `docker-compose.all.yaml` no longer publishes port 8082.
@@ -15,7 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `POST /api/v1/user/resend-invite` (owner, co-owner) sends a pending workspace member a new invitation.
 
 ### Fixed – emails
-- The sender name of Login settings is used, and the welcome email is sent once an app user confirms their email.
+- The sender name of Login settings is used, and the welcome email is sent once an app user confirms their email, or when they are added with a password (the email doesn't contain it).
+- User records, with password hashes, are no longer printed to the server log at login.
 - Names are escaped in email bodies: a sign-up could put links or HTML in an email.
 - Workspace member emails state the real lifetime of their link: invitations 3 days, password resets 1 hour.
 

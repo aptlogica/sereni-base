@@ -11,12 +11,15 @@ import (
 const (
 	secretKey = "sk_live_test"
 	publicKey = "pk_live_test"
+	usersKey  = "sk_live_users" // may manage app users
 )
 
 // fakeAccess knows two keys: a secret one that may do everything and a public one limited by allow
 type fakeAccess struct {
 	// The sign-in calls a test doesn't set; calling one panics
 	platform.AppLogin
+	// The app user calls, for tests that set them
+	platform.AppUsers
 	allow  map[string]bool // "token METHOD /route"
 	asked  []string
 	signIn func(email, password string) (json.RawMessage, error)
@@ -29,6 +32,8 @@ func (f *fakeAccess) CheckKey(_ context.Context, _, _, key string) (platform.Key
 		return platform.KeyAccess{Secret: true, SchemaWrite: true}, true, nil
 	case publicKey:
 		return platform.KeyAccess{}, true, nil
+	case usersKey:
+		return platform.KeyAccess{Secret: true, UsersManage: true}, true, nil
 	case "sk_live_noschema":
 		return platform.KeyAccess{Secret: true}, true, nil
 	}

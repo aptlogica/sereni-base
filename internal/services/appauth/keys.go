@@ -33,6 +33,8 @@ const (
 	KeyKindSecret = "secret"
 	// ScopeSchemaWrite lets a secret key create, change and delete tables and fields
 	ScopeSchemaWrite = "schema:write"
+	// ScopeUsersManage lets a secret key list the base's app users, set their roles and block them
+	ScopeUsersManage = "users:manage"
 	keyRandomBytes   = 16
 	keyPrefixShown   = 12 // characters of a key shown in lists, e.g. sk_live_51c0
 	maxKeyName       = 80
@@ -83,6 +85,7 @@ func scanKey(scan func(dest ...any) error) (dto.APIKey, error) {
 	}
 	k.Prefix = prefix
 	k.SchemaWrite = strings.Contains(scopes, ScopeSchemaWrite)
+	k.UsersManage = strings.Contains(scopes, ScopeUsersManage)
 	k.CreatedAt = created
 	if lastUsed.Valid {
 		k.LastUsedAt = &lastUsed.Time
@@ -136,6 +139,8 @@ func (s *service) CreateKey(ctx context.Context, schemaName, baseID, userID stri
 		return dto.CreatedAPIKey{}, refused(http.StatusBadRequest, "invalid_key_expiry", "A key expires in 30, 90 or 365 days, or never (0).")
 	case req.SchemaWrite && req.Kind != KeyKindSecret:
 		return dto.CreatedAPIKey{}, refused(http.StatusBadRequest, "schema_write_needs_secret_key", "Only a secret key can make schema changes.")
+	case req.UsersManage && req.Kind != KeyKindSecret:
+		return dto.CreatedAPIKey{}, refused(http.StatusBadRequest, "users_manage_needs_secret_key", "Only a secret key can manage app users.")
 	}
 	st := newStore(s.db, schemaName)
 	base, err := st.base(ctx, baseID)
@@ -154,9 +159,12 @@ func (s *service) insertKey(ctx context.Context, st *store, base baseRow, userID
 	if req.ExpiresInDays > 0 {
 		expires = time.Now().UTC().AddDate(0, 0, req.ExpiresInDays)
 	}
-	scopes := ""
+	var scopes []string
 	if req.SchemaWrite {
-		scopes = ScopeSchemaWrite
+		scopes = append(scopes, ScopeSchemaWrite)
+	}
+	if req.UsersManage {
+		scopes = append(scopes, ScopeUsersManage)
 	}
 	publicValue := ""
 	if req.Kind == KeyKindPublic {
@@ -166,7 +174,7 @@ func (s *service) insertKey(ctx context.Context, st *store, base baseRow, userID
 	_, err = s.db.ExecContext(ctx, fmt.Sprintf(
 		`INSERT INTO %s (id, user_id, workspace_id, base_id, name, token_hash, prefix, scopes, status, expires_at, kind, public_value)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), 'active', $9, $10, NULLIF($11, ''))`, st.t("api_tokens")),
-		id, userID, base.WorkspaceID, base.ID, req.Name, hash, key[:keyPrefixShown], scopes, expires, kindCode(req.Kind), publicValue)
+		id, userID, base.WorkspaceID, base.ID, req.Name, hash, key[:keyPrefixShown], strings.Join(scopes, " "), expires, kindCode(req.Kind), publicValue)
 	if err != nil {
 		return dto.CreatedAPIKey{}, app_errors.LogDatabaseError(err, "failed to create API key")
 	}
@@ -221,6 +229,7 @@ func (s *service) ResolveKey(ctx context.Context, schemaName, key string) (dto.R
 		r.Kind = KeyKindPublic
 	}
 	r.SchemaWrite = strings.Contains(scopes, ScopeSchemaWrite)
+	r.UsersManage = strings.Contains(scopes, ScopeUsersManage)
 	return r, true, nil
 }
 

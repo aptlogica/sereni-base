@@ -20,13 +20,13 @@ import (
 // feature is off, so no feature needs a backfill. Each feature has its own typed struct; unknown keys are
 // rejected on write (see dto.UpdateBaseAPISettingsRequest) and ignored on read.
 const (
-	settingsKeyBaseManagement = "base_management"
-	// featureBaseManagement is the name requireFeature takes
+	// The names requireFeature takes, which are also the keys in settings
 	featureBaseManagement = "base_management"
+	featureUserManagement = "user_management"
 )
 
-// baseManagementSettings is the base_management key of base_api.settings
-type baseManagementSettings struct {
+// featureSettings is one feature's key of base_api.settings
+type featureSettings struct {
 	Enabled   bool       `json:"enabled"`
 	EnabledBy string     `json:"enabled_by,omitempty"`
 	EnabledAt *time.Time `json:"enabled_at,omitempty"`
@@ -34,7 +34,8 @@ type baseManagementSettings struct {
 
 // baseSettings is every feature's settings of one base, with defaults for what is missing
 type baseSettings struct {
-	BaseManagement baseManagementSettings `json:"base_management"`
+	BaseManagement featureSettings `json:"base_management"`
+	UserManagement featureSettings `json:"user_management"`
 }
 
 // parseBaseSettings reads base_api.settings. Unreadable settings count as "everything off".
@@ -50,6 +51,8 @@ func (s baseSettings) enabled(feature string) bool {
 	switch feature {
 	case featureBaseManagement:
 		return s.BaseManagement.Enabled
+	case featureUserManagement:
+		return s.UserManagement.Enabled
 	}
 	return false
 }
@@ -65,28 +68,40 @@ func (s *baseAPIService) UpdateSettings(ctx context.Context, schemaName, baseID,
 		return dto.BaseAPIResponse{}, errBaseAPINotEnabled
 	}
 	if req.BaseManagement != nil && req.BaseManagement.Enabled != nil {
-		value := baseManagementSettings{Enabled: *req.BaseManagement.Enabled}
-		if value.Enabled {
-			// The user who turns it on is the actor of every schema write made through the API
-			now := time.Now().UTC()
-			value.EnabledBy, value.EnabledAt = userID, &now
-		}
-		encoded, err := json.Marshal(value)
-		if err != nil {
+		if err := s.setFeature(ctx, schemaName, baseID, userID, featureBaseManagement, *req.BaseManagement.Enabled); err != nil {
 			return dto.BaseAPIResponse{}, err
 		}
-		if _, err := s.repo.DB.ExecContext(ctx, fmt.Sprintf(
-			`UPDATE %s.base_api SET settings = settings || jsonb_build_object($1::text, $2::jsonb), last_modified_time = now()
-			 WHERE base_id::text = $3`, pq.QuoteIdentifier(schemaName)), settingsKeyBaseManagement, string(encoded), baseID); err != nil {
-			return dto.BaseAPIResponse{}, fmt.Errorf("update base API settings: %w", err)
-		}
-		// The per-base spec lists the write paths only while the feature is on: rebuild it on the next request
-		if _, err := s.repo.DB.ExecContext(ctx, fmt.Sprintf(
-			`UPDATE %s.base_api SET schema_version = schema_version + 1 WHERE base_id::text = $1`, pq.QuoteIdentifier(schemaName)), baseID); err != nil {
-			return dto.BaseAPIResponse{}, fmt.Errorf("bump schema version: %w", err)
+	}
+	if req.UserManagement != nil && req.UserManagement.Enabled != nil {
+		if err := s.setFeature(ctx, schemaName, baseID, userID, featureUserManagement, *req.UserManagement.Enabled); err != nil {
+			return dto.BaseAPIResponse{}, err
 		}
 	}
 	return s.Get(ctx, schemaName, baseID)
+}
+
+func (s *baseAPIService) setFeature(ctx context.Context, schemaName, baseID, userID, feature string, on bool) error {
+	value := featureSettings{Enabled: on}
+	if on {
+		// For base management, the user who turns it on is the actor of every schema write made through the API
+		now := time.Now().UTC()
+		value.EnabledBy, value.EnabledAt = userID, &now
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if _, err := s.repo.DB.ExecContext(ctx, fmt.Sprintf(
+		`UPDATE %s.base_api SET settings = settings || jsonb_build_object($1::text, $2::jsonb), last_modified_time = now()
+		 WHERE base_id::text = $3`, pq.QuoteIdentifier(schemaName)), feature, string(encoded), baseID); err != nil {
+		return fmt.Errorf("update base API settings: %w", err)
+	}
+	// The per-base spec lists a feature's paths only while it is on: rebuild it on the next request
+	if _, err := s.repo.DB.ExecContext(ctx, fmt.Sprintf(
+		`UPDATE %s.base_api SET schema_version = schema_version + 1 WHERE base_id::text = $1`, pq.QuoteIdentifier(schemaName)), baseID); err != nil {
+		return fmt.Errorf("bump schema version: %w", err)
+	}
+	return nil
 }
 
 // settings reads base_api.settings of a base
@@ -107,6 +122,8 @@ func (s *baseAPIService) settings(ctx context.Context, schemaName, baseID string
 func toSettingsResponse(s baseSettings) *dto.BaseAPISettings {
 	return &dto.BaseAPISettings{BaseManagement: dto.BaseManagementSettings{
 		Enabled: s.BaseManagement.Enabled, EnabledBy: s.BaseManagement.EnabledBy, EnabledAt: s.BaseManagement.EnabledAt,
+	}, UserManagement: dto.UserManagementSettings{
+		Enabled: s.UserManagement.Enabled, EnabledBy: s.UserManagement.EnabledBy, EnabledAt: s.UserManagement.EnabledAt,
 	}}
 }
 

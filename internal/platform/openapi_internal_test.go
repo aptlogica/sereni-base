@@ -79,7 +79,7 @@ func TestOpenAPIBaseManagementPaths(t *testing.T) {
 		}
 	}
 
-	stripBaseManagement(doc)
+	stripFeature(doc, "x-base-management", baseManagementTag)
 	paths = child(doc, "paths")
 	for path := range want {
 		assert.NotContains(t, paths, path)

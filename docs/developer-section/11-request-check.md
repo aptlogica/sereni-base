@@ -13,6 +13,7 @@ What happens to every request to `/api/v1/{bs}/…`, and the sign-in routes of a
    │  appauth.CheckKey: active key of this base; updates last_used_at and usage_count
    ├─ /auth/…            login.go → appauth/signin.go → sereni-auth /v1/realms/{ws}/auth/…
    ├─ base management    requireSchemaKey: secret key with schema:write, else 403
+   ├─ /users…            requireUsersKey: secret key with users:manage, then the base's user_management switch, else 403
    └─ tables, records    requireRules
       ├─ secret key: passes
       └─ public key: appauth.Authorize(method, /tables/<db_name>/…)

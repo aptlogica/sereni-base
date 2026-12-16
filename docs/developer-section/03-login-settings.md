@@ -54,7 +54,8 @@ PATCH /workspace/{id}/app-auth/settings (only the fields sent change)
 
 `workspaceSettings` returns the defaults only when the workspace has no row; a failed read is an error. `sendEmail` fills in
 `{{link}}`, `{{workspace}}`, `{{first_name}}` and `{{expires_in}}`: escaped in the body, plain in the subject. The "welcome"
-email goes out once, when `verify-email` answers `activated: true`.
+email goes out once: when `verify-email` answers `activated: true`, or when an owner adds a user with a password (without the
+password in it). Invited users get no welcome.
 
 Emails are saved in `email_outbox` (`internal/providers/email/outbox.go`) and sent by 5 workers per server. A failed attempt is
 repeated after 1, 5, 15 and 60 minutes, unless the link would expire first or email-service answers 400. The body is emptied once

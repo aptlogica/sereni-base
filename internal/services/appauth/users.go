@@ -92,6 +92,20 @@ func (s *service) rolesOn(ctx context.Context, scope usersScope, userID string) 
 	return out, nil
 }
 
+// enabledFor is the filter sereni-auth has for a status, which knows enabled only: active and unverified users
+// are enabled, pending and blocked ones are not. nil: any status.
+func enabledFor(status string) *bool {
+	var on bool
+	switch status {
+	case "active", "unverified":
+		on = true
+	case "pending", "blocked":
+	default:
+		return nil
+	}
+	return &on
+}
+
 // ListUsers pages the workspace's app users; with baseID each user carries their roles on that base
 func (s *service) ListUsers(ctx context.Context, schemaName, workspaceID, baseID, search, status string, page, pageSize int) (dto.AppUserPage, error) {
 	st := newStore(s.db, schemaName)
@@ -103,17 +117,9 @@ func (s *service) ListUsers(ctx context.Context, schemaName, workspaceID, baseID
 	if q.PageSize <= 0 || q.PageSize > maxPageSize {
 		q.PageSize = 20
 	}
-	// sereni-auth filters on enabled only: active and unverified users are enabled, pending and blocked ones
-	// are not. The page is then narrowed to the exact status, so a filtered page can hold fewer users than
-	// page_size while has_more is still true.
-	switch status {
-	case "active", "unverified":
-		on := true
-		q.Enabled = &on
-	case "pending", "blocked":
-		off := false
-		q.Enabled = &off
-	}
+	// The page is then narrowed to the exact status, so a filtered page can hold fewer users than page_size
+	// while has_more is still true
+	q.Enabled = enabledFor(status)
 	res, err := s.auth.ListUsers(ctx, scope.realm, q)
 	if err != nil {
 		return dto.AppUserPage{}, authError(err)
@@ -188,8 +194,8 @@ func (s *service) userDetail(ctx context.Context, scope usersScope, userID strin
 	return out, nil
 }
 
-// CreateUser adds a user with a password, or invites one (invite email with a set-password link). Roles are
-// given on the base named.
+// CreateUser adds a user with a password (welcome email, without the password), or invites one (invite email with a
+// set-password link). Roles are given on the base named.
 func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string, req dto.CreateAppUserRequest) (dto.AppUserDetail, error) {
 	addr, err := mail.ParseAddress(strings.TrimSpace(req.Email))
 	if err != nil {
@@ -231,18 +237,37 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 	}
 	if scope.base != nil && len(req.Roles) > 0 {
 		if err := s.auth.AssignApplicationRoles(ctx, scope.realm, created.ID, scope.base.clientID, req.Roles); err != nil {
+			// Without the account the call can simply be repeated; with it, a retry would say user_exists
+			if undo := s.auth.DeleteUser(context.WithoutCancel(ctx), scope.realm, created.ID); undo != nil {
+				logger.Get().Error().Err(undo).Str("app_user_id", created.ID).Msg("could not remove a new app user whose roles were refused")
+			}
 			return dto.AppUserDetail{}, authError(err)
 		}
 	}
 	var emailErr error
+	emailKind := inviteLink.template
 	if req.Invite && created.SetPasswordToken != nil {
 		emailErr = s.sendLink(ctx, st, workspaceID, inviteLink, settings, created.User, link, *created.SetPasswordToken)
+	} else if !req.Invite && s.mailer != nil {
+		emailKind = welcomeKind
+		if link, err = s.linkBase(ctx, st, scope); err != nil { // only a custom text links to the app
+			link = ""
+		}
+		if settings, emailErr = st.workspaceSettings(workspaceID); emailErr == nil {
+			emailErr = s.sendEmail(ctx, st, workspaceID, welcomeKind, settings, created.User, link, time.Time{})
+		}
 	}
 	out, err := s.userDetail(ctx, scope, created.ID)
-	if emailErr != nil { // the user exists, so the request doesn't fail: the invite can be sent again
-		out.LastEmail = &dto.AppUserEmail{Kind: inviteLink.template, Status: tenant.EmailStatusFailed, At: time.Now()}
+	if err != nil { // the user exists, so the request doesn't fail
+		logger.Get().Error().Err(err).Str("app_user_id", created.ID).Msg("could not read a new app user back")
+		out = dto.AppUserDetail{AppUser: toAppUser(created.User), Sessions: []dto.AppUserSession{}}
+		out.Roles = req.Roles
 	}
-	return out, err
+	if emailErr != nil { // the user exists, so the request doesn't fail: the answer says the email did
+		logger.Get().Error().Err(emailErr).Str("app_user_id", created.ID).Str("kind", emailKind).Msg("could not queue the email of a new app user")
+		out.LastEmail = &dto.AppUserEmail{Kind: emailKind, Status: tenant.EmailStatusFailed, At: time.Now()}
+	}
+	return out, nil
 }
 
 func checkCustomRoles(roles []string) error {
@@ -344,6 +369,15 @@ func (s *service) SetUserRoles(ctx context.Context, schemaName, workspaceID, bas
 	if err != nil {
 		return dto.AppUserDetail{}, err
 	}
+	if err := s.applyRoles(ctx, scope.realm, scope.base.clientID, userID, current, roles); err != nil {
+		return dto.AppUserDetail{}, authError(err)
+	}
+	return s.userDetail(ctx, scope, userID)
+}
+
+// applyRoles makes the user's roles of one application exactly roles. New ones are given first, so a role that
+// is refused leaves the user with what they had.
+func (s *service) applyRoles(ctx context.Context, realm, clientID, userID string, current, roles []string) error {
 	want := map[string]bool{}
 	for _, r := range roles {
 		want[r] = true
@@ -351,11 +385,6 @@ func (s *service) SetUserRoles(ctx context.Context, schemaName, workspaceID, bas
 	have := map[string]bool{}
 	for _, r := range current {
 		have[r] = true
-		if !want[r] {
-			if err := s.auth.UnassignApplicationRole(ctx, scope.realm, userID, scope.base.clientID, r); err != nil {
-				return dto.AppUserDetail{}, authError(err)
-			}
-		}
 	}
 	var add []string
 	for _, r := range roles {
@@ -364,11 +393,18 @@ func (s *service) SetUserRoles(ctx context.Context, schemaName, workspaceID, bas
 		}
 	}
 	if len(add) > 0 {
-		if err := s.auth.AssignApplicationRoles(ctx, scope.realm, userID, scope.base.clientID, add); err != nil {
-			return dto.AppUserDetail{}, authError(err)
+		if err := s.auth.AssignApplicationRoles(ctx, realm, userID, clientID, add); err != nil {
+			return err
 		}
 	}
-	return s.userDetail(ctx, scope, userID)
+	for _, r := range current {
+		if !want[r] {
+			if err := s.auth.UnassignApplicationRole(ctx, realm, userID, clientID, r); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // linkBase is the first allowed redirect address of the base, where email links point
@@ -398,6 +434,9 @@ func withToken(link, token, kind string) string {
 	u.RawQuery = q.Encode()
 	return u.String()
 }
+
+// welcomeKind is the template for a user who can sign in: after verification, or when added with a password
+const welcomeKind = "welcome"
 
 // linkKind is an email with a one-time link: the token's purpose, the template, and the type added to the link
 type linkKind struct{ purpose, template, linkType string }

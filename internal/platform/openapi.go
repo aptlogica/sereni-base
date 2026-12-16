@@ -133,10 +133,10 @@ func (a *API) buildSpec(ctx context.Context, base baseRef) ([]byte, error) {
 		b.templates[suffix] = child(b.paths, genericTablePath+suffix)
 		delete(b.paths, genericTablePath+suffix)
 	}
-	// Keep the App login tag; the generic Records tag gives way to one tag per table
+	// Keep the App login and User management tags; the generic Records tag gives way to one tag per table
 	if tags, ok := doc["tags"].([]any); ok {
 		for _, t := range tags {
-			if tag, ok := t.(schemaObject); ok && tag["name"] == loginTag {
+			if tag, ok := t.(schemaObject); ok && (tag["name"] == loginTag || tag["name"] == userManagementTag) {
 				b.tags = append(b.tags, tag)
 			}
 		}
@@ -155,7 +155,10 @@ func (a *API) buildSpec(ctx context.Context, base baseRef) ([]byte, error) {
 	}
 	doc["tags"] = b.tags
 	if !base.Settings.BaseManagement.Enabled {
-		stripBaseManagement(doc)
+		stripFeature(doc, "x-base-management", baseManagementTag)
+	}
+	if !base.Settings.UserManagement.Enabled {
+		stripFeature(doc, "x-user-management", userManagementTag)
 	}
 	return json.Marshal(doc)
 }
@@ -459,12 +462,14 @@ func copyValue(v any) any {
 	return v
 }
 
-// baseManagementTag is the tag of the schema paths in the generic spec
-const baseManagementTag = "Base management"
+// The tags of the paths in the generic spec that a base lists only while the feature is on for it
+const (
+	baseManagementTag = "Base management"
+	userManagementTag = "User management"
+)
 
-// stripBaseManagement removes the operations marked x-base-management from the spec, and the paths and the tag
-// left empty: a base lists the schema paths only while base management is on for it
-func stripBaseManagement(doc schemaObject) {
+// stripFeature removes the operations marked with marker from the spec, and the paths and the tag left empty
+func stripFeature(doc schemaObject, marker, featureTag string) {
 	paths := child(doc, "paths")
 	for path, rawItem := range paths {
 		item, ok := rawItem.(map[string]any)
@@ -477,7 +482,7 @@ func stripBaseManagement(doc schemaObject) {
 			if !isOp || method == "parameters" {
 				continue
 			}
-			if marked, _ := op["x-base-management"].(bool); marked {
+			if marked, _ := op[marker].(bool); marked {
 				delete(item, method)
 				continue
 			}
@@ -490,7 +495,7 @@ func stripBaseManagement(doc schemaObject) {
 	if tags, ok := doc["tags"].([]any); ok {
 		kept := make([]any, 0, len(tags))
 		for _, t := range tags {
-			if tag, ok := t.(map[string]any); ok && tag["name"] == baseManagementTag {
+			if tag, ok := t.(map[string]any); ok && tag["name"] == featureTag {
 				continue
 			}
 			kept = append(kept, t)

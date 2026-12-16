@@ -29,9 +29,17 @@ type BaseManagementSettings struct {
 	EnabledAt *time.Time `json:"enabled_at,omitempty"`
 }
 
+// UserManagementSettings turns the app user routes of the base API (/users) on for a base
+type UserManagementSettings struct {
+	Enabled   bool       `json:"enabled"`
+	EnabledBy string     `json:"enabled_by,omitempty"`
+	EnabledAt *time.Time `json:"enabled_at,omitempty"`
+}
+
 // BaseAPISettings has one entry per feature
 type BaseAPISettings struct {
 	BaseManagement BaseManagementSettings `json:"base_management"`
+	UserManagement UserManagementSettings `json:"user_management"`
 }
 
 // UpdateBaseAPISettingsRequest is the body of PATCH /base/{id}/api/settings; only the features sent change
@@ -39,4 +47,7 @@ type UpdateBaseAPISettingsRequest struct {
 	BaseManagement *struct {
 		Enabled *bool `json:"enabled" binding:"required"`
 	} `json:"base_management"`
+	UserManagement *struct {
+		Enabled *bool `json:"enabled" binding:"required"`
+	} `json:"user_management"`
 }

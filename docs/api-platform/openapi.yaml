@@ -69,6 +69,8 @@ security:
 tags:
   - name: App login
     description: Sign your app's users up, in and out. Available on every base whose API is on.
+  - name: User management
+    description: Add and list the base's app users, set their roles and block them, from your server. Listed only while user management is on for the base. Needs a secret key that may manage app users.
   - name: Records
     description: Read and write the records of a table
   - name: Base management
@@ -412,6 +414,237 @@ paths:
                       data: { $ref: "#/components/schemas/VerifiedEmail" }
         "400": { $ref: "#/components/responses/LoginBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /users:
+    get:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: List the app users
+      operationId: listAppUsers
+      description: |
+        The app users with a role on this base, with those roles. Users who have roles only on other bases of the
+        workspace are not listed.
+
+        A page can hold fewer users than `limit`, or none, while `has_more` is true: keep reading until
+        `next_cursor` is null.
+      parameters:
+        - { name: search, in: query, description: "Part of the email or name", schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [active, unverified, pending, blocked] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, description: "`meta.next_cursor` of the previous page, with the same search, status and limit", schema: { type: string } }
+      responses:
+        "200":
+          description: A page of users
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, error, meta]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ManagedUser" } }
+                  error: { type: object, nullable: true }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+    post:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: Add an app user with roles
+      operationId: createAppUser
+      description: |
+        Creates an account with a password, or invites the user by email to choose one (`invite: true`), and gives
+        it roles on this base. Without `roles` the user gets the base's default roles.
+
+        With a password the email counts as verified, so check it yourself first. The welcome email doesn't
+        contain the password. Sign-up (`POST /auth/signup`) takes no role: use this call from your server instead.
+
+        `409 user_exists` also when the account was made on another base of the workspace. Give that user a role
+        with `PUT /users/{user}/roles`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, description: Required unless `invite` is true }
+                invite: { type: boolean, default: false, description: Needs a redirect address in Login settings }
+                first_name: { type: string }
+                last_name: { type: string }
+                attributes: { type: object, additionalProperties: { type: array, items: { type: string } } }
+                roles: { type: array, items: { type: string }, example: [editor] }
+      responses:
+        "201":
+          description: The new user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/CreatedManagedUser" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "409": { $ref: "#/components/responses/LoginConflict" }
+        "422": { $ref: "#/components/responses/RolesInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /users/{user}:
+    parameters:
+      - $ref: "#/components/parameters/User"
+    get:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: Get an app user
+      operationId: getAppUser
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ManagedUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "404": { $ref: "#/components/responses/AppUserNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /users/{user}/roles:
+    parameters:
+      - $ref: "#/components/parameters/User"
+    put:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: Set an app user's roles
+      operationId: setAppUserRoles
+      description: |
+        Makes the user's roles on this base exactly the list sent. Roles on other bases don't change. An unknown
+        role is refused and nothing changes.
+
+        This also gives an account of the workspace its first role on this base, e.g. a user who signed up
+        without a default role. With `[]` the user has no role here any more: the other calls then answer `404`
+        for them, until they get a role again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [roles]
+              properties:
+                roles: { type: array, items: { type: string }, example: [editor] }
+      responses:
+        "200":
+          description: The user with the new roles
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ManagedUser" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "404": { $ref: "#/components/responses/AppUserNotFound" }
+        "422": { $ref: "#/components/responses/RolesInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /users/{user}/block:
+    parameters:
+      - $ref: "#/components/parameters/User"
+    post:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: Block an app user
+      operationId: blockAppUser
+      description: |
+        **Works on every base of the workspace, not only this one**: the account is shared. The user is signed out
+        everywhere and can't sign in until unblocked. To take away access to this base only, set their roles to
+        `[]`. The answer repeats this in `warning`.
+
+        An access token the user already has may work until it expires.
+      responses:
+        "200":
+          description: The user, and the warning
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/BlockedUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "404": { $ref: "#/components/responses/AppUserNotFound" }
+        "409": { $ref: "#/components/responses/AppUserPending" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /users/{user}/unblock:
+    parameters:
+      - $ref: "#/components/parameters/User"
+    post:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: Unblock an app user
+      operationId: unblockAppUser
+      description: |
+        **Works on every base of the workspace, not only this one**: the account is shared, so this also undoes a
+        block made from another base. The answer repeats this in `warning`.
+      responses:
+        "200":
+          description: The user, and the warning
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/BlockedUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "404": { $ref: "#/components/responses/AppUserNotFound" }
+        "409": { $ref: "#/components/responses/AppUserPending" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/LoginUnavailable" }
@@ -1576,6 +1809,12 @@ components:
       scheme: bearer
       description: The `access_token` of `POST /auth/login`, to act as that app user. Only used with a public key.
   parameters:
+    User:
+      name: user
+      in: path
+      required: true
+      description: The user's ID (`sub` of their access token)
+      schema: { type: string, format: uuid }
     Table:
       name: table
       in: path
@@ -1659,6 +1898,32 @@ components:
         pending_activation: { type: boolean, description: True until the email is verified }
         attributes: { type: object, additionalProperties: { type: array, items: { type: string } } }
         created_at: { type: string, format: date-time }
+    ManagedUser:
+      type: object
+      required: [id, email, first_name, last_name, status, email_verified, attributes, roles, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, example: asha@example.com }
+        first_name: { type: string }
+        last_name: { type: string }
+        status: { type: string, enum: [active, unverified, pending, blocked], description: "`unverified`: can sign in, email not verified; `pending`: invited, or signed up and not verified yet" }
+        email_verified: { type: boolean }
+        attributes: { type: object, additionalProperties: { type: array, items: { type: string } } }
+        roles: { type: array, items: { type: string }, description: Roles on this base, example: [editor] }
+        created_at: { type: string, format: date-time, nullable: true }
+    CreatedManagedUser:
+      allOf:
+        - $ref: "#/components/schemas/ManagedUser"
+        - type: object
+          properties:
+            email_status: { type: string, enum: [queued, sent, failed], description: The invite or welcome email; missing when no email is sent }
+    BlockedUser:
+      allOf:
+        - $ref: "#/components/schemas/ManagedUser"
+        - type: object
+          required: [warning]
+          properties:
+            warning: { type: string, example: "The account is shared by every base of the workspace, so the user is blocked on all of them and signed out everywhere." }
     UserInfo:
       type: object
       description: The OpenID Connect claims of the user
@@ -2130,6 +2395,26 @@ components:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
     AccountLocked:
       description: "`account_locked`: too many wrong passwords; try again later"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    UsersForbidden:
+      description: "`forbidden` (the key is not a secret key allowed to manage app users) or `feature_disabled` (user management is off for this base; turn it on in the Developer settings)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    AppUserNotFound:
+      description: "`not_found`: no app user with this ID has a role on this base"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    AppUserPending:
+      description: "`conflict`: the user hasn't accepted their invite or verified their email yet"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    RolesInvalid:
+      description: "`validation_failed`: a role doesn't exist on this base or is built in; `details` lists them. Nothing was changed."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }

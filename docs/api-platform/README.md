@@ -15,7 +15,7 @@ The base API lets your own apps, sites and scripts read and write the records in
 2. Copy the **Base URL** shown in the Developer popup, e.g. `http://localhost:8080/api/v1/bs_8f3k2m9qx7`. The `bs_...` part never changes, even if the base is renamed or the API is turned off and on again.
 3. Copy a key from **Developer > API keys**:
    - a **public key** (`pk_live_…`) for apps. Roles & rules decide what it can do, and a table without rules is locked.
-   - a **secret key** (`sk_live_…`) for servers. It reads and writes every record, so keep it out of apps. Base management also needs its "schema changes" permission.
+   - a **secret key** (`sk_live_…`) for servers. It reads and writes every record, so keep it out of apps. Base management also needs its "schema changes" permission, and user management "manage app users".
 
 ```bash
 export BASE=http://localhost:8080/api/v1/bs_8f3k2m9qx7
@@ -310,6 +310,38 @@ Send an `Idempotency-Key` header (up to 255 characters) on POST requests. A retr
 ```bash
 curl -X POST "$BASE/tables/Orders/records" -H "Content-Type: application/json" \
   -H "Idempotency-Key: order-2026-11-04-001" -d '{"fields": {"Name": "Asha"}}'
+```
+
+## Manage app users from your server (user management)
+
+Your **server** can add and list the base's app users, change their roles and block them, for example after a payment or from your own admin page. It is **off by default**:
+
+1. An owner or co-owner turns it on in Developer > Overview (**User management API**), or with `PATCH /api/v1/base/{id}/api/settings` and `{"user_management": {"enabled": true}}`.
+2. Make a secret key with "Can manage app users" (`users_manage`). Keys made before don't have it. Any other key gets `403 forbidden`, and while the switch is off every call is `403 feature_disabled`.
+
+> **Warning: block and unblock work on every base of the workspace.** Roles belong to one base, but an app user has one account for the whole workspace. To take away access to this base only, set their roles to `[]`.
+
+| Method and path | What it does | Applies to |
+|---|---|---|
+| `GET /users` | List users with a role on this base: `search`, `status`, `limit` (100 at most), `cursor` | this base |
+| `GET /users/{user}` | One user | this base |
+| `POST /users` | Add a user with roles: `{"email", "password" or "invite": true, "roles": ["editor"]}`. Without `roles`: the base's default roles | account: the workspace; roles: this base |
+| `PUT /users/{user}/roles` | Set the full list of roles, e.g. `{"roles": ["editor"]}`. Also gives a user their first role here | this base |
+| `POST /users/{user}/block` | Sign the user out everywhere and stop sign-in | **the whole workspace** |
+| `POST /users/{user}/unblock` | Let the user sign in again | **the whole workspace** |
+
+- Users without a role on this base are `404`, except for `PUT …/roles`.
+- A list page can hold fewer users than `limit`, or none. Keep reading until `meta.next_cursor` is null.
+- A pending user (invited, or not verified yet) can't be blocked or unblocked: `409 conflict`.
+- Rules for Anonymous that also apply to signed-in users, and rules for Authenticated, still hold for a user without roles.
+- Sign-up (`/auth/signup`) takes no role, because anyone can call it with the public key. Use `POST /users` from your server.
+- `409 user_exists`: the account may come from another base of the workspace. Give it a role with `PUT …/roles`.
+- Editing and deleting users is done in Developer > App users.
+- Never call this from a browser or a mobile app: it needs a secret key. Check on your server that the person asking may do it.
+
+```bash
+curl -X PUT "$BASE/users/5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11/roles" -H "X-Api-Key: $KEY" \
+  -H "Content-Type: application/json" -d '{"roles": ["editor"]}'
 ```
 
 ## 5. Change the schema (base management)

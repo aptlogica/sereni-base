@@ -7,7 +7,10 @@ import (
 )
 
 // openAccess takes any key as a secret key that may change the schema: these tests are not about keys
-type openAccess struct{ platform.AppLogin }
+type openAccess struct {
+	platform.AppLogin
+	platform.AppUsers
+}
 
 func (openAccess) CheckKey(context.Context, string, string, string) (platform.KeyAccess, bool, error) {
 	return platform.KeyAccess{Secret: true, SchemaWrite: true}, true, nil

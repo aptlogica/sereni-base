@@ -52,7 +52,7 @@ var DefaultTemplates = map[string]dto.EmailTemplate{
 	"reset_password": {Kind: "reset_password", Subject: "Reset your {{workspace}} password",
 		BodyHTML: `<p>Hi {{first_name}},</p><p>Someone asked to reset your password. If it was you, choose a new one:</p><p><a href="{{link}}">Reset password</a></p><p>The link works for {{expires_in}}.</p><p>If not, ignore this email.</p>`},
 	"welcome": {Kind: "welcome", Subject: "Welcome to {{workspace}}",
-		BodyHTML: `<p>Hi {{first_name}},</p><p>Your email is confirmed. You can sign in now.</p>`},
+		BodyHTML: `<p>Hi {{first_name}},</p><p>Your account is ready. You can sign in now.</p>`},
 	"invite": {Kind: "invite", Subject: "You’re invited to {{workspace}}",
 		BodyHTML: `<p>Hi {{first_name}},</p><p>You’ve been given an account. Set your password to sign in:</p><p><a href="{{link}}">Set password</a></p><p>The link works for {{expires_in}}.</p>`},
 }

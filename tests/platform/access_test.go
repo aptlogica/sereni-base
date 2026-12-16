@@ -52,7 +52,7 @@ func TestRequestsNeedAKey(t *testing.T) {
 		if path == "/openapi.json" || path == "/docs" || path == "/redoc" {
 			continue
 		}
-		path = strings.NewReplacer(":table", "Orders", ":record", "r", ":column", "c", ":constraint", "k").Replace(path)
+		path = strings.NewReplacer(":table", "Orders", ":record", "r", ":column", "c", ":constraint", "k", ":user", "u").Replace(path)
 		code, body := m.send(route.Method, path, "{}")
 		assert.Equal(t, http.StatusUnauthorized, code, "%s %s", route.Method, path)
 		assert.Contains(t, body, `"unauthorized"`)

@@ -34,10 +34,11 @@ All routes below are owner or co-owner only. Base routes (`/base/{id}/…`) use 
 ## Create
 
 ```
-POST /base/{id}/api-keys {name, kind, expires_in_days, schema_write}
+POST /base/{id}/api-keys {name, kind, expires_in_days, schema_write, users_manage}
 └─ CreateKey
    ├─ name 1–80 chars; kind public|secret; expires_in_days ∈ {0, 30, 90, 365} ─▶ 400 invalid_key_name / invalid_key_kind / invalid_key_expiry
    ├─ schema_write only for secret keys (scope "schema:write") ─▶ 400 schema_write_needs_secret_key
+   ├─ users_manage only for secret keys (scope "users:manage") ─▶ 400 users_manage_needs_secret_key
    ├─ NewKey: crypto/rand 16 bytes → pk_live_/sk_live_ + hex; hash = sha256 hex
    ├─ INSERT api_tokens (prefix = first 12 chars, public_value only for pk)
    └─ answer {key, secret}: the only time a secret key's value leaves the server

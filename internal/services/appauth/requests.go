@@ -32,7 +32,7 @@ func (s *service) CheckKey(ctx context.Context, schemaName, baseID, key string) 
 		// Only the "last used" shown on API keys; the request goes on
 		app_errors.LogDatabaseError(err, "failed to count API key use")
 	}
-	return platform.KeyAccess{Secret: k.Kind == KeyKindSecret, SchemaWrite: k.SchemaWrite}, true, nil
+	return platform.KeyAccess{Secret: k.Kind == KeyKindSecret, SchemaWrite: k.SchemaWrite, UsersManage: k.UsersManage}, true, nil
 }
 
 // ruling is what the rules say about one call

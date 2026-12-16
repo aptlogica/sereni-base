@@ -19,6 +19,7 @@ type APIKey struct {
 	Prefix      string     `json:"prefix"`
 	Value       string     `json:"value,omitempty"`
 	SchemaWrite bool       `json:"schema_write"`
+	UsersManage bool       `json:"users_manage"`
 	Status      string     `json:"status"` // active, revoked or expired
 	CreatedAt   time.Time  `json:"created_at"`
 	CreatedBy   string     `json:"created_by,omitempty"`
@@ -34,6 +35,7 @@ type CreateAPIKeyRequest struct {
 	Kind          string `json:"kind" binding:"required"`
 	ExpiresInDays int    `json:"expires_in_days"`
 	SchemaWrite   bool   `json:"schema_write"`
+	UsersManage   bool   `json:"users_manage"`
 }
 
 // CreatedAPIKey carries the full key once
@@ -48,6 +50,7 @@ type ResolvedKey struct {
 	BaseID      string
 	Kind        string
 	SchemaWrite bool
+	UsersManage bool
 }
 
 // ---- Screen 3 and 3b: Login settings and user profile ----

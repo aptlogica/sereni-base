@@ -86,6 +86,7 @@ func (a *API) Register(api *gin.RouterGroup) {
 	// Everything else needs an API key (access.go)
 	keyed := bs.Group("", a.requireKey())
 	a.registerLogin(keyed)
+	a.registerUsers(keyed)
 	if a.schemaSvc != nil {
 		a.registerSchemaWrites(keyed.Group("", requireSchemaKey()))
 	}

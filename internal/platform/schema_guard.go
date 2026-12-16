@@ -154,12 +154,16 @@ func (a *API) schemaWritesSwitch() gin.HandlerFunc {
 	}
 }
 
+var featureOffMessages = map[string]string{
+	featureBaseManagement: "Base management is off for this base. Turn it on in the Developer settings.",
+	featureUserManagement: "User management is off for this base. Turn it on in the Developer settings.",
+}
+
 // requireFeature answers 403 feature_disabled while the feature is off for the base
 func (a *API) requireFeature(feature string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !currentBase(c).Settings.enabled(feature) {
-			respondError(c, NewError(CodeFeatureDisabled,
-				"Base management is off for this base. Turn it on in the Developer settings."))
+			respondError(c, NewError(CodeFeatureDisabled, featureOffMessages[feature]))
 			return
 		}
 		c.Next()

@@ -44,6 +44,7 @@ POST /workspace/{id}/app-users {email, names, attributes, password | invite, bas
    ├─ CreateUser in the realm (409 user_exists); invite sends verify_email and ttl_seconds from
    │  the Emails settings and answers set_password_token
    ├─ AssignApplicationRoles on the base's client
+   ├─ password: email "welcome" template, without the password
    └─ invite: email "invite" template with {{link}} = redirect address ?token=…&type=invite. If it can't be queued the user is still
       returned, with last_email.status "failed"
 ```
@@ -53,3 +54,15 @@ Actions that send email (password-reset, resend-invite, resend-verification) iss
 `email_not_sent`; a user without an address is 400 `no_email`. `last_email` is `{kind, status, at}` of the newest email to the
 user: `queued`, `sent` (email-service accepted it) or `failed`. Block disables and signs out;
 sign-out ends every session (`LogoutUser`).
+
+## From a customer's server: /api/v1/{bs}/users
+
+`internal/platform/users.go` (routes, key and switch) → `internal/services/appauth/api_users.go`. Off until `user_management` is on in `base_api.settings`; needs a secret key with the `users:manage` scope.
+
+- The key belongs to one base, the accounts to the workspace. Every call looks only at users with a role on the key's base; others are 404. `PUT /users/{uid}/roles` is the exception: it can give the first role, by ID.
+- Roles change on this base only. Block and unblock change the account, so they work on every base of the workspace; the answer carries a `warning`.
+- sereni-auth's `enable` also activates pending accounts, so pending users are refused (409) instead of skipping the invite or the email check.
+- sereni-auth can't filter users by role: pages are narrowed after reading, so a page can be short while `has_more` is true.
+- `POST /users` runs `CreateUser`, with the roles checked first; no `roles` means the base's default roles. If giving the roles fails, the new account is removed, so the call can be repeated.
+- `/auth/signup` refuses a role: it is called with the public key, so anyone could choose `admin`.
+- Not in the API: edit, delete.
