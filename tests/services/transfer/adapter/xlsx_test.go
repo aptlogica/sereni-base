@@ -65,7 +65,21 @@ func exportXLSX(t *testing.T, m *dto.BaseExportFile) []byte {
 	require.True(t, ok, "xlsx is a registered format")
 	var buf bytes.Buffer
 	require.NoError(t, a.Export(context.Background(), m, adapter.ExportOptions{IncludeData: true}, &buf))
-	return buf.Bytes()
+	// an export is always a zip; hand back the workbook inside it
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	require.NoError(t, err)
+	for _, f := range zr.File {
+		if strings.HasSuffix(f.Name, ".xlsx") && !strings.Contains(f.Name, "/") {
+			rc, err := f.Open()
+			require.NoError(t, err)
+			defer rc.Close()
+			b, err := io.ReadAll(rc)
+			require.NoError(t, err)
+			return b
+		}
+	}
+	require.Fail(t, "no workbook in the export zip")
+	return nil
 }
 
 func importXLSX(t *testing.T, data []byte, filename string) (*adapter.ImportResult, error) {
@@ -82,17 +96,15 @@ func openWorkbook(t *testing.T, data []byte) *excelize.File {
 	return f
 }
 
-func TestXLSXDescribeIsAPlainWorkbook(t *testing.T) {
+func TestXLSXDescribeIsAlwaysAZip(t *testing.T) {
 	a, _ := formats.Registry().Get(xlsx.Name)
-	name, contentType := a.Describe(adapter.ExportOptions{IncludeData: true}, "Sales: CRM/2024")
-	assert.Equal(t, "Sales_CRM_2024.xlsx", name)
-	assert.Equal(t, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentType)
-	// with attachment files it is a zip of the workbook and attachments/
-	name, contentType = a.Describe(adapter.ExportOptions{IncludeData: true, IncludeFiles: true}, "Sales: CRM/2024")
-	assert.Equal(t, "Sales_CRM_2024.xlsx.zip", name)
-	assert.Equal(t, "application/zip", contentType)
-	name, _ = a.Describe(adapter.ExportOptions{}, "///")
-	assert.Equal(t, "base.xlsx", name)
+	for _, opt := range []adapter.ExportOptions{{IncludeData: true}, {IncludeData: true, IncludeFiles: true}} {
+		name, contentType := a.Describe(opt, "Sales: CRM/2024")
+		assert.Equal(t, "Sales_CRM_2024.xlsx.zip", name)
+		assert.Equal(t, "application/zip", contentType)
+	}
+	name, _ := a.Describe(adapter.ExportOptions{}, "///")
+	assert.Equal(t, "base.xlsx.zip", name)
 	assert.True(t, a.Capabilities().Files)
 }
 
