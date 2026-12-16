@@ -130,7 +130,15 @@ func writeTable(ctx context.Context, out io.Writer, t dto.BaseExportTable, data 
 		rows = data.Tables[t.Key].Rows
 	}
 	if len(rows) == 0 {
-		w.str("[]\n")
+		if len(fields) == 0 {
+			w.str("[]\n")
+			return w.err
+		}
+		// a JSON array has no header, so a table with no rows would lose its columns: write one row with every
+		// field null. The import reads the keys as the columns and drops the blank row.
+		w.str("[")
+		writeRow(w, fields, titles, dto.BaseExportRow{}, paths)
+		w.str("\n]\n")
 		return w.err
 	}
 	w.str("[")

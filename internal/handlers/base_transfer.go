@@ -105,7 +105,7 @@ func (h *BaseTransferHandler) ExportDependencies(c *gin.Context) {
 //   - delimiter: only for csv: "comma" (default), "semicolon", "tab" or "pipe". Anything else is 400; so is a delimiter with xlsx.
 //
 // An export is a zip, .sbase.zip (base.sbase.json plus the attachment files and cover image when asked), except an xlsx
-// export, which is a single .xlsx file unless it carries attachment files (then .xlsx.zip).
+// export, which is a .xlsx.zip, like the other flat formats.
 // Without include_data it is returned directly. With it, it can take a while, so it runs
 // as a background job: the response is 202 with the job (poll GET /export-job/:id, then download it from
 // GET /export-job/:id/download); the finished zip is also sent to the user's email. A user can have two exports
