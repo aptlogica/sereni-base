@@ -209,6 +209,9 @@ func (a *API) buildRecords(ctx context.Context, tc *tableContext, rows []map[str
 				v = list
 			} else {
 				v = apiValue(f, row[f.ColumnName])
+				if f.Type == typeAttachment || f.Type == typeLookup {
+					v = a.signLinks(v)
+				}
 			}
 			values = append(values, fieldValue{key: keys[f], value: v})
 		}

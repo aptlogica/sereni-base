@@ -61,7 +61,7 @@ DATABASE_NAME=<your-database>
 #### Option 2: Create New RustFS Instance
 - RustFS S3-compatible storage container will be created
 - Default credentials: `RustFSadmin/RustFSadmin`
-- Console accessible at: `http://PUBLIC_HOST:9001`
+- Console accessible at: `http://localhost:9001`, on the server itself only
 - **Pros**: S3-compatible, scalable, web interface
 - **Cons**: Additional container to manage
 - **Use Case**: Production with multiple servers, cloud-like storage

@@ -518,6 +518,16 @@ RUSTFS_SECRET_KEY=rustfsadmin
 RUSTFS_BUCKET=serenibase
 RUSTFS_USE_SSL=false
 STORAGE_ALLOWED_ORIGINS=http://localhost:8080,http://localhost:5050,http://serenibase:8080,http://base-ui:5050
+# Shared by serenibase and the storage service. Setup generates it; make one by hand with: openssl rand -hex 32
+STORAGE_API_KEY=
+# Largest file the storage service takes (bytes). Exports of a whole base go there too, so keep it large.
+STORAGE_MAX_UPLOAD_SIZE_BYTES=1073741824
+# Signs the links browsers load files with. Setup generates it. Changing it ends the links already given out.
+FILE_LINK_SECRET=
+# Address of serenibase as browsers reach it, used in file links: the same host as BASEUI_VITE_API_BASE_URL
+FILE_PUBLIC_URL=http://localhost:8080
+# Page of the web app that the export-ready email links to; %s is the export's ID
+TRANSFER_DOWNLOAD_URL=http://localhost:5050/exports/%s
 
 # ------------------------------------------------------------------------------
 #                           ANTIVIRUS CONFIGURATION
@@ -1048,12 +1058,15 @@ configure_public_host() {
     
     # Always ensure reset-password URL matches public host (only if changed)
     update_env_var_if_changed "AUTH_RESET_PASSWORD_URL" "http://$PUBLIC_HOST:5050/reset-password?token=%s"
+    update_env_var_if_changed "FILE_PUBLIC_URL" "http://$PUBLIC_HOST:8080"
+    update_env_var_if_changed "TRANSFER_DOWNLOAD_URL" "http://$PUBLIC_HOST:5050/exports/%s"
     
     print_step "Configured PUBLIC_HOST"
     print_step "Configured SERVER_IP"
     print_step "Configured STORAGE_SERVER_IP"
     print_step "Configured BASEUI_VITE_API_BASE_URL"
     print_step "Configured AUTH_RESET_PASSWORD_URL"
+    print_step "Configured FILE_PUBLIC_URL and TRANSFER_DOWNLOAD_URL"
 }
 
 configure_owner() {
@@ -1221,7 +1234,7 @@ echo ""
 echo -e "${GREEN}Access your application at:${NC}"
 echo "  Frontend:  http://${PUBLIC_HOST}:5050"
 echo "  Backend:   http://${PUBLIC_HOST}:8080"
-echo "  RustFS:     http://${PUBLIC_HOST}:9001"
+echo "  RustFS:     http://localhost:9001 (on this machine only)"
 echo ""
 echo -e "${GREEN}Default admin credentials:${NC}"
 echo "  Email:    $OWNER_EMAIL"

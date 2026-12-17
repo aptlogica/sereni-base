@@ -118,6 +118,14 @@ func CreateMasterSchema(dbService *pkg.DatabaseService) {
 	createTableUsingSchema(dbService, tenant.AuthEmailTemplate{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.BaseStorage{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.BaseStorageFolder{}.TableSchema(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.BaseStorageDeletion{}.TableSchema(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.BaseStorageFile{}.TableSchema(appConstant.MasterDatabase))
+	for _, stmt := range (tenant.BaseStorageFile{}).Statements(appConstant.MasterDatabase) {
+		if _, err := dbService.DB.Exec(stmt); err != nil {
+			fmt.Printf("⚠ Warning: stored files will not be deleted with their records: %v\n", err)
+			break
+		}
+	}
 	// Base API keys (pk_ and sk_) reuse the api_tokens model
 	createTableUsingSchema(dbService, tenant.APIToken{}.TableSchema(appConstant.MasterDatabase))
 	addCheckConstraints(dbService, tenant.APIToken{}.CheckConstraints(appConstant.MasterDatabase))
@@ -141,6 +149,10 @@ func CreateMasterSchema(dbService *pkg.DatabaseService) {
 
 	if err := MigrateLinkKeys(dbService, appConstant.MasterDatabase); err != nil {
 		fmt.Printf("⚠ Warning: link key migration failed: %v\n", err)
+	}
+
+	if err := MigrateFileLinks(dbService, appConstant.MasterDatabase); err != nil {
+		fmt.Printf("⚠ Warning: file link migration failed, it is tried again at the next start: %v\n", err)
 	}
 }
 

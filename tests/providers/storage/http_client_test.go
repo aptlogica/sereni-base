@@ -726,3 +726,29 @@ func TestHTTPStorageClient_EdgeCases(t *testing.T) {
 		require.NoError(t, err)
 	})
 }
+
+func TestHTTPStorageClient_SendsTheKeyAndTheContentType(t *testing.T) {
+	var keys []string
+	var contentType string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		keys = append(keys, r.Method+" "+r.Header.Get("X-API-Key"))
+		switch r.Method {
+		case http.MethodPost:
+			contentType = r.FormValue("content_type")
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	client, err := storageHttp.New(storageHttp.Config{BaseURL: server.URL, TimeoutSeconds: 5, APIKey: "k1"})
+	require.NoError(t, err)
+
+	_, err = client.Upload(context.Background(), "a/b.bin", strings.NewReader("x"), 1, "image/png")
+	require.NoError(t, err)
+	assert.Equal(t, "image/png", contentType)
+	_, err = client.Download(context.Background(), "a/b.bin")
+	assert.ErrorIs(t, err, interfaces.ErrNotFound)
+	assert.ErrorIs(t, client.Delete(context.Background(), "a/b.bin"), interfaces.ErrNotFound)
+	assert.Equal(t, []string{"POST k1", "GET k1", "DELETE k1"}, keys)
+}

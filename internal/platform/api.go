@@ -18,7 +18,10 @@ import (
 
 	pgInterfaces "github.com/aptlogica/go-postgres-rest/pkg/database/interfaces"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/filelink"
 	"github.com/aptlogica/sereni-base/internal/middleware"
+	antivirus "github.com/aptlogica/sereni-base/internal/providers/antivirus/interfaces"
+	storage "github.com/aptlogica/sereni-base/internal/providers/storage/interfaces"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
 	"github.com/gin-gonic/gin"
 	"github.com/lib/pq"
@@ -47,6 +50,12 @@ type API struct {
 	locks     schemaLocks
 	// schemaWritesOff is the server-wide kill switch of schema writes (see WithSchemaWritesDisabled)
 	schemaWritesOff atomic.Bool
+
+	// Storage API; nil until WithStorage
+	files   storage.StorageProvider
+	scanner antivirus.Provider
+	// Signs the links of attachments (see WithFileLinks)
+	links *filelink.Signer
 
 	// Access log; nil turns it off (see WithLogSink)
 	logSink LogSink
@@ -87,6 +96,8 @@ func (a *API) Register(api *gin.RouterGroup) {
 	keyed := bs.Group("", a.requireKey())
 	a.registerLogin(keyed)
 	a.registerUsers(keyed)
+	// Not in data below: the Storage API asks the rules itself, because they may allow own files only
+	a.registerStorage(keyed)
 	if a.schemaSvc != nil {
 		a.registerSchemaWrites(keyed.Group("", requireSchemaKey()))
 	}

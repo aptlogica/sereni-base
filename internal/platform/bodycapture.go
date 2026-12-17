@@ -126,6 +126,9 @@ type bodyTap struct {
 	writer    *tapWriter
 }
 
+// Unwrap lets http.ResponseController reach the connection
+func (w *tapWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 // start puts the taps on the request body and the response writer of c
 func (p *bodyPolicy) start(c *gin.Context) *bodyTap {
 	t := &bodyTap{req: &bodyBuffer{limit: p.maxBytes}, resp: &bodyBuffer{limit: p.maxBytes}}

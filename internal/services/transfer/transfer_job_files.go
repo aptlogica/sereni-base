@@ -23,8 +23,7 @@ var ErrTransferFileMissing = fmt.Errorf("export file not found")
 // server it has to be shared storage (the storage service); a local folder only works with a single server.
 type TransferFileStore interface {
 	// Put stores what r delivers under key; size is -1 when it is not known in advance. It returns the link the store
-	// gives to the file (for the storage service, the same kind of link an attachment gets when it is uploaded), or ""
-	// when the store has none.
+	// gives to the file, or "" when the store has none.
 	Put(ctx context.Context, key string, r io.Reader, size int64) (url string, err error)
 	// Open returns the file, or ErrTransferFileMissing
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
@@ -40,22 +39,16 @@ type storageExportFiles struct {
 	storage storageinterfaces.StorageProvider
 }
 
-// NewStorageTransferFileStore keeps the files in the storage service. The link of a stored file is the one the storage
-// service returns when the file is uploaded, which is how an attachment gets its link too. The storage service builds
-// it from its own settings (STORAGE_SERVER_SCHEME, STORAGE_SERVER_IP and the bucket), so a deployment sets the public
-// address once, there, for attachments and exports alike. Anyone who has the link can download the file (as with an
-// attachment), so the name in it is the job id, which cannot be guessed, and the file is deleted when the export
-// expires.
+// NewStorageTransferFileStore keeps the files in the storage service. The bucket is private and an export can hold a
+// whole base, so a file has no link of its own: it is downloaded through /export-job/{id}/download, which needs the
+// login of the user who started the export.
 func NewStorageTransferFileStore(storage storageinterfaces.StorageProvider) TransferFileStore {
 	return &storageExportFiles{storage: storage}
 }
 
 func (s *storageExportFiles) Put(ctx context.Context, key string, r io.Reader, size int64) (string, error) {
-	resp, err := s.storage.Upload(ctx, key, r, size, "application/zip")
-	if err != nil {
-		return "", err
-	}
-	return resp.Url, nil
+	_, err := s.storage.Upload(ctx, key, r, size, "application/zip")
+	return "", err
 }
 
 func (s *storageExportFiles) Open(ctx context.Context, key string) (io.ReadCloser, error) {

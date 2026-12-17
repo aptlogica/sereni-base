@@ -24,6 +24,7 @@ func NewStorage(cfg *config.StorageConfig) (interfaces.StorageProvider, error) {
 
 	return http.New(http.Config{
 		BaseURL:        cfg.URL,
+		APIKey:         cfg.APIKey,
 		TimeoutSeconds: 60,
 	})
 }

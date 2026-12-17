@@ -57,7 +57,7 @@ type Developer interface {
 	GetStorage(ctx context.Context, schemaName, baseID string) (dto.StorageSettings, error)
 	UpdateStorage(ctx context.Context, schemaName, baseID string, req dto.UpdateStorageRequest) (dto.StorageSettings, error)
 	CreateFolder(ctx context.Context, schemaName, baseID, userID string, req dto.CreateFolderRequest) (dto.StorageSettings, error)
-	DeleteFolder(ctx context.Context, schemaName, baseID, name string) (dto.StorageSettings, error)
+	DeleteFolder(ctx context.Context, schemaName, baseID, name string, force bool) (dto.StorageSettings, error)
 }
 
 // NewDeveloper returns the Developer backend. mailer may be nil: invites and password resets are then refused.

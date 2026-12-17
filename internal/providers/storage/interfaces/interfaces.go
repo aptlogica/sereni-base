@@ -7,8 +7,12 @@ package interfaces
 
 import (
 	"context"
+	"errors"
 	"io"
 )
+
+// ErrNotFound is returned by Download for a file that is not in the storage
+var ErrNotFound = errors.New("file not found in storage")
 
 // UploadResponse represents the response from an upload operation
 type UploadResponse struct {

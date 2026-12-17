@@ -334,6 +334,7 @@ type StorageSettings struct {
 type StorageFolder struct {
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
+	FileCount int64     `json:"file_count"`
 	Pending   bool      `json:"pending"`
 }
 

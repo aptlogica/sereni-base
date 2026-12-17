@@ -269,3 +269,72 @@ func (tbl BaseStorageFolder) TableSchema(prefix string) models.CreateTableReques
 		}},
 	}
 }
+
+// BaseStorageFile is a file an app stored in a folder through the base API. The file itself is in the storage
+// service at object_key, which is new for every upload.
+type BaseStorageFile struct{}
+
+func (BaseStorageFile) TableName(prefix string) string {
+	return fmt.Sprintf("\"%s\".base_storage_file", prefix)
+}
+
+func (tbl BaseStorageFile) TableSchema(prefix string) models.CreateTableRequest {
+	return models.CreateTableRequest{
+		Name: tbl.TableName(prefix),
+		Columns: []models.ColumnDefinition{
+			{Name: "base_id", DataType: "varchar", NotNull: true},
+			{Name: "folder", DataType: "varchar(48)", NotNull: true},
+			// The path within the folder, as the app sent it
+			{Name: "path", DataType: "varchar(512)", NotNull: true},
+			{Name: "object_key", DataType: "varchar", NotNull: true},
+			// The app user who uploaded it; null for secret keys and Anonymous
+			{Name: "owner_id", DataType: "varchar"},
+			{Name: "content_type", DataType: "varchar(255)", NotNull: true},
+			{Name: "size", DataType: "integer", NotNull: true},
+			CreateTimestampColumn("created_time", true, false),
+			CreateTimestampColumn("last_modified_time", true, false),
+		},
+		PrimaryKey: []string{"base_id", "folder", "path"},
+		ForeignKeys: []models.ForeignKeyDef{{
+			Name: "fk_base_storage_file_folder", Columns: []string{"base_id", "folder"},
+			ReferencedTable: fmt.Sprintf("\"%s\".base_storage_folder", prefix), ReferencedColumns: []string{"base_id", "name"}, OnDelete: "CASCADE",
+		}},
+	}
+}
+
+// Statements queue the stored file for deletion when its record goes: deleted, replaced, or removed with its
+// folder or base. They can run on every start.
+func (tbl BaseStorageFile) Statements(prefix string) []string {
+	return []string{
+		fmt.Sprintf(`CREATE OR REPLACE FUNCTION "%[1]s".base_storage_file_queue_deletion() RETURNS trigger AS $$
+BEGIN
+	INSERT INTO %[2]s (object_key) VALUES (OLD.object_key) ON CONFLICT (object_key) DO UPDATE SET delete_after = now();
+	RETURN NULL;
+END $$ LANGUAGE plpgsql`, prefix, BaseStorageDeletion{}.TableName(prefix)),
+		fmt.Sprintf(`DROP TRIGGER IF EXISTS sb_storage_file_deleted ON %s`, tbl.TableName(prefix)),
+		fmt.Sprintf(`CREATE TRIGGER sb_storage_file_deleted AFTER DELETE ON %s FOR EACH ROW EXECUTE FUNCTION "%s".base_storage_file_queue_deletion()`,
+			tbl.TableName(prefix), prefix),
+		fmt.Sprintf(`DROP TRIGGER IF EXISTS sb_storage_file_replaced ON %s`, tbl.TableName(prefix)),
+		fmt.Sprintf(`CREATE TRIGGER sb_storage_file_replaced AFTER UPDATE OF object_key ON %s FOR EACH ROW
+WHEN (OLD.object_key IS DISTINCT FROM NEW.object_key) EXECUTE FUNCTION "%s".base_storage_file_queue_deletion()`,
+			tbl.TableName(prefix), prefix),
+	}
+}
+
+// BaseStorageDeletion is the queue of stored files to delete from the storage service
+type BaseStorageDeletion struct{}
+
+func (BaseStorageDeletion) TableName(prefix string) string {
+	return fmt.Sprintf("\"%s\".base_storage_deletion", prefix)
+}
+
+func (tbl BaseStorageDeletion) TableSchema(prefix string) models.CreateTableRequest {
+	return models.CreateTableRequest{
+		Name: tbl.TableName(prefix),
+		Columns: []models.ColumnDefinition{
+			{Name: "object_key", DataType: "varchar", NotNull: true},
+			{Name: "delete_after", DataType: "timestamptz", NotNull: true, DefaultValue: StrPtr("now()")},
+		},
+		PrimaryKey: []string{"object_key"},
+	}
+}

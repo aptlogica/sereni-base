@@ -8,8 +8,9 @@
 # first created, so changing them later breaks the stack.
 #
 # Values are 64 hex characters, safe inside DATABASE_URL. They are never
-# printed. EMAIL_API_KEY, shared by serenibase and email-service, is filled in
-# the same way. Used by setup.ps1, setup.bat and setup-y.bat.
+# printed. EMAIL_API_KEY (serenibase and email-service), STORAGE_API_KEY
+# (serenibase and the storage service) and FILE_LINK_SECRET (serenibase) are
+# filled in the same way. Used by setup.ps1, setup.bat and setup-y.bat.
 #
 # Usage: build\scripts\sereni-auth-secrets.ps1 [-EnvPath .env]
 # ========================================================================
@@ -25,7 +26,9 @@ $SecretKeys = @(
     "SERENI_AUTH_DB_ROOT_PASSWORD",         # sereni-auth-postgres superuser
     "SERENI_AUTH_DB_PASSWORD",              # sereni_auth database
     "SERENI_AUTH_KEYCLOAK_DB_PASSWORD",     # keycloak database
-    "EMAIL_API_KEY"                         # sereni-base -> email-service
+    "EMAIL_API_KEY",                        # sereni-base -> email-service
+    "STORAGE_API_KEY",                      # sereni-base -> storage service
+    "FILE_LINK_SECRET"                      # signs the file links of sereni-base
 )
 
 function New-HexSecret {

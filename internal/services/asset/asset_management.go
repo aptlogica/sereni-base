@@ -14,10 +14,12 @@ import (
 	_ "image/png"
 	"io"
 	"mime/multipart"
+	"path"
 	"path/filepath"
 
 	"github.com/aptlogica/go-postgres-rest/pkg"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/filelink"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	antivirusProviderInterface "github.com/aptlogica/sereni-base/internal/providers/antivirus/interfaces"
 	storageProviderInterface "github.com/aptlogica/sereni-base/internal/providers/storage/interfaces"
@@ -111,20 +113,25 @@ func (s *assetManagementService) processAndUploadFile(fileHeader *multipart.File
 
 	contentType := safeContentType(fileHeader)
 	fileName := s.generateTimestampedFilename(fileHeader.Filename)
-	objectName := filepath.Join(schema, fileName)
+	// The ID keeps two files with the same name apart, and the file is served by it (package filelink)
+	id := uuid.New()
+	objectName := path.Join(schema, id.String(), fileName)
 
-	filePath, err := s.uploadMainFile(objectName, file, fileHeader.Size, contentType, schema)
-	if err != nil {
+	if err = s.uploadMainFile(objectName, file, fileHeader.Size, contentType); err != nil {
 		return dto.AssetInsertion{}, app_errors.StorageUploadFailed
 	}
 
-	thumbnailUrl := s.getThumbnailUrl(fileHeader, contentType, fileName, filePath, schema)
+	link := filelink.Path(id.String())
+	thumbnailUrl := link
+	if s.uploadThumbnail(fileHeader, contentType, objectName) {
+		thumbnailUrl = filelink.ThumbPath(id.String())
+	}
 
 	return dto.AssetInsertion{
-		ID:           uuid.New(),
+		ID:           id,
 		Title:        fileHeader.Filename,
-		BasePath:     strings.ReplaceAll(objectName, "\\", "/"),
-		Url:          filePath,
+		BasePath:     objectName,
+		Url:          link,
 		ThumbnailUrl: thumbnailUrl,
 		MimeType:     contentType,
 		Size:         fileHeader.Size,
@@ -136,25 +143,20 @@ func (s *assetManagementService) processAndUploadFile(fileHeader *multipart.File
 }
 
 // Sagrigated helper to upload main file
-func (s *assetManagementService) uploadMainFile(objectName string, file io.Reader, size int64, contentType string, schema string) (string, error) {
-	response, err := s.storageProviderService.Upload(
+func (s *assetManagementService) uploadMainFile(objectName string, file io.Reader, size int64, contentType string) error {
+	_, err := s.storageProviderService.Upload(
 		context.Background(),
 		objectName,
 		file,
 		size,
 		contentType,
 	)
-	if err != nil {
-		return "", err
-	}
-	return response.Url, nil
+	return err
 }
 
-// getThumbnailUrl generates a thumbnail for image files.
+// uploadThumbnail stores a thumbnail next to an image file, and tells whether it did. Other files have none.
 // Thumbnails are JPEG, max 200px on the longest edge.
-func (s *assetManagementService) getThumbnailUrl(
-	fileHeader *multipart.FileHeader, contentType, fileName, filePath string, schema string,
-) string {
+func (s *assetManagementService) uploadThumbnail(fileHeader *multipart.FileHeader, contentType, objectName string) bool {
 	isImage := strings.HasPrefix(contentType, "image/") &&
 		contentType != "image/tiff" &&
 		(strings.HasSuffix(strings.ToLower(fileHeader.Filename), ".jpg") ||
@@ -164,7 +166,7 @@ func (s *assetManagementService) getThumbnailUrl(
 		!strings.HasSuffix(strings.ToLower(fileHeader.Filename), ".tif")
 
 	if !isImage {
-		return filePath // non-image files: thumbnail is same as url
+		return false
 	}
 
 	const thumbnailMaxSize = 200
@@ -172,14 +174,14 @@ func (s *assetManagementService) getThumbnailUrl(
 	// Open the image file
 	file, err := fileHeader.Open()
 	if err != nil {
-		return filePath
+		return false
 	}
 	defer file.Close()
 
 	// Decode using standard library
 	srcImg, _, err := image.Decode(file)
 	if err != nil {
-		return filePath
+		return false
 	}
 
 	// Resize so that the largest edge is thumbnailMaxSize px (preserve aspect)
@@ -189,29 +191,24 @@ func (s *assetManagementService) getThumbnailUrl(
 	var buf bytes.Buffer
 	err = jpeg.Encode(&buf, thumbImg, &jpeg.Options{Quality: 75})
 	if err != nil {
-		return filePath
+		return false
 	}
 
 	thumbBytes := buf.Bytes()
 	if len(thumbBytes) == 0 {
-		return filePath
+		return false
 	}
 
 	thumbFile := bytes.NewReader(thumbBytes)
 	thumbContentType := ContentTypeImageJPEG
-	thumbObjectName := filepath.Join(schema, "thumb_"+fileName)
-	thumbResp, thumbErr := s.storageProviderService.Upload(
+	_, thumbErr := s.storageProviderService.Upload(
 		context.Background(),
-		thumbObjectName,
+		filelink.ThumbKey(objectName),
 		thumbFile,
 		int64(len(thumbBytes)),
 		thumbContentType,
 	)
-	if thumbErr != nil {
-		return filePath
-	}
-
-	return thumbResp.Url
+	return thumbErr == nil
 }
 
 // Create a new function to scan files in req.Files using antivirusProvider (if present)
@@ -305,7 +302,7 @@ func (s *assetManagementService) DeleteAsset(ctx context.Context, assetId string
 	if asset.ThumbnailUrl != "" && asset.ThumbnailUrl != asset.Url {
 		// Extract thumbnail path from URL if needed
 		// The thumbnail BasePath would be like "schema/thumb_filename.jpg"
-		thumbnailBasePath := strings.Replace(asset.BasePath, filepath.Base(asset.BasePath), "thumb_"+filepath.Base(asset.BasePath), 1)
+		thumbnailBasePath := filelink.ThumbKey(asset.BasePath)
 
 		// Try to delete thumbnail, but don't fail if it doesn't exist
 		thumbnailErr := s.storageProviderService.Delete(ctx, thumbnailBasePath)
@@ -335,5 +332,6 @@ func (s *assetManagementService) DeleteAsset(ctx context.Context, assetId string
 }
 
 func (s *assetManagementService) GetAssetByURL(ctx context.Context, schemaName string, url string) (tenant.Assets, error) {
-	return s.assetsService.GetAssetByURL(ctx, url, schemaName)
+	// Stored links have no signature
+	return s.assetsService.GetAssetByURL(ctx, filelink.Strip(url), schemaName)
 }

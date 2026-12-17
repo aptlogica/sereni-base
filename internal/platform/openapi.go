@@ -133,10 +133,10 @@ func (a *API) buildSpec(ctx context.Context, base baseRef) ([]byte, error) {
 		b.templates[suffix] = child(b.paths, genericTablePath+suffix)
 		delete(b.paths, genericTablePath+suffix)
 	}
-	// Keep the App login and User management tags; the generic Records tag gives way to one tag per table
+	// Keep the App login, User management and Storage tags; the generic Records tag gives way to one tag per table
 	if tags, ok := doc["tags"].([]any); ok {
 		for _, t := range tags {
-			if tag, ok := t.(schemaObject); ok && (tag["name"] == loginTag || tag["name"] == userManagementTag) {
+			if tag, ok := t.(schemaObject); ok && (tag["name"] == loginTag || tag["name"] == userManagementTag || tag["name"] == storageTag) {
 				b.tags = append(b.tags, tag)
 			}
 		}
@@ -467,6 +467,8 @@ const (
 	baseManagementTag = "Base management"
 	userManagementTag = "User management"
 )
+
+const storageTag = "Storage"
 
 // stripFeature removes the operations marked with marker from the spec, and the paths and the tag left empty
 func stripFeature(doc schemaObject, marker, featureTag string) {

@@ -106,6 +106,11 @@ EMAIL_SMTP_USERNAME=your_email@gmail.com
 EMAIL_SMTP_PASSWORD=your_app_password
 EMAIL_FROM_EMAIL=your_email@gmail.com
 EMAIL_API_KEY=replace-with-a-strong-random-secret
+
+STORAGE_API_KEY=replace-with-a-strong-random-secret
+FILE_LINK_SECRET=replace-with-a-strong-random-secret
+FILE_PUBLIC_URL=http://localhost:8080
+TRANSFER_DOWNLOAD_URL=http://localhost:5050/exports/%s
 ```
 
 Then run:
@@ -140,6 +145,10 @@ These are prompted and configured when you run `make setup`:
 | `EMAIL_FROM_EMAIL` | Same as username | Sender email | Email setup |
 | `EMAIL_FROM_NAME` | (empty) | Sender name of emails that don't set their own | - |
 | `EMAIL_API_KEY` | Auto-generated | Secret shared by serenibase and email-service | - |
+| `STORAGE_API_KEY` | Auto-generated | Secret shared by serenibase and the storage service | - |
+| `FILE_LINK_SECRET` | Auto-generated | Signs the links browsers load files with | - |
+| `FILE_PUBLIC_URL` | `http://localhost:8080` | Address of serenibase in file links | Set from `PUBLIC_HOST` |
+| `TRANSFER_DOWNLOAD_URL` | `http://localhost:5050/exports/%s` | Page the "export ready" email links to | Set from `PUBLIC_HOST` |
 | `STORAGE_DRIVER` | `RustFS` | Storage driver (local/RustFS/s3) | Storage setup |
 | `STORAGE_DEV_PATH` | `./uploads` | Local storage path | Storage setup (if local) |
 | `STORAGE_RustFS_ENDPOINT` | `RustFS:9000` | RustFS endpoint | Storage setup (if RustFS) |

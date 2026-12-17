@@ -162,6 +162,16 @@ REM Create a temporary file with all default environment variables
     echo RUSTFS_BUCKET=serenibase
     echo RUSTFS_USE_SSL=false
     echo STORAGE_ALLOWED_ORIGINS=http://localhost:8080,http://localhost:5050,http://serenibase:8080,http://base-ui:5050
+    echo # Shared by serenibase and the storage service. Setup generates it; make one by hand with: openssl rand -hex 32
+    echo STORAGE_API_KEY=
+    echo # Largest file the storage service takes in bytes. Exports of a whole base go there too, so keep it large.
+    echo STORAGE_MAX_UPLOAD_SIZE_BYTES=1073741824
+    echo # Signs the links browsers load files with. Setup generates it. Changing it ends the links already given out.
+    echo FILE_LINK_SECRET=
+    echo # Address of serenibase as browsers reach it, used in file links: the same host as BASEUI_VITE_API_BASE_URL
+    echo FILE_PUBLIC_URL=http://localhost:8080
+    echo # Page of the web app that the export-ready email links to; %%s is the export's ID
+    echo TRANSFER_DOWNLOAD_URL=http://localhost:5050/exports/%%s
     echo.
     echo # ┌──────────────────────────────────────────────────────────────────────────────┐
     echo # │                           🦠 ANTIVIRUS CONFIGURATION                          │
@@ -339,10 +349,13 @@ powershell -Command "$content = Get-Content '.env' -Raw; if ($content -notmatch 
 powershell -Command "$content = Get-Content '.env' -Raw; if ($content -notmatch '(?m)^CORS_ALLOWED_ORIGINS=') { $content += \"`nCORS_ALLOWED_ORIGINS=http://localhost:5050,http://127.0.0.1:5050,http://%PUBLIC_HOST%:5050,http://base-ui:5050,http://serenibase:8080\" }; Set-Content '.env' -Value $content -NoNewline"
 powershell -Command "$content = Get-Content '.env' -Raw; if ($content -notmatch '(?m)^STORAGE_SERVER_IP=') { $content += \"`nSTORAGE_SERVER_IP=%PUBLIC_HOST%\" }; Set-Content '.env' -Value $content -NoNewline"
 powershell -Command "$content = Get-Content '.env' -Raw; if ($content -notmatch '(?m)^AUTH_RESET_PASSWORD_URL=') { $content += \"`nAUTH_RESET_PASSWORD_URL=http://%PUBLIC_HOST%:5050/reset-password?token=%%s\" }; Set-Content '.env' -Value $content -NoNewline"
+powershell -Command "$content = Get-Content '.env' -Raw; if ($content -notmatch '(?m)^FILE_PUBLIC_URL=') { $content += \"`nFILE_PUBLIC_URL=http://%PUBLIC_HOST%:8080\" }; Set-Content '.env' -Value $content -NoNewline"
+powershell -Command "$content = Get-Content '.env' -Raw; if ($content -notmatch '(?m)^TRANSFER_DOWNLOAD_URL=') { $content += \"`nTRANSFER_DOWNLOAD_URL=http://%PUBLIC_HOST%:5050/exports/%%s\" }; Set-Content '.env' -Value $content -NoNewline"
 echo [OK] Configured PUBLIC_HOST (added if missing)
 echo [OK] Configured SERVER_IP (added if missing)
 echo [OK] Configured BASEUI_VITE_API_BASE_URL (added if missing)
 echo [OK] Configured AUTH_RESET_PASSWORD_URL (added if missing)
+echo [OK] Configured FILE_PUBLIC_URL and TRANSFER_DOWNLOAD_URL (added if missing)
 
 echo.
 echo ========================================================================
@@ -410,7 +423,7 @@ echo.
 echo Access your application at:
 echo   Frontend:  http://%PUBLIC_HOST%:5050
 echo   Backend:   http://%PUBLIC_HOST%:8080
-echo   RustFS:     http://%PUBLIC_HOST%:9001
+echo   RustFS:     http://localhost:9001 on this machine only
 echo.
 echo Default admin credentials:
 echo   Email:    %OWNER_EMAIL%

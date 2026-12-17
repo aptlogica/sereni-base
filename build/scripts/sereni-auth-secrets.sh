@@ -9,8 +9,9 @@
 # first created, so changing them later breaks the stack.
 #
 # Values are 64 hex characters, safe inside DATABASE_URL. They are never
-# printed. EMAIL_API_KEY, shared by serenibase and email-service, is filled in
-# the same way. Used by setup.sh.
+# printed. EMAIL_API_KEY (serenibase and email-service), STORAGE_API_KEY
+# (serenibase and the storage service) and FILE_LINK_SECRET (serenibase) are
+# filled in the same way. Used by setup.sh.
 #
 # Usage: build/scripts/sereni-auth-secrets.sh [.env]
 # ========================================================================
@@ -26,6 +27,8 @@ SERENI_AUTH_DB_ROOT_PASSWORD
 SERENI_AUTH_DB_PASSWORD
 SERENI_AUTH_KEYCLOAK_DB_PASSWORD
 EMAIL_API_KEY
+STORAGE_API_KEY
+FILE_LINK_SECRET
 "
 
 new_hex_secret() {

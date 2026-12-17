@@ -37,6 +37,9 @@ type AccessService interface {
 	// Authorize returns nil when the rules allow the call to the user of token, or to Anonymous when token is
 	// empty. route is relative to the base and names the table by its DB name.
 	Authorize(ctx context.Context, schemaName, baseID, token, method, route string) error
+	// AuthorizeFile is Authorize for the files of a storage folder, which have an owner: it says whether the
+	// caller may use all of them or only their own.
+	AuthorizeFile(ctx context.Context, schemaName, baseID, token, method, route string) (FileAccess, error)
 	AppLogin
 	AppUsers
 }

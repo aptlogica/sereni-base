@@ -39,6 +39,5 @@ There is no switch. `EnsureLogin` sets app login up when the base API is turned 
 
 ## Not yet
 
-- Own rows: rows have no owner column, so these rules are refused instead of showing every row.
-- Storage folder grants: there is no storage route in the base API.
+- Own rows: rows have no owner column, so these rules are refused instead of showing every row. Files have an owner: see [08-storage-api.md](08-storage-api.md).
 - The per-base allowed origins are not enforced: CORS is open.

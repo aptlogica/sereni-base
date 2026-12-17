@@ -7,8 +7,10 @@ package handlers
 
 import (
 	_ "github.com/aptlogica/sereni-base/internal/models" // swagger: models.ErrorResponse
+	"net/http"
 	"strconv"
 
+	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/services/appauth"
 	"github.com/aptlogica/sereni-base/internal/utils/response"
@@ -448,16 +450,28 @@ func (h *DeveloperHandler) CreateFolder(c *gin.Context) {
 }
 
 // @Summary      Delete a storage folder
-// @Description  Its rules are taken from every role.
+// @Description  Its rules are taken from every role. A folder with files is refused (409 folder_not_empty) unless force is true, which deletes the files for good.
 // @Tags         Developer
 // @Produce      json
 // @Param        id    path  string  true  "Base ID"
-// @Param        name  path  string  true  "Folder"
+// @Param        name   path   string  true   "Folder"
+// @Param        force  query  bool    false  "Delete the files in the folder too"
 // @Success      200  {object}  dto.StorageSettings
+// @Failure      409  {object}  models.ErrorResponse  "The folder has files"
 // @Security     BearerAuth
 // @Router       /base/{id}/app-storage/folders/{name} [delete]
 func (h *DeveloperHandler) DeleteFolder(c *gin.Context) {
+	force := false
+	if raw := c.Query("force"); raw != "" {
+		var err error
+		if force, err = strconv.ParseBool(raw); err != nil {
+			response.CheckAndSendError(c, &app_errors.APIError{
+				StatusCode: http.StatusBadRequest, Code: "invalid_force", Message: "force must be true or false.",
+			})
+			return
+		}
+	}
 	schema, _ := schemaAndUser(c)
-	out, err := h.service.DeleteFolder(c, schema, c.Param("id"), c.Param("name"))
+	out, err := h.service.DeleteFolder(c, schema, c.Param("id"), c.Param("name"), force)
 	respond(c, out, err)
 }

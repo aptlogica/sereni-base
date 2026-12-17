@@ -73,6 +73,8 @@ tags:
     description: Add and list the base's app users, set their roles and block them, from your server. Listed only while user management is on for the base. Needs a secret key that may manage app users.
   - name: Records
     description: Read and write the records of a table
+  - name: Storage
+    description: Upload, download, list and delete files in folders. The Storage API is turned on, and its folders are made, in Developer > Storage API; Roles & rules say who may read and write each folder.
   - name: Base management
     description: Read, create, change and delete tables, columns, constraints and the primary key. Listed only while base management is on for the base. Changes need a secret key.
 
@@ -648,6 +650,129 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /storage/{folder}:
+    parameters:
+      - $ref: "#/components/parameters/StorageFolder"
+    get:
+      tags: [Storage]
+      summary: List the files of a folder
+      operationId: listFiles
+      description: |
+        The files of the folder, by path. A caller whose rules give only **own files** gets those they uploaded.
+      parameters:
+        - { name: prefix, in: query, description: "Only paths that start with this, e.g. `2026/`", schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, description: "`meta.next_cursor` of the previous page, with the same prefix", schema: { type: string } }
+      responses:
+        "200":
+          description: A page of files
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, error, meta]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/StoredFile" } }
+                  error: { type: object, nullable: true }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StorageForbidden" }
+        "404": { $ref: "#/components/responses/FileNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/StorageUnavailable" }
+
+  /storage/{folder}/{path}:
+    parameters:
+      - $ref: "#/components/parameters/StorageFolder"
+      - $ref: "#/components/parameters/FilePath"
+    get:
+      tags: [Storage]
+      summary: Download a file
+      operationId: downloadFile
+      description: |
+        The file itself, not JSON, always sent as a download. Someone else's file is `404` for a caller whose rules
+        give only **own files**.
+      responses:
+        "200":
+          description: The file
+          headers:
+            Content-Disposition: { description: "`attachment` with the file's name", schema: { type: string } }
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StorageForbidden" }
+        "404": { $ref: "#/components/responses/FileNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/StorageUnavailable" }
+    put:
+      tags: [Storage]
+      summary: Upload or replace a file
+      operationId: uploadFile
+      description: |
+        The request body is the file itself, not a form. The largest size is set per base in the Developer settings,
+        up to 32 MB. The type is found from the file's content, and from its name where the content says little; the
+        `Content-Type` you send is not used. Every file is checked for viruses before it is stored.
+
+        The user who uploads a file owns it; a file sent with a secret key or as Anonymous has no owner. Replacing a
+        file keeps its owner.
+      requestBody:
+        required: true
+        content:
+          "*/*":
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: The file was replaced
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoredFileEnvelope" }
+        "201":
+          description: The file was created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoredFileEnvelope" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StorageForbidden" }
+        "404": { $ref: "#/components/responses/FileNotFound" }
+        "413": { $ref: "#/components/responses/FileTooLarge" }
+        "422": { $ref: "#/components/responses/FileRefused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/StorageUnavailable" }
+    delete:
+      tags: [Storage]
+      summary: Delete a file
+      operationId: deleteFile
+      responses:
+        "200":
+          description: The file was deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [path, deleted]
+                        properties:
+                          path: { type: string }
+                          deleted: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StorageForbidden" }
+        "404": { $ref: "#/components/responses/FileNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/StorageUnavailable" }
 
   /tables:
     get:
@@ -1809,6 +1934,18 @@ components:
       scheme: bearer
       description: The `access_token` of `POST /auth/login`, to act as that app user. Only used with a public key.
   parameters:
+    StorageFolder:
+      name: folder
+      in: path
+      required: true
+      description: The folder's name
+      schema: { type: string, pattern: "^[a-z0-9][a-z0-9_-]{0,39}$" }
+    FilePath:
+      name: path
+      in: path
+      required: true
+      description: The file's path in the folder, up to 512 characters. It may have slashes, e.g. `2026/invoice.pdf`; send them as they are.
+      schema: { type: string, maxLength: 512 }
     User:
       name: user
       in: path
@@ -1867,6 +2004,22 @@ components:
       schema: { type: integer }
 
   schemas:
+    StoredFile:
+      type: object
+      required: [path, size, content_type, owner_id, created_at, updated_at]
+      properties:
+        path: { type: string, description: The path within the folder }
+        size: { type: integer, format: int64, description: In bytes }
+        content_type: { type: string }
+        owner_id: { type: string, nullable: true, description: The app user who uploaded it; null for a secret key or Anonymous }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    StoredFileEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          properties:
+            data: { $ref: "#/components/schemas/StoredFile" }
     LoginDone:
       type: object
       required: [ok]
@@ -2368,6 +2521,31 @@ components:
         deleted: { type: boolean, enum: [true] }
 
   responses:
+    StorageForbidden:
+      description: "`forbidden` (the access rules don't allow this, or the path holds another user's file) or `feature_disabled` (the Storage API, or this kind of request, is off for this base; turn it on in the Developer settings)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    FileNotFound:
+      description: "`not_found`: no such folder or file, or the file is another user's and the rules give only own files"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    FileTooLarge:
+      description: "`payload_too_large`: the file is larger than this base allows"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    FileRefused:
+      description: "`validation_failed`: the file's type is not allowed on this base, or the virus scan found a threat. Nothing was stored."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    StorageUnavailable:
+      description: "`unavailable`: the file storage, the virus scan or the access rules can't be reached; try again after `Retry-After`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
     Unauthorized:
       description: "`unauthorized` (no API key, or one that is not valid for this base), `invalid_token` or `session_revoked` (the user's token is wrong, expired or logged out), `invalid_credentials` (wrong email or password), `account_disabled` or `user_disabled`"
       content:

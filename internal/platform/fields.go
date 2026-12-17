@@ -16,6 +16,7 @@ import (
 
 	"github.com/aptlogica/sereni-base/internal/constant"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/filelink"
 	tableServices "github.com/aptlogica/sereni-base/internal/services/table"
 	"github.com/aptlogica/sereni-base/internal/utils/fieldrules"
 	"github.com/lib/pq"
@@ -275,6 +276,41 @@ func stringList(v interface{}) []interface{} {
 		return []interface{}{v}
 	}
 	return list
+}
+
+// WithFileLinks signs the links to files in records. Without it records have the stored links, which don't open.
+func (a *API) WithFileLinks(signer *filelink.Signer) *API {
+	a.links = signer
+	return a
+}
+
+// signLinks signs the links of the files in an attachment, or in a lookup of one. Only a file's own url fields
+// are signed, never text that looks like a link: app users choose the text.
+func (a *API) signLinks(v interface{}) interface{} {
+	if a.links == nil {
+		return v
+	}
+	switch v := v.(type) {
+	case []interface{}:
+		out := make([]interface{}, len(v))
+		for i, item := range v {
+			out[i] = a.signLinks(item)
+		}
+		return out
+	case map[string]interface{}:
+		if _, isFile := v["id"]; !isFile {
+			return v
+		}
+		out := make(map[string]interface{}, len(v))
+		for k, value := range v {
+			if s, ok := value.(string); ok && (k == "url" || k == "thumbnail_url") && filelink.IsPath(s) {
+				value = a.links.URL(s)
+			}
+			out[k] = value
+		}
+		return out
+	}
+	return v
 }
 
 // apiAttachments returns {id, url, name, size, type} for each stored asset

@@ -125,8 +125,11 @@ services:
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
       RUSTFS_USE_SSL: "false"
       ALLOWED_ORIGINS: ${STORAGE_ALLOWED_ORIGINS}
-    ports:
-      - "${STORAGE_SERVER_PORT}:${STORAGE_SERVER_PORT}"
+      STORAGE_API_KEY: ${STORAGE_API_KEY:-}
+      MAX_UPLOAD_SIZE_BYTES: ${STORAGE_MAX_UPLOAD_SIZE_BYTES:-1073741824}
+    # Not published: only serenibase calls it
+    expose:
+      - "${STORAGE_SERVER_PORT}"
     volumes:
       - ./services/storage-service/uploads:/app/uploads:cached
     depends_on:
@@ -140,9 +143,9 @@ services:
 
   rustfs:
     image: rustfs/rustfs:latest
+    # Only this machine: files are private, and browsers load them from serenibase
     ports:
-      - "${RUSTFS_API_PORT:-9000}:9000"
-      - "${RUSTFS_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001"
     environment:
       RUSTFS_VOLUMES: /data/rustfs{0..3}
       RUSTFS_UNSAFE_BYPASS_DISK_CHECK: true
@@ -189,9 +192,8 @@ services:
           aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket "$$RUSTFS_BUCKET";
           echo "Bucket $$RUSTFS_BUCKET created";
         fi;
-        POLICY=$$(printf "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"AllowAllActions\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":[\"s3:*\"],\"Resource\":[\"arn:aws:s3:::%s\",\"arn:aws:s3:::%s/*\"]}]}" "$$RUSTFS_BUCKET" "$$RUSTFS_BUCKET");
-        aws --endpoint-url http://rustfs:9000 s3api put-bucket-policy --bucket "$$RUSTFS_BUCKET" --policy "$$POLICY";
-        echo "Full access policy applied to $$RUSTFS_BUCKET";
+        aws --endpoint-url http://rustfs:9000 s3api delete-bucket-policy --bucket "$$RUSTFS_BUCKET";
+        echo "$$RUSTFS_BUCKET is private";
       '
     depends_on:
       - rustfs

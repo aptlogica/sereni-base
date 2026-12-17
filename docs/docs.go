@@ -2724,7 +2724,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Its rules are taken from every role.",
+                "description": "Its rules are taken from every role. A folder with files is refused (409 folder_not_empty) unless force is true, which deletes the files for good.",
                 "produces": [
                     "application/json"
                 ],
@@ -2746,6 +2746,12 @@ const docTemplate = `{
                         "name": "name",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Delete the files in the folder too",
+                        "name": "force",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -2753,6 +2759,12 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.StorageSettings"
+                        }
+                    },
+                    "409": {
+                        "description": "The folder has files",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     }
                 }
@@ -4723,6 +4735,115 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/files/{id}": {
+            "get": {
+                "description": "Serves an attachment, avatar or cover image. The link, with its signature, comes from the response that names the file and works for 1 to 2 hours. It needs no login.",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "Files"
+                ],
+                "summary": "Load a stored file",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "When the link expires",
+                        "name": "exp",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Signature",
+                        "name": "sig",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "403": {
+                        "description": "The link is not valid or has expired",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such file",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/files/{id}/thumb": {
+            "get": {
+                "produces": [
+                    "image/jpeg"
+                ],
+                "tags": [
+                    "Files"
+                ],
+                "summary": "Load the thumbnail of a stored image",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Asset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "When the link expires",
+                        "name": "exp",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Signature",
+                        "name": "sig",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "403": {
+                        "description": "The link is not valid or has expired",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such file",
                         "schema": {
                             "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
@@ -12432,6 +12553,9 @@ const docTemplate = `{
             "properties": {
                 "created_at": {
                     "type": "string"
+                },
+                "file_count": {
+                    "type": "integer"
                 },
                 "name": {
                     "type": "string"

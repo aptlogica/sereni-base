@@ -19,6 +19,7 @@ type Config struct {
 	Auth                       AuthConfig                       `mapstructure:"auth"`
 	Email                      EmailConfig                      `mapstructure:"email"`
 	Storage                    StorageConfig                    `mapstructure:"storage"`
+	FileLink                   FileLinkConfig                   `mapstructure:"file_link"`
 	Log                        LogConfig                        `mapstructure:"log"`
 	Asset                      AssetConfig                      `mapstructure:"asset"`
 	Import                     ImportConfig                     `mapstructure:"import"`
@@ -91,6 +92,16 @@ type AuthConfig struct {
 
 type StorageConfig struct {
 	URL string `mapstructure:"url"`
+	// APIKey is sent to the storage service as X-API-Key; the same STORAGE_API_KEY is set there
+	APIKey string `mapstructure:"api_key"`
+}
+
+// FileLinkConfig holds the settings of the links browsers load stored files with
+type FileLinkConfig struct {
+	Secret string `mapstructure:"secret"`
+	// PublicURL is this server's address for browsers, e.g. https://api.example.com. Empty uses the address
+	// each request came to.
+	PublicURL string `mapstructure:"public_url"`
 }
 
 type AntivirusConfig struct {
@@ -206,6 +217,7 @@ func Load() (*Config, error) {
 	// Base export and import jobs
 	viper.BindEnv("transfer.max_per_user", "TRANSFER_MAX_PER_USER")
 	viper.BindEnv("transfer.ttl_minutes", "TRANSFER_TTL_MINUTES")
+	viper.BindEnv("transfer.download_url", "TRANSFER_DOWNLOAD_URL")
 
 	// Auth Config
 	viper.BindEnv("auth.url", "AUTH_URL")
@@ -225,6 +237,11 @@ func Load() (*Config, error) {
 
 	// Storage Config
 	viper.BindEnv("storage.url", "STORAGE_URL")
+	viper.BindEnv("storage.api_key", "STORAGE_API_KEY")
+
+	// Links to stored files
+	viper.BindEnv("file_link.secret", "FILE_LINK_SECRET")
+	viper.BindEnv("file_link.public_url", "FILE_PUBLIC_URL")
 
 	// Log Config
 	viper.BindEnv("log.level", "LOG_LEVEL")

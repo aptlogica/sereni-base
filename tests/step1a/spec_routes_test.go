@@ -27,7 +27,7 @@ var notInContract = map[string]bool{
 	"GET /redoc":        true,
 }
 
-var ginParam = regexp.MustCompile(`:([A-Za-z_]+)`)
+var ginParam = regexp.MustCompile(`[:*]([A-Za-z_]+)`)
 
 // registeredOperations lists "METHOD /path" for every route of the base API, with {param} path parameters.
 // The HTTP QUERY method is left out: OpenAPI 3.0 can't describe it, and it does the same as the POST next to it.

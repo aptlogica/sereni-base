@@ -76,7 +76,7 @@ func (a *API) accessLog() gin.HandlerFunc {
 		}
 		start := a.now()
 		var tap *bodyTap
-		if bodies != nil {
+		if bodies != nil && !isStorageRoute(c.FullPath()) {
 			tap = bodies.start(c)
 		}
 		c.Next()

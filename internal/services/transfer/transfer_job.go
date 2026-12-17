@@ -755,7 +755,7 @@ func (s *transferJobService) notify(schemaName string, job tenant.TransferJob) {
 		return
 	}
 
-	// the link to the file in the storage service; without one, the page of the web app (DownloadURLTemplate)
+	// the page of the web app (DownloadURLTemplate), unless the file store gives the file a link of its own
 	link := job.FileURL
 	if link == "" {
 		link = s.cfg.DownloadURLTemplate
@@ -764,10 +764,9 @@ func (s *transferJobService) notify(schemaName string, job tenant.TransferJob) {
 		}
 	}
 	if isLocalLink(link) {
-		// An attachment has the same problem: the storage service builds its links from STORAGE_SERVER_IP, and the
-		// default is localhost, which only works on the machine that runs it.
+		// The default is localhost, which only works on the machine that runs the web app
 		lg.Warn().Str("job_id", job.ID).Str("link", link).
-			Msg("the export link points at localhost, so it will not open for the user: set STORAGE_SERVER_SCHEME and STORAGE_SERVER_IP of the storage service to its public address")
+			Msg("the export link points at localhost, so it will not open for the user: set TRANSFER_DOWNLOAD_URL to the public address of the web app, with %s for the export")
 	}
 	content := email.ExportReadyEmail(job.BaseTitle, link, durationText(s.cfg.TTL))
 	err = s.mailer.Enqueue(email.EmailJob{To: to, Subject: content.Subject, Body: content.Body, Kind: email.KindExport,

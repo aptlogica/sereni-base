@@ -16,6 +16,10 @@ func (openAccess) CheckKey(context.Context, string, string, string) (platform.Ke
 	return platform.KeyAccess{Secret: true, SchemaWrite: true}, true, nil
 }
 
+func (openAccess) AuthorizeFile(context.Context, string, string, string, string, string) (platform.FileAccess, error) {
+	return platform.FileAccess{}, nil
+}
+
 func (openAccess) Authorize(context.Context, string, string, string, string, string) error {
 	return nil
 }

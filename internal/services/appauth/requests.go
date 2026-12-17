@@ -47,27 +47,9 @@ const (
 // Authorize asks verify-token for the call, as "Test as user" does: with the user's token, or as Anonymous.
 // A signed-in user the rules refuse is tried as Anonymous when the base says those rules apply to them too.
 func (s *service) Authorize(ctx context.Context, schemaName, baseID, token, method, route string) error {
-	st := newStore(s.db, schemaName)
-	ref, err := s.baseApp(ctx, st, baseID)
+	result, _, err := s.decide(ctx, schemaName, baseID, token, method, route)
 	if err != nil {
-		return requestError(err)
-	}
-	result, err := s.rule(ctx, ref, token, method, route)
-	if err != nil {
-		return requestError(err)
-	}
-	if token != "" && result != allowed {
-		settings, err := st.baseLoginSettings(ctx, baseID)
-		if err != nil {
-			return err
-		}
-		if settings.AnonymousForSignedIn {
-			anonymous, err := s.rule(ctx, ref, "", method, route)
-			if err != nil {
-				return requestError(err)
-			}
-			result = max(result, anonymous)
-		}
+		return err
 	}
 	switch result {
 	case allowed:
@@ -78,10 +60,55 @@ func (s *service) Authorize(ctx context.Context, schemaName, baseID, token, meth
 		return platform.NewError(platform.CodeForbidden,
 			"The access rules give only own rows here, and the API can't limit a request to own rows yet. Give the role all rows, or use a secret key from a server.")
 	}
+	return errRefusedByRules()
+}
+
+// AuthorizeFile is Authorize for the files of a storage folder. Files have an owner, so a rule for own files
+// is passed on instead of refused.
+func (s *service) AuthorizeFile(ctx context.Context, schemaName, baseID, token, method, route string) (platform.FileAccess, error) {
+	result, userID, err := s.decide(ctx, schemaName, baseID, token, method, route)
+	if err != nil {
+		return platform.FileAccess{}, err
+	}
+	if result == denied {
+		return platform.FileAccess{}, errRefusedByRules()
+	}
+	return platform.FileAccess{OwnOnly: result == ownOnly, UserID: userID}, nil
+}
+
+func errRefusedByRules() error {
 	return platform.NewError(platform.CodeForbidden, "The access rules of this base don't allow this.")
 }
 
-func (s *service) rule(ctx context.Context, ref appRef, token, method, route string) (ruling, error) {
+// decide returns what the rules say about the call, and the user of token when a rule of theirs fits
+func (s *service) decide(ctx context.Context, schemaName, baseID, token, method, route string) (ruling, string, error) {
+	st := newStore(s.db, schemaName)
+	ref, err := s.baseApp(ctx, st, baseID)
+	if err != nil {
+		return denied, "", requestError(err)
+	}
+	result, userID, err := s.rule(ctx, ref, token, method, route)
+	if err != nil {
+		return denied, "", requestError(err)
+	}
+	if token != "" && result != allowed {
+		settings, err := st.baseLoginSettings(ctx, baseID)
+		if err != nil {
+			return denied, "", err
+		}
+		if settings.AnonymousForSignedIn {
+			anonymous, _, err := s.rule(ctx, ref, "", method, route)
+			if err != nil {
+				return denied, "", requestError(err)
+			}
+			result = max(result, anonymous)
+		}
+	}
+	return result, userID, nil
+}
+
+// rule asks verify-token about one call. The user ID is empty for Anonymous and when nothing fits.
+func (s *service) rule(ctx context.Context, ref appRef, token, method, route string) (ruling, string, error) {
 	verify := func(author sereniauth.Author) (sereniauth.Verified, error) {
 		req := sereniauth.VerifyRequest{Application: ref.clientID, Author: &author}
 		if token == "" {
@@ -93,27 +120,31 @@ func (s *service) rule(ctx context.Context, ref appRef, token, method, route str
 	}
 	v, err := verify(sereniauth.Author{Type: "grant-meta", Method: method, Route: route})
 	if noRule(err) {
-		return denied, nil
+		return denied, "", nil
 	}
 	if err != nil {
-		return denied, err
+		return denied, "", err
 	}
 	if v.MatchedGrant == nil {
-		return denied, fmt.Errorf("verify-token named no grant for %s %s", method, route)
+		return denied, "", fmt.Errorf("verify-token named no grant for %s %s", method, route)
+	}
+	userID := ""
+	if token != "" {
+		userID = v.UserID
 	}
 	all, own := strings.CutSuffix(v.MatchedGrant.Name, ".own")
 	if !own {
-		return allowed, nil
+		return allowed, userID, nil
 	}
 	// verify-token names one grant that fits. The user may hold the one for all rows as well.
 	_, err = verify(sereniauth.Author{Type: "grant", Value: all})
 	if noRule(err) {
-		return ownOnly, nil
+		return ownOnly, userID, nil
 	}
 	if err != nil {
-		return denied, err
+		return denied, "", err
 	}
-	return allowed, nil
+	return allowed, userID, nil
 }
 
 // noRule tells a refusal by the rules from one about the token or the user

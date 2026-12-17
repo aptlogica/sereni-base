@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added – Storage API
+- `/api/v1/{bs}/storage/{folder}/{path}`: apps list, download, upload and delete files with a base API key. The Storage API settings and the folder rules of Roles & rules apply, "own files" included. Files are up to 32 MB (the setting allowed 1024 before) and are scanned for viruses. Listed in `/docs`, `/redoc` and `/openapi.json`.
+- Deleting a storage folder that has files answers 409 `folder_not_empty` unless `?force=true` is sent. Folders have `file_count`.
+
+### Changed – stored files are private
+- Attachments, avatars, covers and form images are served by `GET /api/v1/files/{id}` with a signed link that works for 1 to 2 hours. Before, anyone could read, change and delete every file in the bucket. **Breaking:** direct links to the bucket stop working, so don't save a `url`; use the file's `id`.
+- **Back up the database before updating.** Saved links are changed at the first start.
+- The "export ready" email links to a page of the web app, where the user logs in to download. **Needs the base-ui with `/exports/:id`.**
+- New settings: `STORAGE_API_KEY`, `FILE_LINK_SECRET`, `FILE_PUBLIC_URL`, `TRANSFER_DOWNLOAD_URL`, `STORAGE_MAX_UPLOAD_SIZE_BYTES`. Run setup again, or add them to `.env` by hand.
+- The compose files no longer publish ports 8083 and 9000, and the RustFS console (9001) is for the server itself only. `rustfs-init` removes the bucket's public policy. With AWS S3, check the bucket's policy yourself.
+- `nginx.conf` takes uploads up to 40 MB.
+
 ### Added – names instead of user IDs in the Developer section
 - API keys answer with `created_by_name`, and the base API's feature settings with `enabled_by_name`: the user's current name, looked up for every answer. `created_by` and `enabled_by` are still the user ID.
 

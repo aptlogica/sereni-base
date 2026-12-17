@@ -18,7 +18,7 @@ import (
 const PublicAPIPathPrefix = "/api/v1/bs_"
 
 const (
-	publicAPIAllowMethods   = "GET, POST, PATCH, DELETE, QUERY, OPTIONS"
+	publicAPIAllowMethods   = "GET, POST, PUT, PATCH, DELETE, QUERY, OPTIONS"
 	publicAPIAllowHeaders   = "Content-Type, Idempotency-Key, X-Request-Id, X-Api-Key, Authorization"
 	publicAPIExposeHeaders  = "X-Request-Id, Retry-After, Idempotent-Replayed"
 	publicAPIPreflightCache = "600"

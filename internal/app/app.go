@@ -24,6 +24,7 @@ import (
 	"github.com/aptlogica/sereni-base/internal/config"
 	appConstant "github.com/aptlogica/sereni-base/internal/constant"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/filelink"
 	"github.com/aptlogica/sereni-base/internal/handlers"
 	"github.com/aptlogica/sereni-base/internal/middleware"
 	"github.com/aptlogica/sereni-base/internal/platform"
@@ -131,6 +132,17 @@ func New(cfg *config.Config) (*App, error) {
 	storageProvider, err := storage.NewStorage(&cfg.Storage)
 	if err != nil {
 		fmt.Printf("failed to connect to storage provider: %v", err)
+		return nil, err
+	}
+
+	if strings.TrimSpace(cfg.Storage.APIKey) == "" {
+		logger.Get().Warn().Msg("STORAGE_API_KEY is not set. A future release of the storage service will require it")
+	}
+	if strings.TrimSpace(cfg.FileLink.Secret) == "" {
+		logger.Get().Warn().Msg("FILE_LINK_SECRET is not set: links to stored files stop working when the server restarts, and don't work with more than one server")
+	}
+	fileLinks, err := filelink.NewSigner(cfg.FileLink.Secret, cfg.FileLink.PublicURL, fmt.Sprintf("%s://%s:%s", scheme, host, cfg.Server.Port))
+	if err != nil {
 		return nil, err
 	}
 
@@ -253,7 +265,9 @@ func New(cfg *config.Config) (*App, error) {
 			Constraints: tableConstraintService,
 			PrimaryKeys: primaryKeyService,
 		}).
-		WithSchemaWritesDisabled(cfg.PublicAPI.SchemaWritesDisabled)
+		WithSchemaWritesDisabled(cfg.PublicAPI.SchemaWritesDisabled).
+		WithStorage(storageProvider, antivirusProvider).
+		WithFileLinks(fileLinks)
 	logShipper, err := configurePublicAPILog(publicAPI, cfg)
 	if err != nil {
 		return nil, err
@@ -264,6 +278,7 @@ func New(cfg *config.Config) (*App, error) {
 	authHandler := handlers.NewAuthHandler(authService, workspaceManagementService, baseManagementService)
 	workspaceHandler := handlers.NewWorkspaceHandler(workspaceManagementService, authService)
 	baseHandler := handlers.NewBaseHandler(baseManagementService)
+	filesHandler := handlers.NewFilesHandler(assetService, storageProvider, fileLinks, appConstant.MasterDatabase)
 	assetHandler := handlers.NewAssetsHandler(assetManagementService)
 	tableHandler := handlers.NewTableHandler(tableManagementService, importService)
 	userHandler := handlers.NewUserHandler(userManagementService)
@@ -325,6 +340,7 @@ func New(cfg *config.Config) (*App, error) {
 		BaseAPILogs:     baseAPILogsHandler,
 		AppAuth:         appAuthHandler,
 		Developer:       developerHandler,
+		Files:           filesHandler,
 		PublicAPI:       publicAPI,
 		BaseTransfer:    baseTransferHandler,
 	}
@@ -341,6 +357,7 @@ func New(cfg *config.Config) (*App, error) {
 			return middleware.WorkspaceAndBaseAccessValidationMiddleware(workspaceMemberService, allowedAccess)
 		},
 		AccessMemberService: accessMemberService,
+		FileLinks:           func() gin.HandlerFunc { return middleware.FileLinks(fileLinks) },
 		// Resolve tables, columns, views and access rows to the base/workspace that owns them,
 		// for object-level authorization. Columns and views resolve through their table, whose
 		// base is authoritative, rather than their own client-supplied base_id.
@@ -487,6 +504,8 @@ func (a *App) Run() error {
 	// Idempotency keys of the public API are kept for 24 hours
 	if a.publicAPI != nil {
 		a.publicAPI.StartIdempotencyCleanup(time.Hour)
+		// Files of deleted records, folders and bases
+		a.publicAPI.StartStorageCleanup(context.Background(), time.Minute)
 	}
 	// Bases whose API was turned on before app login came with it
 	if a.appLogin != nil {

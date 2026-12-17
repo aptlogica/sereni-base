@@ -42,6 +42,8 @@ type Middlewares struct {
 	WorkspaceAndBaseAccessValidationMiddleware func(allowedAccess []string) gin.HandlerFunc
 	AccessMemberService                        interfaces.AccessMemberService
 	ScopeLookups                               middleware.ScopeLookups
+	// FileLinks signs the links to stored files in responses; nil leaves them as they are stored
+	FileLinks func() gin.HandlerFunc
 }
 
 type Handlers struct {
@@ -60,6 +62,8 @@ type Handlers struct {
 	BaseAPILogs     *handlers.BaseAPILogsHandler
 	AppAuth         *handlers.AppAuthHandler
 	Developer       *handlers.DeveloperHandler
+	// Files serves stored files to signed links
+	Files *handlers.FilesHandler
 	// PublicAPI serves /api/v1/{bs}; it checks API keys and access rules itself
 	PublicAPI *platform.API
 }
@@ -116,11 +120,23 @@ func Setup(cfg *config.Config,
 
 	api.GET("/health/live", handlerGroups.Auth.HealthLive)
 
+	// Stored files: the signature in the link is the permission
+	if handlerGroups.Files != nil {
+		api.GET("/files/:id", handlerGroups.Files.Get)
+		api.GET("/files/:id/thumb", handlerGroups.Files.GetThumb)
+	}
+
+	// The app's own routes. The base public API below signs the links in its records itself.
+	internal := api.Group("")
+	if middlewareGroups.FileLinks != nil {
+		internal.Use(middlewareGroups.FileLinks())
+	}
+
 	// Public Auth Routes
-	setupAuthRoutes(api, handlerGroups)
+	setupAuthRoutes(internal, handlerGroups)
 
 	// Protected Routes
-	private := api.Group("")
+	private := internal.Group("")
 	private.Use(middlewareGroups.AuthMiddleware())
 	{
 		setupUserRoutes(private, handlerGroups, middlewareGroups)

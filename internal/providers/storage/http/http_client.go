@@ -22,6 +22,7 @@ import (
 // Config holds the configuration for the HTTP storage client
 type Config struct {
 	BaseURL        string
+	APIKey         string // sent as X-API-Key when set
 	TimeoutSeconds int
 }
 
@@ -59,6 +60,14 @@ func New(cfg Config) (*Client, error) {
 	}, nil
 }
 
+// do sends a request with the API key of the storage service
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	if c.config.APIKey != "" {
+		req.Header.Set("X-API-Key", c.config.APIKey)
+	}
+	return c.httpClient.Do(req)
+}
+
 // Upload uploads a file to the storage service. The file is streamed: it is never held in memory as a whole.
 func (c *Client) Upload(ctx context.Context, objectName string, reader io.Reader, size int64, contentType string) (interfaces.UploadResponse, error) {
 	pr, pw := io.Pipe()
@@ -77,6 +86,12 @@ func (c *Client) Upload(ctx context.Context, objectName string, reader io.Reader
 			if err := writer.WriteField("path", objectName); err != nil {
 				return fmt.Errorf("storage http: failed to write path field: %w", err)
 			}
+			// Without it the storage service guesses the type from the file name
+			if contentType != "" {
+				if err := writer.WriteField("content_type", contentType); err != nil {
+					return fmt.Errorf("storage http: failed to write content type field: %w", err)
+				}
+			}
 			if err := writer.Close(); err != nil {
 				return fmt.Errorf("storage http: failed to close writer: %w", err)
 			}
@@ -92,7 +107,7 @@ func (c *Client) Upload(ctx context.Context, objectName string, reader io.Reader
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return interfaces.UploadResponse{}, fmt.Errorf(ErrSendRequest, err)
 	}
@@ -124,12 +139,16 @@ func (c *Client) Download(ctx context.Context, objectName string) (io.ReadCloser
 	}
 
 	// Send request
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, fmt.Errorf(ErrSendRequest, err)
 	}
 
 	// Handle non-200 responses
+	if resp.StatusCode == http.StatusNotFound {
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("storage http: download failed with status 404: %w", interfaces.ErrNotFound)
+	}
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
 		bodyBytes, _ := io.ReadAll(resp.Body)
@@ -152,12 +171,15 @@ func (c *Client) Delete(ctx context.Context, objectName string) error {
 	}
 
 	// Send request
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return fmt.Errorf(ErrSendRequest, err)
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("storage http: delete failed with status 404: %w", interfaces.ErrNotFound)
+	}
 	// Handle non-200 responses
 	if resp.StatusCode != http.StatusOK {
 		bodyBytes, _ := io.ReadAll(resp.Body)
@@ -179,7 +201,7 @@ func (c *Client) Exists(ctx context.Context, objectName string) (bool, error) {
 	}
 
 	// Send request
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return false, fmt.Errorf(ErrSendRequest, err)
 	}

@@ -22,6 +22,8 @@ type fakeAccess struct {
 	platform.AppUsers
 	allow  map[string]bool // "token METHOD /route"
 	asked  []string
+	// files answers AuthorizeFile, for tests of the Storage API
+	files  map[string]platform.FileAccess // "token METHOD /route"
 	signIn func(email, password string) (json.RawMessage, error)
 	signUp func(req platform.SignupRequest) (json.RawMessage, error)
 }
@@ -47,6 +49,15 @@ func (f *fakeAccess) Authorize(_ context.Context, _, _, token, method, route str
 		return nil
 	}
 	return platform.NewError(platform.CodeForbidden, "no rule")
+}
+
+func (f *fakeAccess) AuthorizeFile(_ context.Context, _, _, token, method, route string) (platform.FileAccess, error) {
+	call := token + " " + method + " " + route
+	f.asked = append(f.asked, call)
+	if access, ok := f.files[call]; ok {
+		return access, nil
+	}
+	return platform.FileAccess{}, platform.NewError(platform.CodeForbidden, "no rule")
 }
 
 func (f *fakeAccess) SignIn(_ context.Context, _ platform.LoginClient, email, password string) (json.RawMessage, error) {
