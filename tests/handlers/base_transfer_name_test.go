@@ -58,7 +58,7 @@ func TestImportRefusesATypedNameThatIsTooShortOrTooLong(t *testing.T) {
 	cases := []struct{ name, title, want string }{
 		{"too short", "ab", "Base name must be at least 3 characters"},
 		{"too short once the spaces are gone", "  a  ", "Base name must be at least 3 characters"},
-		{"too long", strings.Repeat("x", 51), "Base name must be 50 characters or fewer"},
+		{"too long", strings.Repeat("x", 51), "Base name must be less than 50 characters"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
