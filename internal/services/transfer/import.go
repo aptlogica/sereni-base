@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/constant"
@@ -428,11 +429,24 @@ func (r *importRun) uniqueBaseTitle(ctx context.Context, title string) (string, 
 	for _, b := range bases {
 		taken[strings.ToLower(b.Title)] = true
 	}
+	title = truncateRunes(strings.TrimSpace(title), maxBaseNameLength)
 	candidate := title
 	for n := 2; taken[strings.ToLower(candidate)]; n++ {
-		candidate = fmt.Sprintf("%s (%d)", title, n)
+		suffix := fmt.Sprintf(" (%d)", n)
+		candidate = strings.TrimSpace(truncateRunes(title, maxBaseNameLength-utf8.RuneCountInString(suffix))) + suffix
 	}
 	return candidate, nil
+}
+
+// maxBaseNameLength is the longest name a base can have in the app
+const maxBaseNameLength = 50
+
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
 }
 
 func (r *importRun) createBase(ctx context.Context) error {
@@ -492,8 +506,29 @@ func (r *importRun) importCover(ctx context.Context) error {
 	return nil
 }
 
+// fitTableTitle cuts a table name to the 50 characters the app allows, and numbers it ("name (2)") when a table of the
+// import already has it
+func fitTableTitle(title string, used map[string]bool) string {
+	title = truncateRunes(strings.TrimSpace(title), maxBaseNameLength)
+	candidate := title
+	for n := 2; used[strings.ToLower(candidate)]; n++ {
+		suffix := fmt.Sprintf(" (%d)", n)
+		candidate = strings.TrimSpace(truncateRunes(title, maxBaseNameLength-utf8.RuneCountInString(suffix))) + suffix
+	}
+	used[strings.ToLower(candidate)] = true
+	return candidate
+}
+
 func (r *importRun) createTables(ctx context.Context) error {
+	usedTitles := map[string]bool{}
 	for _, t := range r.plan.file.Schema.Tables {
+		if utf8.RuneCountInString(strings.TrimSpace(t.Title)) > maxBaseNameLength {
+			cut := fitTableTitle(t.Title, usedTitles)
+			r.warn("table name %q is over %d characters and was shortened to %q", shortTitle(t.Title), maxBaseNameLength, cut)
+			t.Title = cut
+		} else {
+			usedTitles[strings.ToLower(strings.TrimSpace(t.Title))] = true
+		}
 		resp, err := r.s.tableService.CreateTableWithDefaultsImport(ctx, dto.CreateTableRequest{
 			BaseID:      r.baseID.String(),
 			WorkspaceID: r.workspaceID,

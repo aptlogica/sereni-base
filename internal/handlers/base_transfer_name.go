@@ -22,7 +22,7 @@ const (
 	baseNameMaxLength = 50
 
 	errBaseNameTooShort = "Base name must be at least 3 characters"
-	errBaseNameTooLong  = "Base name must be less than 50 characters"
+	errBaseNameTooLong  = "Base name must be 50 characters or fewer"
 	errBaseNameTaken    = "Base name already exists"
 )
 
