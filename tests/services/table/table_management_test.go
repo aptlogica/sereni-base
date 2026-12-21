@@ -750,7 +750,8 @@ func TestDeleteColumn_Variants(t *testing.T) {
 	})
 
 	t.Run("lookup delete", func(t *testing.T) {
-		_, _, _, mockModel, mockColumn, _, mockRel, _, svc := setupTableManagementService()
+		_, _, _, mockModel, mockColumn, mockView, mockRel, _, svc := setupTableManagementService()
+		mockView.On("GetViewsByModelID", mock.Anything, mock.Anything, mock.Anything).Return([]tenant.View{}, nil).Maybe()
 
 		relationID := uuid.New().String()
 		lookupID := uuid.New().String()
@@ -775,10 +776,11 @@ func TestDeleteColumn_Variants(t *testing.T) {
 	})
 
 	t.Run("links delete", func(t *testing.T) {
-		_, mockTable, _, mockModel, mockColumn, _, mockRel, _, svc := setupTableManagementService()
+		_, mockTable, _, mockModel, mockColumn, mockView, mockRel, _, svc := setupTableManagementService()
 
 		relationID := uuid.New().String()
 		sourceColID := uuid.New().String()
+		mockView.On("GetViewsByModelID", mock.Anything, mock.Anything, mock.Anything).Return([]tenant.View{}, nil).Maybe()
 		targetColID := uuid.New().String()
 		sourceModelID := uuid.New().String()
 		targetModelID := uuid.New().String()
@@ -1412,7 +1414,8 @@ func TestDeleteTable_WithColumnsAndViews(t *testing.T) {
 }
 
 func TestDeleteColumn_NonLookup(t *testing.T) {
-	_, mockTable, _, mockModel, mockColumn, _, _, _, svc := setupTableManagementService()
+	_, mockTable, _, mockModel, mockColumn, mockView, _, _, svc := setupTableManagementService()
+	mockView.On("GetViewsByModelID", mock.Anything, mock.Anything, mock.Anything).Return([]tenant.View{}, nil).Maybe()
 
 	modelID := uuid.New().String()
 	order := 1.0
@@ -1601,6 +1604,7 @@ func TestDeleteTable_WithLinkColumn(t *testing.T) {
 	mockTable.On("AlterTable", mock.Anything, mock.Anything).Return(nil)
 
 	mockView.On("GetViewsByModelID", mock.Anything, "schema", modelID).Return([]tenant.View{}, nil)
+	mockView.On("GetViewsByModelID", mock.Anything, "schema", mock.Anything).Return([]tenant.View{}, nil).Maybe()
 	mockModel.On("DeleteModel", mock.Anything, "schema", modelID).Return(nil)
 	mockTable.On("DropTable", mock.Anything, mock.Anything).Return(nil)
 
@@ -2172,7 +2176,8 @@ func TestHandleLinkedColumnDeletion_WithLookupColumn(t *testing.T) {
 }
 
 func TestDeleteLookupColumnAndReorder_Success(t *testing.T) {
-	_, mockTable, _, _, mockColumn, _, mockRel, _, svc := setupTableManagementService()
+	_, mockTable, _, _, mockColumn, mockView, mockRel, _, svc := setupTableManagementService()
+	mockView.On("GetViewsByModelID", mock.Anything, mock.Anything, mock.Anything).Return([]tenant.View{}, nil).Maybe()
 
 	modelID := uuid.New()
 	relationID := uuid.New()

@@ -46,7 +46,8 @@ func detailedMessage(t *testing.T, err error) string {
 // setupColumnDelete mocks a successful column delete of "email" on table "tbl"
 func setupColumnDelete(t *testing.T) (tenant.Column, *MockTableService, *MockColumnService, interfaces.TableManagementService) {
 	t.Helper()
-	_, mockTable, _, mockModel, mockColumn, _, _, _, svc := setupTableManagementService()
+	_, mockTable, _, mockModel, mockColumn, mockView, _, _, svc := setupTableManagementService()
+	mockView.On("GetViewsByModelID", mock.Anything, mock.Anything, mock.Anything).Return([]tenant.View{}, nil).Maybe()
 
 	modelID := uuid.New().String()
 	order := 1.0

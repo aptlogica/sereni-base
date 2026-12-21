@@ -2047,7 +2047,7 @@ func (s tableManagementService) deleteLookups(ctx context.Context, relationId, m
 			if err != nil {
 				return err
 			}
-
+			s.removeColumnFromViews(ctx, schemaName, columnData)
 		}
 	}
 
@@ -2126,6 +2126,11 @@ func (s tableManagementService) handleDeleteColumnForLink(ctx context.Context, s
 	err = s.removeColumnInTableDb(schemaName, model.Alias, targetColumnData.ColumnName)
 	if err != nil {
 		return err
+	}
+
+	var targetResponse dto.ColumnResponse
+	if err := helpers.StructToStruct(targetColumnData, &targetResponse); err == nil {
+		s.removeColumnFromViews(ctx, schemaName, targetResponse)
 	}
 
 	err = s.deleteLookups(ctx, relationId, targetColumnData.ModelID, schemaName)
@@ -2295,6 +2300,7 @@ func (s tableManagementService) HandleLinkedColumnDeletion(ctx context.Context, 
 func (s tableManagementService) DeleteLookupColumnAndReorder(ctx context.Context, schemaName string, linkedCol dto.ColumnResponse) {
 	_ = s.DeleteUsedLookupColumnForRelation(ctx, schemaName, linkedCol)
 	_ = s.reorderColumnsAfterDelete(ctx, schemaName, linkedCol.ModelID.String(), linkedCol)
+	s.removeColumnFromViews(ctx, schemaName, linkedCol)
 }
 
 func (s tableManagementService) DeleteUsedLookupColumnForRelation(ctx context.Context, schemaName string, columnData dto.ColumnResponse) error {
@@ -2324,6 +2330,21 @@ func (s tableManagementService) DeleteColumn(
 	if err != nil {
 		return err
 	}
+	if err := s.deleteColumnData(ctx, schemaName, id, columnData); err != nil {
+		return err
+	}
+	// Views must not keep filters, sorts or groups on a field that is gone
+	s.removeColumnFromViews(ctx, schemaName, columnData)
+	return nil
+}
+
+func (s tableManagementService) deleteColumnData(
+	ctx context.Context,
+	schemaName,
+	id string,
+	columnData dto.ColumnResponse,
+) error {
+	var err error
 	if columnData.UIDT == uidtLinks {
 		return s.handleDeleteColumnForLink(ctx, schemaName, columnData, id)
 	}
