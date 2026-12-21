@@ -89,6 +89,7 @@ var TableError = struct {
 	InvalidLookupTargetColumn      ResponseCode
 	InvalidDisplayColumn           ResponseCode
 	DisplayColumnInUse             ResponseCode
+	ColumnTitleInvalid             ResponseCode
 	LinkColumnNotWritable          ResponseCode
 }{
 	BaseIDRequired:                 "TBL_1001",
@@ -173,6 +174,7 @@ var TableError = struct {
 	LinkColumnNotWritable:          "TBL_1080",
 	InvalidDisplayColumn:           "TBL_1081",
 	DisplayColumnInUse:             "TBL_1082",
+	ColumnTitleInvalid:             "TBL_1083",
 }
 
 var TableErrorCodes = map[ResponseCode]MetaResponse{
@@ -575,6 +577,11 @@ var TableErrorCodes = map[ResponseCode]MetaResponse{
 		HTTPStatus:  http.StatusConflict,
 		Message:     "Field is used as a display column",
 		Description: "A link field shows this field as its label, so its type can't be changed to links, lookup, rollup, attachment or JSON",
+	},
+	TableError.ColumnTitleInvalid: {
+		HTTPStatus:  http.StatusBadRequest,
+		Message:     "Invalid column title",
+		Description: "The column title is empty or too long",
 	},
 }
 
