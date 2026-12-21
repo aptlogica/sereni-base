@@ -56,43 +56,72 @@ func columnReferences(col dto.ColumnResponse) map[string]struct{} {
 // stripColumnFromViewMeta returns a copy of a view's meta without the entries that refer to the
 // column, and whether anything was removed. The given meta is not changed.
 func stripColumnFromViewMeta(meta map[string]interface{}, refs map[string]struct{}) (map[string]interface{}, bool) {
-	if len(meta) == 0 {
-		return meta, false
-	}
-	raw, err := json.Marshal(meta)
-	if err != nil {
-		return meta, false
-	}
-	out := map[string]interface{}{}
-	if err := json.Unmarshal(raw, &out); err != nil {
+	out, ok := copyViewMeta(meta)
+	if !ok {
 		return meta, false
 	}
 	changed := false
 	for _, key := range viewColumnItemLists {
-		if list, ok := out[key].([]interface{}); ok {
-			kept := dropItems(list, "column", refs)
-			if len(kept) != len(list) {
-				out[key] = kept
-				changed = true
-			}
-		}
-	}
-	if list, ok := out["fieldConfig"].([]interface{}); ok {
-		kept := dropItems(list, "id", refs)
-		if len(kept) != len(list) {
-			out["fieldConfig"] = kept
+		if stripListItems(out, key, "column", refs) {
 			changed = true
 		}
 	}
-	if widths, ok := out["columnWidths"].(map[string]interface{}); ok {
-		for ref := range refs {
-			if _, has := widths[ref]; has {
-				delete(widths, ref)
-				changed = true
-			}
-		}
+	if stripListItems(out, "fieldConfig", "id", refs) {
+		changed = true
+	}
+	if stripColumnWidths(out, refs) {
+		changed = true
 	}
 	return out, changed
+}
+
+// copyViewMeta returns a deep copy of a view's meta (through JSON), and false when there is nothing to copy
+// or it cannot be copied.
+func copyViewMeta(meta map[string]interface{}) (map[string]interface{}, bool) {
+	if len(meta) == 0 {
+		return nil, false
+	}
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return nil, false
+	}
+	out := map[string]interface{}{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+// stripListItems removes from the list meta[key] the items whose field is one of refs, and says whether
+// any was removed. A key that is not a list is left as it is.
+func stripListItems(meta map[string]interface{}, key, field string, refs map[string]struct{}) bool {
+	list, ok := meta[key].([]interface{})
+	if !ok {
+		return false
+	}
+	kept := dropItems(list, field, refs)
+	if len(kept) == len(list) {
+		return false
+	}
+	meta[key] = kept
+	return true
+}
+
+// stripColumnWidths removes the widths saved for the column from meta["columnWidths"], and says whether
+// any was removed.
+func stripColumnWidths(meta map[string]interface{}, refs map[string]struct{}) bool {
+	widths, ok := meta["columnWidths"].(map[string]interface{})
+	if !ok {
+		return false
+	}
+	changed := false
+	for ref := range refs {
+		if _, has := widths[ref]; has {
+			delete(widths, ref)
+			changed = true
+		}
+	}
+	return changed
 }
 
 // dropItems returns the items of list whose field is not one of refs.
