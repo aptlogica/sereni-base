@@ -204,7 +204,10 @@ type ExportFilterCondition struct {
 	Operator string `json:"operator"`
 	Value    string `json:"value"`
 	// Logic joins this condition to the ones before it: "AND" (default) or "OR". The first condition has none.
-	Logic string `json:"logic,omitempty"`
+	Logic string `json:"logic,omitempty"`	// TimeZone is the time zone of the user's browser (an IANA name such as "Asia/Kolkata"). A table view filters a
+	// lookup of a date time by the day it falls on in the browser's time zone; the export does the same with this one
+	// (UTC when it is empty).
+	TimeZone string `json:"time_zone,omitempty"`
 }
 
 // ExportTableFilter is the filter of one table: its conditions, combined from first to last
@@ -394,6 +397,9 @@ type ExportFieldInfo struct {
 	DisplayColumnID string `json:"display_column_id,omitempty"`
 	// LookupOf names what a lookup field shows, as "Table.Field"
 	LookupOf string `json:"lookup_of,omitempty"`
+	// LookupType is the type a lookup is filtered as, from the field it shows: "date", "percent", "multiSelect", "user"
+	// or "json" (empty for a lookup filtered as a list of texts). Options are then the choices of that field.
+	LookupType string `json:"lookup_type,omitempty"`
 }
 
 // ExportTableInfo is a table that can be picked for an export

@@ -79,36 +79,45 @@ func auxDependencyAdder(out *dto.ExportDependencies) func(from, to *exportTable,
 func auxTableInfo(t *exportTable, byID map[string]*exportTable) dto.ExportTableInfo {
 	info := dto.ExportTableInfo{ID: t.model.ID.String(), Title: t.model.Title, Fields: []dto.ExportFieldInfo{}}
 	for _, c := range t.columns {
-		if isFilterableField(c) {
-			field := dto.ExportFieldInfo{ID: c.ID.String(), Title: c.Title, UIDT: c.UIDT, Options: filterOptions(c)}
-			if c.UIDT == uidtLinks {
-				if target := byID[idString(nestedString(c.Meta, "relation", "with"))]; target != nil {
-					field.LinkedTable = target.model.Title
-					field.LinkedTableID = target.model.ID.String()
-					field.DisplayColumnID = idString(c.Meta["display_column_id"])
+		if !isFilterableField(c) {
+			continue
+		}
+		field := dto.ExportFieldInfo{ID: c.ID.String(), Title: c.Title, UIDT: c.UIDT, Options: filterOptions(c)}
+		if c.UIDT == uidtLinks {
+			if target := byID[idString(nestedString(c.Meta, "relation", "with"))]; target != nil {
+				field.LinkedTable = target.model.Title
+				field.LinkedTableID = target.model.ID.String()
+				field.DisplayColumnID = idString(c.Meta["display_column_id"])
+			}
+		}
+		if c.UIDT == uidtLookup {
+			if source, owner, ok := lookupSourceColumn(c, byID); ok {
+				field.LookupOf = owner.model.Title + "." + source.Title
+				field.LookupType = lookupFilterType(source)
+				if field.LookupType == lookupAsAttachment {
+					continue // like in a table view, a lookup of an attachment cannot be filtered
+				}
+				if field.LookupType == lookupAsMultiSelect {
+					field.Options = filterOptions(source)
 				}
 			}
-			if c.UIDT == uidtLookup {
-				field.LookupOf = lookupSourceTitle(c, byID)
-			}
-			info.Fields = append(info.Fields, field)
 		}
+		info.Fields = append(info.Fields, field)
 	}
 	return info
 }
 
-// lookupSourceTitle names what a lookup shows, as "Table.Field" (empty when the field it reads is not found), so a
-// dialog can tell lookups of the same name apart.
-func lookupSourceTitle(c dto.ColumnResponse, byID map[string]*exportTable) string {
+// lookupSourceColumn returns the field a lookup shows and its table (not found when the field it reads is gone).
+func lookupSourceColumn(c dto.ColumnResponse, byID map[string]*exportTable) (dto.ColumnResponse, *exportTable, bool) {
 	id := strings.TrimPrefix(idString(c.Meta["lookup_column_id"]), dto.BaseExportRefPrefix)
 	for _, t := range byID {
 		for _, col := range t.columns {
 			if col.ID.String() == id {
-				return t.model.Title + "." + col.Title
+				return col, t, true
 			}
 		}
 	}
-	return ""
+	return dto.ColumnResponse{}, nil, false
 }
 
 // auxLinkTargets maps every link field to the table it points at and records the link dependencies.
