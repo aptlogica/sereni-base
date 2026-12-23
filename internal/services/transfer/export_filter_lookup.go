@@ -315,7 +315,7 @@ func fltFirstChars(s string, n int) string {
 	return s
 }
 
-// fltJSOrEmpty is String(v || ”): a value that JavaScript reads as false (missing, false, 0, "") is empty
+// fltJSOrEmpty is String(v || ""): a value that JavaScript reads as false (missing, false, 0, "") is empty
 func fltJSOrEmpty(v interface{}) string {
 	switch x := v.(type) {
 	case nil:
@@ -376,10 +376,8 @@ func fltJSNumber(n float64) string {
 	case n == 0:
 		return "0"
 	}
-	b, err := json.Marshal(n)
-	if err != nil {
-		return strconv.FormatFloat(n, 'g', -1, 64)
-	}
+	// a finite number always marshals
+	b, _ := json.Marshal(n)
 	return string(b)
 }
 
@@ -428,11 +426,9 @@ func fltWriteJSON(b *strings.Builder, v interface{}) {
 			b.WriteString("null")
 			return
 		}
+		// what json.Marshal writes is valid JSON, so it reads back
 		var parsed interface{}
-		if json.Unmarshal(raw, &parsed) != nil {
-			b.Write(raw)
-			return
-		}
+		_ = json.Unmarshal(raw, &parsed)
 		fltWriteJSON(b, parsed)
 	}
 }
@@ -525,9 +521,7 @@ func fltJSToNumber(s string) (float64, bool) {
 	if !fltJSDecimal.MatchString(t) {
 		return 0, false
 	}
-	f, err := strconv.ParseFloat(t, 64)
-	if err != nil && !math.IsInf(f, 0) {
-		return 0, false
-	}
+	// the text is a decimal number, so the only error is a number too big, which is ±Infinity as in JavaScript
+	f, _ := strconv.ParseFloat(t, 64)
 	return f, true
 }
