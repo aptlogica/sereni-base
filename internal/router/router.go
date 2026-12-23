@@ -475,6 +475,17 @@ func setupTableRoutes(private *gin.RouterGroup, handlers Handlers, middlewares M
 			objectGuard(middlewares, appConstant.ResourceCodes.Records, appConstant.ActionCodes.Delete, modelParam),
 			handlers.Table.SplitTable)
 
+		// Merge tables into a new table or into one of them. Rows are added, and the merged data can be deleted from
+		// the tables it came from, so the user needs to be able to update the table and to create and delete records.
+		table.POST("/:id/merge/preview",
+			objectGuard(middlewares, appConstant.ResourceCodes.Table, appConstant.ActionCodes.Update, modelParam),
+			handlers.Table.PreviewMergeTables)
+		table.POST("/:id/merge",
+			objectGuard(middlewares, appConstant.ResourceCodes.Table, appConstant.ActionCodes.Update, modelParam),
+			objectGuard(middlewares, appConstant.ResourceCodes.Records, appConstant.ActionCodes.Create, modelParam),
+			objectGuard(middlewares, appConstant.ResourceCodes.Records, appConstant.ActionCodes.Delete, modelParam),
+			handlers.Table.MergeTables)
+
 		table.DELETE("/:id",
 			objectGuard(middlewares, appConstant.ResourceCodes.Table, appConstant.ActionCodes.Delete, modelParam),
 			handlers.Table.DeleteTable)

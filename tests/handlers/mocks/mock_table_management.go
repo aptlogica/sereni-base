@@ -717,3 +717,55 @@ func (mr *MockTableManagementServiceMockRecorder) FuzzyDuplicates(ctx, schemaNam
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FuzzyDuplicates", reflect.TypeOf((*MockTableManagementService)(nil).FuzzyDuplicates), ctx, schemaName, req)
 }
+
+func (m *MockTableManagementService) PreviewSplitTable(ctx context.Context, schemaName string, modelID string, req dto.SplitTableRequest) (dto.SplitPreviewResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PreviewSplitTable", ctx, schemaName, modelID, req)
+	ret0, _ := ret[0].(dto.SplitPreviewResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+func (mr *MockTableManagementServiceMockRecorder) PreviewSplitTable(ctx, schemaName, modelID, req interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PreviewSplitTable", reflect.TypeOf((*MockTableManagementService)(nil).PreviewSplitTable), ctx, schemaName, modelID, req)
+}
+
+func (m *MockTableManagementService) SplitTable(ctx context.Context, schemaName string, modelID string, userID string, req dto.SplitTableRequest) (dto.SplitTableResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SplitTable", ctx, schemaName, modelID, userID, req)
+	ret0, _ := ret[0].(dto.SplitTableResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+func (mr *MockTableManagementServiceMockRecorder) SplitTable(ctx, schemaName, modelID, userID, req interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SplitTable", reflect.TypeOf((*MockTableManagementService)(nil).SplitTable), ctx, schemaName, modelID, userID, req)
+}
+
+func (m *MockTableManagementService) PreviewMergeTables(ctx context.Context, schemaName string, modelID string, req dto.MergeTablesRequest) (dto.MergePreviewResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PreviewMergeTables", ctx, schemaName, modelID, req)
+	ret0, _ := ret[0].(dto.MergePreviewResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+func (mr *MockTableManagementServiceMockRecorder) PreviewMergeTables(ctx, schemaName, modelID, req interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PreviewMergeTables", reflect.TypeOf((*MockTableManagementService)(nil).PreviewMergeTables), ctx, schemaName, modelID, req)
+}
+
+func (m *MockTableManagementService) MergeTables(ctx context.Context, schemaName string, modelID string, userID string, req dto.MergeTablesRequest) (dto.MergeTablesResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MergeTables", ctx, schemaName, modelID, userID, req)
+	ret0, _ := ret[0].(dto.MergeTablesResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+func (mr *MockTableManagementServiceMockRecorder) MergeTables(ctx, schemaName, modelID, userID, req interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MergeTables", reflect.TypeOf((*MockTableManagementService)(nil).MergeTables), ctx, schemaName, modelID, userID, req)
+}

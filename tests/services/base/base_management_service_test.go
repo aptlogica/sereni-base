@@ -1034,3 +1034,19 @@ var _ interface {
 	CreateFunction(ctx context.Context, functionName string, functionSQL string) error
 	GetByFunction(ctx context.Context, functionName string, args map[string]interface{}) ([]map[string]interface{}, error)
 } = &MockTableService{}
+
+func (s *MockTableManagementService) PreviewSplitTable(ctx context.Context, schemaName, modelID string, req dto.SplitTableRequest) (dto.SplitPreviewResponse, error) {
+	return dto.SplitPreviewResponse{}, nil
+}
+
+func (s *MockTableManagementService) SplitTable(ctx context.Context, schemaName, modelID, userID string, req dto.SplitTableRequest) (dto.SplitTableResponse, error) {
+	return dto.SplitTableResponse{}, nil
+}
+
+func (s *MockTableManagementService) PreviewMergeTables(ctx context.Context, schemaName, modelID string, req dto.MergeTablesRequest) (dto.MergePreviewResponse, error) {
+	return dto.MergePreviewResponse{}, nil
+}
+
+func (s *MockTableManagementService) MergeTables(ctx context.Context, schemaName, modelID, userID string, req dto.MergeTablesRequest) (dto.MergeTablesResponse, error) {
+	return dto.MergeTablesResponse{}, nil
+}
