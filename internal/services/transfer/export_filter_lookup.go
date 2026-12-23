@@ -247,13 +247,7 @@ func fltViewMultiValues(val string) []string {
 		if list, ok := parsed.([]interface{}); ok {
 			out := make([]string, 0, len(list))
 			for _, item := range list {
-				if obj, ok := item.(map[string]interface{}); ok {
-					if option, has := obj["option"]; has {
-						out = append(out, fltJSString(option))
-						continue
-					}
-				}
-				out = append(out, fltJSString(item))
+				out = append(out, fltViewOption(item))
 			}
 			return out
 		}
@@ -262,6 +256,16 @@ func fltViewMultiValues(val string) []string {
 		return nil
 	}
 	return []string{val}
+}
+
+// fltViewOption is an item of a multi-select list as text: {"option": A} is A, anything else String(item).
+func fltViewOption(item interface{}) string {
+	if obj, ok := item.(map[string]interface{}); ok {
+		if option, has := obj["option"]; has {
+			return fltJSString(option)
+		}
+	}
+	return fltJSString(item)
 }
 
 // fltViewDateRange is parseDateRangeValue for a condition value: {"from","to"} as JSON, or text that is not JSON as a
@@ -393,44 +397,65 @@ func fltWriteJSON(b *strings.Builder, v interface{}) {
 	case string:
 		fltWriteJSONString(b, x)
 	case float64:
-		if math.IsNaN(x) || math.IsInf(x, 0) {
-			b.WriteString("null")
-		} else {
-			b.WriteString(fltJSNumber(x))
-		}
+		fltWriteJSONNumber(b, x)
 	case json.Number:
 		b.WriteString(fltJSString(x))
 	case []interface{}:
-		b.WriteByte('[')
-		for i, item := range x {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			fltWriteJSON(b, item)
-		}
-		b.WriteByte(']')
+		fltWriteJSONList(b, x)
 	case map[string]interface{}:
-		b.WriteByte('{')
-		for i, k := range fltJSKeyOrder(x) {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			fltWriteJSONString(b, k)
-			b.WriteByte(':')
-			fltWriteJSON(b, x[k])
-		}
-		b.WriteByte('}')
+		fltWriteJSONObject(b, x)
 	default:
-		raw, err := json.Marshal(x)
-		if err != nil {
-			b.WriteString("null")
-			return
-		}
-		// what json.Marshal writes is valid JSON, so it reads back
-		var parsed interface{}
-		_ = json.Unmarshal(raw, &parsed)
-		fltWriteJSON(b, parsed)
+		fltWriteJSONOther(b, x)
 	}
+}
+
+// fltWriteJSONNumber writes a number; JSON has no NaN or Infinity, so JSON.stringify writes null for them
+func fltWriteJSONNumber(b *strings.Builder, n float64) {
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		b.WriteString("null")
+		return
+	}
+	b.WriteString(fltJSNumber(n))
+}
+
+// fltWriteJSONList writes a list, its items separated by commas
+func fltWriteJSONList(b *strings.Builder, list []interface{}) {
+	b.WriteByte('[')
+	for i, item := range list {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fltWriteJSON(b, item)
+	}
+	b.WriteByte(']')
+}
+
+// fltWriteJSONObject writes an object, its keys in the order JavaScript keeps them
+func fltWriteJSONObject(b *strings.Builder, obj map[string]interface{}) {
+	b.WriteByte('{')
+	for i, k := range fltJSKeyOrder(obj) {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fltWriteJSONString(b, k)
+		b.WriteByte(':')
+		fltWriteJSON(b, obj[k])
+	}
+	b.WriteByte('}')
+}
+
+// fltWriteJSONOther writes any other Go value as the JSON it marshals to, read back as the browser would read it;
+// null when it is not JSON.
+func fltWriteJSONOther(b *strings.Builder, v interface{}) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		b.WriteString("null")
+		return
+	}
+	// what json.Marshal writes is valid JSON, so it reads back
+	var parsed interface{}
+	_ = json.Unmarshal(raw, &parsed)
+	fltWriteJSON(b, parsed)
 }
 
 // fltJSKeyOrder orders the keys of an object as a JavaScript object read from the server's JSON keeps them

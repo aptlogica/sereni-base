@@ -79,32 +79,50 @@ func auxDependencyAdder(out *dto.ExportDependencies) func(from, to *exportTable,
 func auxTableInfo(t *exportTable, byID map[string]*exportTable) dto.ExportTableInfo {
 	info := dto.ExportTableInfo{ID: t.model.ID.String(), Title: t.model.Title, Fields: []dto.ExportFieldInfo{}}
 	for _, c := range t.columns {
-		if !isFilterableField(c) {
-			continue
+		if field, ok := auxFieldInfo(c, byID); ok {
+			info.Fields = append(info.Fields, field)
 		}
-		field := dto.ExportFieldInfo{ID: c.ID.String(), Title: c.Title, UIDT: c.UIDT, Options: filterOptions(c)}
-		if c.UIDT == uidtLinks {
-			if target := byID[idString(nestedString(c.Meta, "relation", "with"))]; target != nil {
-				field.LinkedTable = target.model.Title
-				field.LinkedTableID = target.model.ID.String()
-				field.DisplayColumnID = idString(c.Meta["display_column_id"])
-			}
-		}
-		if c.UIDT == uidtLookup {
-			if source, owner, ok := lookupSourceColumn(c, byID); ok {
-				field.LookupOf = owner.model.Title + "." + source.Title
-				field.LookupType = lookupFilterType(source)
-				if field.LookupType == lookupAsAttachment {
-					continue // like in a table view, a lookup of an attachment cannot be filtered
-				}
-				if field.LookupType == lookupAsMultiSelect {
-					field.Options = filterOptions(source)
-				}
-			}
-		}
-		info.Fields = append(info.Fields, field)
 	}
 	return info
+}
+
+// auxFieldInfo describes a field a row filter can use; ok is false for a field that cannot be filtered.
+func auxFieldInfo(c dto.ColumnResponse, byID map[string]*exportTable) (dto.ExportFieldInfo, bool) {
+	if !isFilterableField(c) {
+		return dto.ExportFieldInfo{}, false
+	}
+	field := dto.ExportFieldInfo{ID: c.ID.String(), Title: c.Title, UIDT: c.UIDT, Options: filterOptions(c)}
+	switch c.UIDT {
+	case uidtLinks:
+		auxAddLinkInfo(&field, c, byID)
+	case uidtLookup:
+		auxAddLookupInfo(&field, c, byID)
+	}
+	// like in a table view, a lookup of an attachment cannot be filtered
+	return field, field.LookupType != lookupAsAttachment
+}
+
+// auxAddLinkInfo names the table a link field points at and the column of it the link shows.
+func auxAddLinkInfo(field *dto.ExportFieldInfo, c dto.ColumnResponse, byID map[string]*exportTable) {
+	if target := byID[idString(nestedString(c.Meta, "relation", "with"))]; target != nil {
+		field.LinkedTable = target.model.Title
+		field.LinkedTableID = target.model.ID.String()
+		field.DisplayColumnID = idString(c.Meta["display_column_id"])
+	}
+}
+
+// auxAddLookupInfo names what a lookup shows and the type it is filtered as; a lookup of a multi-select gets the
+// options of that field.
+func auxAddLookupInfo(field *dto.ExportFieldInfo, c dto.ColumnResponse, byID map[string]*exportTable) {
+	source, owner, ok := lookupSourceColumn(c, byID)
+	if !ok {
+		return
+	}
+	field.LookupOf = owner.model.Title + "." + source.Title
+	field.LookupType = lookupFilterType(source)
+	if field.LookupType == lookupAsMultiSelect {
+		field.Options = filterOptions(source)
+	}
 }
 
 // lookupSourceColumn returns the field a lookup shows and its table (not found when the field it reads is gone).

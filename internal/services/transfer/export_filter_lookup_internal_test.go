@@ -361,3 +361,43 @@ func TestFltJSToNumber(t *testing.T) {
 		}
 	}
 }
+
+func TestAuxFieldInfo(t *testing.T) {
+	customers := &exportTable{model: dto.ModelResponse{ID: uuid.New(), Title: "Customers"}}
+	tags := dto.ColumnResponse{ID: uuid.New(), Title: "Tags", UIDT: "multiSelect",
+		Meta: map[string]interface{}{"options": []interface{}{map[string]interface{}{"option": "A"}, "B"}}}
+	files := dto.ColumnResponse{ID: uuid.New(), Title: "Files", UIDT: "attachment"}
+	customers.columns = []dto.ColumnResponse{tags, files}
+	byID := map[string]*exportTable{customers.model.ID.String(): customers}
+	lookupOf := func(source string) dto.ColumnResponse {
+		return dto.ColumnResponse{ID: uuid.New(), Title: "L", UIDT: uidtLookup, Meta: map[string]interface{}{"lookup_column_id": source}}
+	}
+
+	field, ok := auxFieldInfo(lookupOf(tags.ID.String()), byID)
+	if !ok || field.LookupOf != "Customers.Tags" || field.LookupType != lookupAsMultiSelect || strings.Join(field.Options, ",") != "A,B" {
+		t.Errorf("a lookup of a multi-select = %+v, %v", field, ok)
+	}
+	if _, ok := auxFieldInfo(lookupOf(files.ID.String()), byID); ok {
+		t.Error("a lookup of an attachment is offered")
+	}
+	field, ok = auxFieldInfo(lookupOf("gone"), byID)
+	if !ok || field.LookupOf != "" || field.LookupType != "" {
+		t.Errorf("a lookup whose field is gone is offered as a plain lookup, got %+v, %v", field, ok)
+	}
+
+	link := dto.ColumnResponse{ID: uuid.New(), Title: "Customer", UIDT: uidtLinks,
+		Meta: map[string]interface{}{"relation": map[string]interface{}{"with": customers.model.ID.String()}, "display_column_id": tags.ID.String()}}
+	field, ok = auxFieldInfo(link, byID)
+	if !ok || field.LinkedTable != "Customers" || field.LinkedTableID != customers.model.ID.String() || field.DisplayColumnID != tags.ID.String() {
+		t.Errorf("a link = %+v, %v", field, ok)
+	}
+	link.Meta = map[string]interface{}{"relation": map[string]interface{}{"with": "gone"}}
+	if field, ok = auxFieldInfo(link, byID); !ok || field.LinkedTable != "" {
+		t.Errorf("a link to a table that is gone = %+v, %v", field, ok)
+	}
+
+	system := true
+	if _, ok := auxFieldInfo(dto.ColumnResponse{ID: uuid.New(), UIDT: "text", System: &system}, byID); ok {
+		t.Error("a system field is offered")
+	}
+}
