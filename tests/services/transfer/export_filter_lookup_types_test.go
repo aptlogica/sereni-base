@@ -128,7 +128,7 @@ func TestExportRowFilterLookupOfADate(t *testing.T) {
 // A date time falls on the day it is in the browser's time zone, as in a table view; a date time without a zone is a
 // time in that zone, and a date alone is that day everywhere.
 func TestExportRowFilterLookupOfADateUsesTheBrowserTimeZone(t *testing.T) {
-	l := seedTypedLookup(t, "datetime", nil, []interface{}{"2026-01-31T20:00:00Z"}, []interface{}{"2026-01-31T20:00:00", "2026-03-05"})
+	l := seedTypedLookup(t, "date", nil, []interface{}{"2026-01-31T20:00:00Z"}, []interface{}{"2026-01-31T20:00:00", "2026-03-05"})
 	jan31, feb1 := `{"from":"2026-01-31","to":""}`, `{"from":"2026-02-01","to":""}`
 	if got := l.countIn(t, "Asia/Kolkata", "range", feb1); got != 1 {
 		t.Errorf("20:00 UTC is 1 Feb in Kolkata: %d orders, want 1", got)
@@ -165,6 +165,27 @@ func TestExportRowFilterLookupOfAPercent(t *testing.T) {
 	})
 	if l.validate("greater than", "a lot") == nil {
 		t.Error("a percent lookup takes only a number")
+	}
+}
+
+// A lookup of a time is compared by the time each value is, as in a table view: an order matches when one value
+// does ("is not equal": when none is equal).
+func TestExportRowFilterLookupOfATime(t *testing.T) {
+	l := seedTypedLookup(t, "time", nil, []interface{}{"09:00"}, []interface{}{"13:30", "18:45"})
+	if f := l.field(t); f.LookupType != "time" {
+		t.Fatalf("lookup_type = %q, want time", f.LookupType)
+	}
+	l.check(t, []lookupCase{
+		{"before", "10:00", 1},
+		{"after", "13:00", 1},
+		{"after", "08:00", 2},
+		{"is equal", "1:30 PM", 1},
+		{"is not equal", "09:00", 1},
+		{"is not equal", "13:30", 1},
+		{"is not empty", "", 2},
+	})
+	if l.validate("contains", "09") == nil || l.validate("range", `{"from":"2026-01-01"}`) == nil {
+		t.Error("a time lookup takes only the operators of a time")
 	}
 }
 
@@ -231,14 +252,20 @@ func TestExportRowFilterLookupOfJSON(t *testing.T) {
 	})
 }
 
-// A lookup of an attachment cannot be filtered, as in a table view: it is not offered and a condition on it is refused.
-func TestExportRowFilterLookupOfAnAttachment(t *testing.T) {
-	l := seedTypedLookup(t, "attachment", nil, []interface{}{}, []interface{}{})
-	if f := l.field(t); f.ID != "" {
-		t.Fatalf("a lookup of an attachment is offered: %+v", f)
-	}
-	if l.validate("is not empty", "") == nil {
-		t.Error("a condition on a lookup of an attachment is not refused")
+// A lookup of an attachment or a date time cannot be filtered, as in a table view: it is not offered and a condition
+// on it is refused.
+func TestExportRowFilterLookupThatCannotBeFiltered(t *testing.T) {
+	for _, uidt := range []string{"attachment", "datetime"} {
+		l := seedTypedLookup(t, uidt, nil, []interface{}{}, []interface{}{})
+		if f := l.field(t); f.ID != "" {
+			t.Errorf("a lookup of a %s is offered: %+v", uidt, f)
+		}
+		if l.validate("is not empty", "") == nil {
+			t.Errorf("a condition on a lookup of a %s is not refused", uidt)
+		}
+		if l.validate("range", `{"from":"2026-01-01"}`) == nil {
+			t.Errorf("a range on a lookup of a %s is not refused", uidt)
+		}
 	}
 }
 

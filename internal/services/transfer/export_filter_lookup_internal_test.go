@@ -13,9 +13,9 @@ import (
 
 func TestLookupFilterType(t *testing.T) {
 	cases := map[string]string{
-		"date": lookupAsDate, "DateTime": lookupAsDate, "percent": lookupAsPercent, "multiSelect": lookupAsMultiSelect,
+		"date": lookupAsDate, "DateTime": lookupNotFilterable, "time": lookupAsTime, "percent": lookupAsPercent, "multiSelect": lookupAsMultiSelect,
 		"dropdown": lookupAsMultiSelect, "user": lookupAsUser, "createdBy": lookupAsUser, "lastModifiedBy": lookupAsUser,
-		"json": lookupAsJSON, "attachment": lookupAsAttachment, "file": lookupAsAttachment, "text": "", "decimal": "",
+		"json": lookupAsJSON, "attachment": lookupNotFilterable, "file": lookupNotFilterable, "text": "", "decimal": "",
 	}
 	for uidt, want := range cases {
 		if got := lookupFilterType(dto.ColumnResponse{UIDT: uidt}); got != want {
@@ -28,6 +28,38 @@ func TestLookupFilterType(t *testing.T) {
 	}
 	if _, _, ok := lookupSourceColumn(lookup, map[string]*exportTable{}); ok {
 		t.Error("lookupSourceColumn found a field that is gone")
+	}
+}
+
+func TestFltTimeSeconds(t *testing.T) {
+	tests := []struct {
+		text string
+		want int
+		ok   bool
+	}{
+		{"09:00", 9 * 3600, true},
+		{" 9:05:07 ", 9*3600 + 5*60 + 7, true},
+		{"12:00 AM", 0, true},
+		{"12:30 pm", 12*3600 + 30*60, true},
+		{"1:30 PM", 13*3600 + 30*60, true},
+		{"13:00 PM", 0, false},
+		{"0:10 AM", 0, false},
+		{"24:00", 0, false},
+		{"10:60", 0, false},
+		{"10:00:60", 0, false},
+		{"10", 0, false},
+		{"", 0, false},
+	}
+	for _, tc := range tests {
+		if got, ok := fltTimeSeconds(tc.text); got != tc.want || ok != tc.ok {
+			t.Errorf("timeToSeconds(%q) = %d, %v; want %d, %v", tc.text, got, ok, tc.want, tc.ok)
+		}
+	}
+	if !fltTimeMatches("soon", opIsEqual, "soon") || fltTimeMatches("soon", opIsNotEqual, "soon") || fltTimeMatches("soon", opBefore, "10:00") {
+		t.Error("a value that is not a time is equal only to the same text and is not before a time")
+	}
+	if !fltTimeMatches("10:00", opContains, "x") {
+		t.Error("an operator a time does not have does not filter")
 	}
 }
 

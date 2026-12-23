@@ -98,8 +98,8 @@ func auxFieldInfo(c dto.ColumnResponse, byID map[string]*exportTable) (dto.Expor
 	case uidtLookup:
 		auxAddLookupInfo(&field, c, byID)
 	}
-	// like in a table view, a lookup of an attachment cannot be filtered
-	return field, field.LookupType != lookupAsAttachment
+	// like in a table view, a lookup of an attachment or a date time cannot be filtered
+	return field, field.LookupType != lookupNotFilterable
 }
 
 // auxAddLinkInfo names the table a link field points at and the column of it the link shows.
