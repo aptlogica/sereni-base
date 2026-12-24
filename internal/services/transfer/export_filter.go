@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -52,7 +53,9 @@ var (
 	stringOps = []string{opIsEqual, opIsNotEqual, opContains, opNotContain, opIsEmpty, opIsNotEmpty}
 	numberOps = []string{opIsEqual, opIsNotEqual, opLess, opLessEqual, opGreater, opGreaterEqual, opIsEmpty, opIsNotEmpty}
 	// "range" is what a table view's filter builder offers for a date ("is within"): the value is {"from","to"}
-	dateOps   = []string{opRange, opIsEqual, opIsNotEqual, opBefore, opAfter, opIsEmpty, opIsNotEmpty}
+	dateOps = []string{opRange, opIsEqual, opIsNotEqual, opBefore, opAfter, opIsEmpty, opIsNotEmpty}
+	// timeOps are the operators of a time in the filter builder of a table view
+	timeOps   = []string{opIsEqual, opIsNotEqual, opBefore, opAfter, opIsEmpty, opIsNotEmpty}
 	choiceOps = []string{opIsEqual, opIsNotEqual, opContainsAny, opNotContainAny, opIsEmpty, opIsNotEmpty}
 	plainOps  = []string{opIsEqual, opIsNotEqual, opIsEmpty, opIsNotEmpty}
 	// linkOps are the operators of a multi-select field: a link is compared with a list of the names it shows (the
@@ -86,11 +89,13 @@ var (
 const (
 	lookupAsDate        = "date"
 	lookupAsPercent     = "percent"
+	lookupAsTime        = "time"
 	lookupAsMultiSelect = "multiSelect"
 	lookupAsUser        = "user"
 	lookupAsJSON        = "json"
-	// a lookup of an attachment cannot be filtered
-	lookupAsAttachment = "attachment"
+	// a lookup of an attachment or a date time cannot be filtered, as an attachment or a date time field cannot be
+	// filtered in a table view
+	lookupNotFilterable = "notFilterable"
 )
 
 // lookupTypeOperators are the operators of a typed lookup. A date lookup is filtered by a range of days, as a date is
@@ -98,6 +103,7 @@ const (
 var lookupTypeOperators = map[string][]string{
 	lookupAsDate:        {opRange, opIsEmpty, opIsNotEmpty},
 	lookupAsPercent:     numberOps,
+	lookupAsTime:        timeOps,
 	lookupAsMultiSelect: choiceOps,
 	lookupAsUser:        plainOps,
 	lookupAsJSON:        stringOps,
@@ -107,18 +113,20 @@ var lookupTypeOperators = map[string][]string{
 // a lookup compared as a list of texts.
 func lookupFilterType(source dto.ColumnResponse) string {
 	switch strings.ToLower(source.UIDT) {
-	case "date", "datetime":
+	case "date":
 		return lookupAsDate
 	case "percent":
 		return lookupAsPercent
+	case "time":
+		return lookupAsTime
 	case "multiselect", "dropdown":
 		return lookupAsMultiSelect
 	case "user", "createdby", "lastmodifiedby":
 		return lookupAsUser
 	case "json":
 		return lookupAsJSON
-	case "attachment", "file":
-		return lookupAsAttachment
+	case "attachment", "file", "datetime":
+		return lookupNotFilterable
 	}
 	return ""
 }
@@ -581,18 +589,57 @@ func fltDateMatches(raw interface{}, op, val string) bool {
 	return true
 }
 
+// fltTimeOfDay is a time of day: H:mm or H:mm:ss, in 24 hours or with AM / PM
+var fltTimeOfDay = regexp.MustCompile(`^\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?\s*$`)
+
+// fltTimeSeconds is timeToSeconds of the view: the seconds since midnight of a time of day; not ok when the text is
+// not a time.
+func fltTimeSeconds(text string) (int, bool) {
+	m := fltTimeOfDay.FindStringSubmatch(text)
+	if m == nil {
+		return 0, false
+	}
+	hours, _ := strconv.Atoi(m[1])
+	minutes, _ := strconv.Atoi(m[2])
+	seconds := 0
+	if m[3] != "" {
+		seconds, _ = strconv.Atoi(m[3])
+	}
+	if m[4] != "" {
+		if hours < 1 || hours > 12 {
+			return 0, false
+		}
+		hours %= 12
+		if strings.EqualFold(m[4], "PM") {
+			hours += 12
+		}
+	}
+	if hours > 23 || minutes > 59 || seconds > 59 {
+		return 0, false
+	}
+	return hours*3600 + minutes*60 + seconds, true
+}
+
+// fltTimeMatches compares a time of day by the time it is, as the view does (09:00 equals 9:00:00 and 9:00 AM). A value
+// that is not a time is equal only to the same text, and is neither before nor after a time.
 func fltTimeMatches(raw interface{}, op, val string) bool {
-	// a time of day is written as HH:MM[:SS], so the text order is the time order
-	s, t := textValue(raw), val
+	text := textValue(raw)
+	have, okHave := fltTimeSeconds(text)
+	want, okWant := fltTimeSeconds(val)
+	known := okHave && okWant
+	same := text == val
+	if known {
+		same = have == want
+	}
 	switch op {
 	case opIsEqual:
-		return s == t
+		return same
 	case opIsNotEqual:
-		return s != t
+		return !same
 	case opBefore:
-		return s < t
+		return known && have < want
 	case opAfter:
-		return s > t
+		return known && have > want
 	}
 	return true
 }
@@ -889,7 +936,7 @@ func validateTableFilter(title string, columns []dto.ColumnResponse, f dto.Expor
 		if col.UIDT == uidtLookup {
 			kind = lookupTypeOf(col, sources)
 		}
-		if !isFilterableField(col) || kind == lookupAsAttachment {
+		if !isFilterableField(col) || kind == lookupNotFilterable {
 			problems = append(problems, fmt.Sprintf("%s: the field %s (%s) cannot be filtered", where, col.Title, col.UIDT))
 			continue
 		}

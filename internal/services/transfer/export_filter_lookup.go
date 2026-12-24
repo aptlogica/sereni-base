@@ -51,7 +51,7 @@ func fltAnyLookupMatches(raw interface{}, col dto.ColumnResponse, op, val string
 	}
 	source, found := lookupSourceOf(col, sources)
 	if found {
-		if kind := lookupFilterType(source); kind != "" && kind != lookupAsAttachment {
+		if kind := lookupFilterType(source); kind != "" && kind != lookupNotFilterable {
 			return fltTypedLookupMatches(raw, kind, op, val)
 		}
 	}
@@ -86,8 +86,11 @@ func fltTypedLookupMatches(raw interface{}, kind, op, val string) bool {
 		return true // a date lookup takes only a range (or is empty), which is matched before
 	}
 	one := func(v string) bool {
-		if kind == lookupAsPercent {
+		switch kind {
+		case lookupAsPercent:
 			return fltViewNumberMatches(v, op, val)
+		case lookupAsTime:
+			return fltTimeMatches(v, op, val)
 		}
 		return fltTextMatches(v, op, val)
 	}
