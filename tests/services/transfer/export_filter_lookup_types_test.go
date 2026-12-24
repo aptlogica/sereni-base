@@ -11,9 +11,10 @@ import (
 // typedLookup is the CRM base where the "Customer name" lookup of Orders shows a new field of Customers of one type,
 // and each of the two orders holds the given lookup value.
 type typedLookup struct {
-	c        *crm
-	svc      *transferSvc
-	lookupID string
+	c          *crm
+	svc        *transferSvc
+	lookupID   string
+	lookupName string
 }
 
 func seedTypedLookup(t *testing.T, uidt string, meta map[string]interface{}, values ...interface{}) *typedLookup {
@@ -43,7 +44,7 @@ func seedTypedLookup(t *testing.T, uidt string, meta map[string]interface{}, val
 	for i, row := range c.db.rows[c.orders] {
 		row[lookupName] = values[i]
 	}
-	return &typedLookup{c: c, svc: newService(c.db), lookupID: columnID(t, c, c.orders, "Customer name")}
+	return &typedLookup{c: c, svc: newService(c.db), lookupID: columnID(t, c, c.orders, "Customer name"), lookupName: lookupName}
 }
 
 // count exports the orders with one condition on the lookup and returns how many stay. tables are the tables exported
@@ -60,6 +61,40 @@ func (l *typedLookup) countIn(t *testing.T, zone, op, val string, tables ...stri
 		Filters: map[string]dto.ExportTableFilter{"Orders": {Conditions: []dto.ExportFilterCondition{{Column: l.lookupID, Operator: op, Value: val, TimeZone: zone}}}}})
 	must(t, err)
 	return f.Data.RowCounts["t_orders"]
+}
+
+// set gives each order its lookup value
+func (l *typedLookup) set(values ...interface{}) {
+	for i, row := range l.c.db.rows[l.c.orders] {
+		row[l.lookupName] = values[i]
+	}
+}
+
+// countWhere exports the orders with the conditions on the lookup (joined with AND) and returns how many stay
+func (l *typedLookup) countWhere(t *testing.T, conds ...dto.ExportFilterCondition) int {
+	t.Helper()
+	for i := range conds {
+		conds[i].Column = l.lookupID
+	}
+	f, err := l.svc.svc.ExportBase(context.Background(), "s", l.c.baseID, dto.ExportBaseOptions{IncludeData: true,
+		Filters: map[string]dto.ExportTableFilter{"Orders": {Conditions: conds}}})
+	must(t, err)
+	return f.Data.RowCounts["t_orders"]
+}
+
+// matches gives both orders the value raw and reports whether the condition keeps them, in the time zone zone
+func (l *typedLookup) matches(t *testing.T, zone string, raw interface{}, op, val string) bool {
+	t.Helper()
+	l.set(raw, raw)
+	switch n := l.countIn(t, zone, op, val); n {
+	case 0:
+		return false
+	case 2:
+		return true
+	default:
+		t.Fatalf("%v %s %s: %d of 2 orders with the same value stay", raw, op, val, n)
+		return false
+	}
 }
 
 func (l *typedLookup) validate(op, val string) error {
