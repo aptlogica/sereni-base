@@ -25,12 +25,13 @@ A `base_id` must belong to the workspace (400 `base_not_in_workspace`).
 
 | Status | sereni-auth user |
 |---|---|
-| active | enabled, email verified |
-| unverified | enabled, email not verified |
+| active | enabled |
 | pending | disabled, `pending_activation` (`pending_reason`: `invite` or `signup`; missing for users made before sereni-auth kept it) |
 | blocked | disabled |
 
-sereni-auth filters on `enabled` only, so `ListUsers` asks for enabled (active, unverified) or disabled (pending, blocked)
+Whether the email is confirmed is separate: `email_verified`, the "Email verified" column. It doesn't stop a sign-in.
+
+sereni-auth filters on `enabled` only, so `ListUsers` asks for enabled (active) or disabled (pending, blocked)
 users and narrows the page to the exact status. A filtered page can hold fewer than `page_size` users while `has_more` is true.
 Roles of each listed user are fetched concurrently when `base_id` is given.
 
@@ -44,6 +45,7 @@ POST /workspace/{id}/app-users {email, names, attributes, password | invite, bas
    ├─ CreateUser in the realm (409 user_exists); invite sends verify_email and ttl_seconds from
    │  the Emails settings and answers set_password_token
    ├─ AssignApplicationRoles on the base's client
+   ├─ password: SetEmailVerified when verify_added_users is on; if it or the roles fail, the account is removed again
    ├─ password: email "welcome" template, without the password
    └─ invite: email "invite" template with {{link}} = redirect address ?token=…&type=invite. If it can't be queued the user is still
       returned, with last_email.status "failed"

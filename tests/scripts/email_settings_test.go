@@ -46,11 +46,11 @@ func TestExistingWorkspacesGetTheEmailSettings(t *testing.T) {
 		_, err := db.Exec(stmt)
 		require.NoError(t, err)
 	}
-	var verify, invited bool
+	var verify, invited, added bool
 	var invite, confirm, reset int
-	require.NoError(t, db.QueryRow(fmt.Sprintf(`SELECT require_email_verification, verify_invited_users, invite_link_days, verify_link_days, reset_link_hours FROM %s`, table)).
-		Scan(&verify, &invited, &invite, &confirm, &reset))
-	assert.Equal(t, []any{false, true, 7, 7, 1}, []any{verify, invited, invite, confirm, reset})
+	require.NoError(t, db.QueryRow(fmt.Sprintf(`SELECT require_email_verification, verify_invited_users, invite_link_days, verify_link_days, reset_link_hours, verify_added_users FROM %s`, table)).
+		Scan(&verify, &invited, &invite, &confirm, &reset, &added))
+	assert.Equal(t, []any{false, true, 7, 7, 1, true}, []any{verify, invited, invite, confirm, reset, added})
 	_, err = db.Exec(fmt.Sprintf(`UPDATE %s SET invite_link_days = 31`, table))
 	assert.Error(t, err)
 }

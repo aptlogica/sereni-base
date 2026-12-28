@@ -38,7 +38,7 @@ type AppUser struct {
 	Email         string              `json:"email"`
 	FirstName     string              `json:"first_name"`
 	LastName      string              `json:"last_name"`
-	Status        string              `json:"status"` // active, unverified, pending or blocked
+	Status        string              `json:"status"` // active, pending or blocked
 	EmailVerified bool                `json:"email_verified"`
 	Attributes    map[string][]string `json:"attributes"`
 	Roles         []string            `json:"roles"`
@@ -129,9 +129,9 @@ func pathUser(c *gin.Context) (id string, ok bool) {
 func (a *API) listAppUsers(c *gin.Context) {
 	q := AppUserQuery{Search: c.Query("search"), Status: c.Query("status"), Page: 1, Limit: defaultUserLimit}
 	switch q.Status {
-	case "", "active", "unverified", "pending", "blocked":
+	case "", "active", "pending", "blocked":
 	default:
-		respondError(c, badRequest("status must be active, unverified, pending or blocked."))
+		respondError(c, badRequest("status must be active, pending or blocked."))
 		return
 	}
 	if raw := c.Query("limit"); raw != "" {

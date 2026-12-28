@@ -190,9 +190,16 @@ func (f *membersAuth) CreateUser(_ context.Context, _ string, req sereniauth.Cre
 	if f.createErr != nil {
 		return sereniauth.CreatedUser{}, f.createErr
 	}
-	u := sereniauth.User{ID: "new", Email: req.Email, Enabled: true, EmailVerified: true}
+	u := sereniauth.User{ID: "new", Email: req.Email, Enabled: true}
 	f.users["new"] = u
 	return sereniauth.CreatedUser{User: u}, nil
+}
+
+func (f *membersAuth) SetEmailVerified(_ context.Context, _, id string, verified bool) (sereniauth.User, error) {
+	u := f.users[id]
+	u.EmailVerified = verified
+	f.users[id] = u
+	return u, nil
 }
 
 func (f *membersAuth) DeleteUser(_ context.Context, _, id string) error {
@@ -232,6 +239,7 @@ func TestAPICreateUser(t *testing.T) {
 			expectRealm(m, "on")
 			expectLoginOn(m)
 			expectLoginSettings(m, "[]", `["viewer"]`, true)
+			expectWorkspaceSettings(m, "", true, 7, 7, 1)
 			dev := appauth.NewDeveloper(db, auth, mocks.NewMockBaseAPIService(gomock.NewController(t)), nil)
 
 			got, err := dev.CreateAppUser(context.Background(), schema, baseID, platform.CreateAppUserRequest{Email: "n@x.io", Password: "pw", Roles: tc.roles})
@@ -243,6 +251,7 @@ func TestAPICreateUser(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "new", got.ID)
 			assert.Equal(t, tc.got, got.Roles)
+			assert.True(t, got.EmailVerified, "verify_added_users is on")
 		})
 	}
 }

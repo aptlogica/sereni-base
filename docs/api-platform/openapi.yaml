@@ -436,7 +436,7 @@ paths:
         `next_cursor` is null.
       parameters:
         - { name: search, in: query, description: "Part of the email or name", schema: { type: string } }
-        - { name: status, in: query, schema: { type: string, enum: [active, unverified, pending, blocked] } }
+        - { name: status, in: query, schema: { type: string, enum: [active, pending, blocked] } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
         - { name: cursor, in: query, description: "`meta.next_cursor` of the previous page, with the same search, status and limit", schema: { type: string } }
       responses:
@@ -468,8 +468,9 @@ paths:
         Creates an account with a password, or invites the user by email to choose one (`invite: true`), and gives
         it roles on this base. Without `roles` the user gets the base's default roles.
 
-        With a password the email counts as verified, so check it yourself first. The welcome email doesn't
-        contain the password. Sign-up (`POST /auth/signup`) takes no role: use this call from your server instead.
+        With a password the email counts as verified, so check it yourself first; an owner can turn that off with
+        Mark added users as verified in Developer > Login settings. The welcome email doesn't contain the password.
+        Sign-up (`POST /auth/signup`) takes no role: use this call from your server instead.
 
         `409 user_exists` also when the account was made on another base of the workspace. Give that user a role
         with `PUT /users/{user}/roles`.
@@ -2059,7 +2060,7 @@ components:
         email: { type: string, example: asha@example.com }
         first_name: { type: string }
         last_name: { type: string }
-        status: { type: string, enum: [active, unverified, pending, blocked], description: "`unverified`: can sign in, email not verified; `pending`: invited, or signed up and not verified yet" }
+        status: { type: string, enum: [active, pending, blocked], description: "`active`: can sign in, whether or not `email_verified`; `pending`: invited, or signed up and not verified yet" }
         email_verified: { type: boolean }
         attributes: { type: object, additionalProperties: { type: array, items: { type: string } } }
         roles: { type: array, items: { type: string }, description: Roles on this base, example: [editor] }

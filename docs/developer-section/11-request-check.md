@@ -18,7 +18,7 @@ What happens to every request to `/api/v1/{bs}/…`, and the sign-in routes of a
       ├─ secret key: passes
       └─ public key: appauth.Authorize(method, /tables/<db_name>/…)
          ├─ verify-token, grant-meta, with the user's token or as_role anonymous
-         ├─ the grant is .own → ask for the grant of all rows; without it 403
+         ├─ the grant is .own → ask for the grant of all rows; without it only the user's own rows (owner.go)
          └─ refused and signed in, "Anonymous rules also apply to signed-in users" → ask as anonymous
 ```
 
@@ -37,7 +37,13 @@ There is no switch. `EnsureLogin` sets app login up when the base API is turned 
 - `forgot-password` and `resend-verification` look the account up after answering, so they don't show which emails have one.
 - Sign-in, sign-up and email calls: 20 a minute per base and client address. sereni-auth limits `password` and `verify-email` per address too (10 a minute); add SereniBase to its `TRUSTED_PROXIES`, or all app users share that limit.
 
+## Own rows
+
+`internal/platform/owner.go`. The hidden column `created_by_app_user` is added to a table the first time it is needed. A caller
+limited to own rows gets it as a filter on every read, and as the owner of the records they create; changing or deleting
+someone else's record is 404. Records made in any other way have no owner. A linked table with own rows can't be reached
+through `expand` or a link filter (403). Files have an owner too: see [08-storage-api.md](08-storage-api.md).
+
 ## Not yet
 
-- Own rows: rows have no owner column, so these rules are refused instead of showing every row. Files have an owner: see [08-storage-api.md](08-storage-api.md).
 - The per-base allowed origins are not enforced: CORS is open.

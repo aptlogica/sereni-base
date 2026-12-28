@@ -28,15 +28,14 @@ import (
 
 const maxPageSize = 100
 
-// userStatus: blocked (disabled), pending (invited or signed up, not activated yet), unverified, active
+// userStatus: blocked (disabled), pending (invited or signed up, not activated yet), active.
+// Whether the email is confirmed is separate: EmailVerified.
 func userStatus(u sereniauth.User) string {
 	switch {
 	case !u.Enabled && u.PendingActivation:
 		return "pending"
 	case !u.Enabled:
 		return "blocked"
-	case !u.EmailVerified:
-		return "unverified"
 	}
 	return "active"
 }
@@ -91,12 +90,12 @@ func (s *service) rolesOn(ctx context.Context, scope usersScope, userID string) 
 	return out, access, nil
 }
 
-// enabledFor is the filter sereni-auth has for a status, which knows enabled only: active and unverified users
+// enabledFor is the filter sereni-auth has for a status, which knows enabled only: active users
 // are enabled, pending and blocked ones are not. nil: any status.
 func enabledFor(status string) *bool {
 	var on bool
 	switch status {
-	case "active", "unverified":
+	case "active":
 		on = true
 	case "pending", "blocked":
 	default:
@@ -225,7 +224,8 @@ func (s *service) userDetail(ctx context.Context, scope usersScope, userID strin
 }
 
 // CreateUser adds a user with a password (welcome email, without the password), or invites one (invite email with a
-// set-password link). Roles are given on the base named.
+// set-password link). Roles are given on the base named. The email of a user added with a password is marked verified
+// when the workspace's verify_added_users is on: whoever adds them vouches for the address.
 func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string, req dto.CreateAppUserRequest) (dto.AppUserDetail, error) {
 	addr, err := mail.ParseAddress(strings.TrimSpace(req.Email))
 	if err != nil {
@@ -264,7 +264,10 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 		}
 	}
 	var link string
-	var settings workspaceRow
+	settings, err := st.workspaceSettings(workspaceID)
+	if err != nil {
+		return dto.AppUserDetail{}, err
+	}
 	create := sereniauth.CreateUserRequest{
 		Username: strings.ToLower(addr.Address), Email: addr.Address, FirstName: strings.TrimSpace(req.FirstName),
 		LastName: strings.TrimSpace(req.LastName), Attributes: req.Attributes, Password: req.Password, Invite: req.Invite,
@@ -275,9 +278,6 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 		}
 		if s.mailer == nil {
 			return dto.AppUserDetail{}, refused(http.StatusServiceUnavailable, "email_not_configured", "Email is not set up on this server, so invites can’t be sent. Set a password instead.")
-		}
-		if settings, err = st.workspaceSettings(workspaceID); err != nil {
-			return dto.AppUserDetail{}, err
 		}
 		create.VerifyEmail = settings.verifyInvited
 		create.TTLSeconds = int64(settings.linkLifetime("invite").Seconds())
@@ -307,10 +307,16 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 				err = s.auth.AssignApplicationRoles(ctx, scope.realm, created.ID, a.ClientID, req.Roles)
 			}
 		}
+		if err == nil && !req.Invite && settings.verifyAdded {
+			var verified sereniauth.User
+			if verified, err = s.auth.SetEmailVerified(ctx, scope.realm, created.ID, true); err == nil {
+				created.User = verified
+			}
+		}
 		if err != nil {
 			// Without the account the call can simply be repeated; with it, a retry would say user_exists
 			if undo := s.auth.DeleteUser(context.WithoutCancel(ctx), scope.realm, created.ID); undo != nil {
-				logger.Get().Error().Err(undo).Str("app_user_id", created.ID).Msg("could not remove a new app user whose roles were refused")
+				logger.Get().Error().Err(undo).Str("app_user_id", created.ID).Msg("could not remove a new app user that could not be set up")
 			}
 			return dto.AppUserDetail{}, authError(err)
 		}
@@ -324,9 +330,7 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 		if link, err = s.linkBase(ctx, st, scope, req.BaseIDs...); err != nil { // only a custom text links to the app
 			link = ""
 		}
-		if settings, emailErr = st.workspaceSettings(workspaceID); emailErr == nil {
-			emailErr = s.sendEmail(ctx, st, workspaceID, welcomeKind, settings, created.User, link, time.Time{})
-		}
+		emailErr = s.sendEmail(ctx, st, workspaceID, welcomeKind, settings, created.User, link, time.Time{})
 	}
 	out, err := s.userDetail(ctx, scope, created.ID)
 	if err != nil { // the user exists, so the request doesn't fail

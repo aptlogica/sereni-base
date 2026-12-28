@@ -122,6 +122,7 @@ type workspaceRow struct {
 	requireVerification bool
 	senderName          string
 	verifyInvited       bool
+	verifyAdded         bool
 	inviteDays          int
 	verifyDays          int
 	resetHours          int
@@ -143,12 +144,12 @@ func (r workspaceRow) linkLifetime(kind string) time.Duration {
 // workspaceSettings returns the workspace's settings, or the defaults when it has none. A read error is returned,
 // not hidden: with the defaults, saved settings would be silently ignored.
 func (st *store) workspaceSettings(workspaceID string) (workspaceRow, error) {
-	out := workspaceRow{requireVerification: true, verifyInvited: true, inviteDays: 7, verifyDays: 7, resetHours: 1}
+	out := workspaceRow{requireVerification: true, verifyInvited: true, verifyAdded: true, inviteDays: 7, verifyDays: 7, resetHours: 1}
 	err := st.db.QueryRow(fmt.Sprintf(
 		`SELECT require_email_verification, COALESCE(sender_name, ''), verify_invited_users, invite_link_days, verify_link_days,
-		        reset_link_hours
+		        reset_link_hours, verify_added_users
 		 FROM %s WHERE workspace_id = $1`, st.t("workspace_auth_settings")), workspaceID).
-		Scan(&out.requireVerification, &out.senderName, &out.verifyInvited, &out.inviteDays, &out.verifyDays, &out.resetHours)
+		Scan(&out.requireVerification, &out.senderName, &out.verifyInvited, &out.inviteDays, &out.verifyDays, &out.resetHours, &out.verifyAdded)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, app_errors.LogDatabaseError(err, "failed to read workspace login settings")
 	}
@@ -231,7 +232,7 @@ func (s *service) workspaceLoginSettings(ctx context.Context, st *store, workspa
 		return dto.WorkspaceLoginSettings{}, err
 	}
 	out.SenderName = row.senderName
-	out.VerifyInvitedUsers = row.verifyInvited
+	out.VerifyInvitedUsers, out.VerifyAddedUsers = row.verifyInvited, row.verifyAdded
 	out.InviteLinkDays, out.VerifyLinkDays, out.ResetLinkHours = row.inviteDays, row.verifyDays, row.resetHours
 	out.Templates = st.templates(ctx, workspaceID)
 	if out.AppAccess, out.AccessJob, err = st.accessState(ctx, workspaceID); err != nil {
@@ -341,16 +342,17 @@ func (s *service) UpdateWorkspaceLoginSettings(ctx context.Context, schemaName, 
 	}
 	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(
 		`INSERT INTO %s (workspace_id, require_email_verification, sender_name, verify_invited_users, invite_link_days,
-		   verify_link_days, reset_link_hours)
-		 VALUES ($1, $2, NULLIF($3, ''), $4, $5, $6, $7)
+		   verify_link_days, reset_link_hours, verify_added_users)
+		 VALUES ($1, $2, NULLIF($3, ''), $4, $5, $6, $7, $8)
 		 ON CONFLICT (workspace_id) DO UPDATE SET require_email_verification = EXCLUDED.require_email_verification,
 		   sender_name = EXCLUDED.sender_name, verify_invited_users = EXCLUDED.verify_invited_users,
 		   invite_link_days = EXCLUDED.invite_link_days, verify_link_days = EXCLUDED.verify_link_days,
-		   reset_link_hours = EXCLUDED.reset_link_hours, last_modified_time = now()`, st.t("workspace_auth_settings")),
+		   reset_link_hours = EXCLUDED.reset_link_hours, verify_added_users = EXCLUDED.verify_added_users,
+		   last_modified_time = now()`, st.t("workspace_auth_settings")),
 		workspaceID, valueOr(req.RequireEmailVerification, current.RequireEmailVerification),
 		strings.TrimSpace(valueOr(req.SenderName, current.SenderName)), valueOr(req.VerifyInvitedUsers, current.VerifyInvitedUsers),
 		valueOr(req.InviteLinkDays, current.InviteLinkDays), valueOr(req.VerifyLinkDays, current.VerifyLinkDays),
-		valueOr(req.ResetLinkHours, current.ResetLinkHours)); err != nil {
+		valueOr(req.ResetLinkHours, current.ResetLinkHours), valueOr(req.VerifyAddedUsers, current.VerifyAddedUsers)); err != nil {
 		return dto.WorkspaceLoginSettings{}, app_errors.LogDatabaseError(err, "failed to save workspace login settings")
 	}
 	for _, t := range req.Templates {

@@ -69,6 +69,7 @@ type WorkspaceLoginSettings struct {
 	RequireEmailVerification bool            `json:"require_email_verification"`
 	SenderName               string          `json:"sender_name"`
 	VerifyInvitedUsers       bool            `json:"verify_invited_users"` // setting a password from the invite verifies the email
+	VerifyAddedUsers         bool            `json:"verify_added_users"`   // a user added with a password has a verified email
 	InviteLinkDays           int             `json:"invite_link_days"`
 	VerifyLinkDays           int             `json:"verify_link_days"`
 	ResetLinkHours           int             `json:"reset_link_hours"`
@@ -161,6 +162,7 @@ type UpdateWorkspaceLoginSettings struct {
 	RequireEmailVerification *bool                 `json:"require_email_verification"`
 	SenderName               *string               `json:"sender_name"`
 	VerifyInvitedUsers       *bool                 `json:"verify_invited_users"`
+	VerifyAddedUsers         *bool                 `json:"verify_added_users"`
 	InviteLinkDays           *int                  `json:"invite_link_days"` // 1 to 30
 	VerifyLinkDays           *int                  `json:"verify_link_days"` // 1 to 30
 	ResetLinkHours           *int                  `json:"reset_link_hours"` // 1 to 72
@@ -262,7 +264,8 @@ type UpdateAppRulesRequest struct {
 
 // ---- Screen 5: App users ----
 
-// AppUser is an app user as the screens show it. Status: active, unverified, pending (invited or awaiting verification) or blocked.
+// AppUser is an app user as the screens show it. Status: active, pending (invited or awaiting
+// verification) or blocked; whether the email is confirmed is EmailVerified.
 type AppUser struct {
 	ID            string              `json:"id"`
 	Email         string              `json:"email"`

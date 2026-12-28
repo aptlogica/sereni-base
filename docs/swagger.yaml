@@ -2386,6 +2386,8 @@ definitions:
         type: array
       user_profile:
         $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserProfile'
+      verify_added_users:
+        type: boolean
       verify_invited_users:
         type: boolean
       verify_link_days:
@@ -2798,6 +2800,9 @@ definitions:
         type: array
       user_profile:
         $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserProfile'
+      verify_added_users:
+        description: a user added with a password has a verified email
+        type: boolean
       verify_invited_users:
         description: setting a password from the invite verifies the email
         type: boolean
@@ -4135,7 +4140,7 @@ paths:
         newest first. The answer is the one of the log service, as it is: {success,
         code, message, data:{query, count, entries, next_cursor}}. A base whose API
         was never turned on has no logs and gets an empty list. Logs appear a couple
-        of seconds after the request. Any member who can open the base can read them.'
+        of seconds after the request. Owners, co-owners and workspace maintainers only.'
       parameters:
       - description: Optional client-generated request trace ID
         in: header
@@ -9284,7 +9289,7 @@ paths:
         in: query
         name: search
         type: string
-      - description: active, unverified, pending or blocked; empty for all
+      - description: active, pending or blocked; empty for all
         in: query
         name: status
         type: string

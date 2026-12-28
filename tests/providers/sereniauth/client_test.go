@@ -146,6 +146,16 @@ func TestRoleBodyAndPath(t *testing.T) {
 	assert.Equal(t, "authenticated", got.body["name"])
 }
 
+func TestSetEmailVerified(t *testing.T) {
+	var got captured
+	srv := server(t, http.StatusOK, `{"id":"u1","enabled":true,"email_verified":true}`, &got)
+	u, err := sereniauth.New(sereniauth.Config{URL: srv.URL, Credential: "s"}).SetEmailVerified(context.Background(), "ws_a", "u1", true)
+	require.NoError(t, err)
+	assert.True(t, u.EmailVerified)
+	assert.Equal(t, "/v1/realms/ws_a/users/u1/email-verified", got.path)
+	assert.Equal(t, map[string]any{"email_verified": true}, got.body)
+}
+
 // Fields left at their zero value are not sent: sereni-auth refuses activate and verify_email on other purposes
 func TestIssueOneTimeTokenBody(t *testing.T) {
 	for _, tc := range []struct {

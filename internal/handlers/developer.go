@@ -252,7 +252,7 @@ func (h *DeveloperHandler) DeleteRole(c *gin.Context) {
 // @Param        id         path   string  true   "Workspace ID"
 // @Param        base_id    query  string  false  "Base whose roles to include"
 // @Param        search     query  string  false  "Email or name"
-// @Param        status     query  string  false  "active, unverified, pending or blocked; empty for all"
+// @Param        status     query  string  false  "active, pending or blocked; empty for all"
 // @Param        page       query  int     false  "Page, from 1"
 // @Param        page_size  query  int     false  "1 to 100 (default 20)"
 // @Success      200  {object}  dto.AppUserPage

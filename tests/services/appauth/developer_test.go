@@ -282,7 +282,7 @@ func expectNoApps(m sqlmock.Sqlmock) {
 }
 
 func TestListUsersNarrowsToTheExactStatus(t *testing.T) {
-	for status, want := range map[string]string{"active": "a", "unverified": "u", "pending": "p", "blocked": "b"} {
+	for status, want := range map[string][]string{"active": {"a", "u"}, "pending": {"p"}, "blocked": {"b"}} {
 		t.Run(status, func(t *testing.T) {
 			auth := &userAuth{}
 			m, dev := developer(t, auth)
@@ -292,9 +292,13 @@ func TestListUsersNarrowsToTheExactStatus(t *testing.T) {
 			got, err := dev.ListUsers(context.Background(), schema, wsID, "", "", status, 1, 20)
 			require.NoError(t, err)
 			require.NotNil(t, auth.query.Enabled, "sereni-auth filters on enabled first")
-			require.Len(t, got.Items, 1)
-			assert.Equal(t, want, got.Items[0].ID)
-			assert.Equal(t, status, got.Items[0].Status)
+			var ids []string
+			for _, u := range got.Items {
+				ids = append(ids, u.ID)
+				assert.Equal(t, status, u.Status)
+				assert.Equal(t, u.ID == "a" || u.ID == "b", u.EmailVerified, "shown apart from the status")
+			}
+			assert.Equal(t, want, ids)
 		})
 	}
 	t.Run("all", func(t *testing.T) {

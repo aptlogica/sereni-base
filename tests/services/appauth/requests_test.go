@@ -41,6 +41,10 @@ type requestAuth struct {
 	mu       sync.Mutex
 	given    []string // "client role" given
 	taken    []string // "client role" taken
+
+	verified    bool // SetEmailVerified was called
+	verifiedErr error
+	deleted     []string
 }
 
 var errAccess = &sereniauth.APIError{Status: http.StatusForbidden, Code: sereniauth.CodeAppAccessRequired}
@@ -118,6 +122,19 @@ func (f *requestAuth) UnassignApplicationRole(_ context.Context, _, _, clientID,
 func (f *requestAuth) IssueOneTimeToken(_ context.Context, _, userID string, req sereniauth.OneTimeTokenRequest) (sereniauth.IssuedToken, error) {
 	f.issued, f.tokens = append(f.issued, userID+" "+req.Purpose), append(f.tokens, req)
 	return sereniauth.IssuedToken{Token: "tok"}, nil
+}
+
+func (f *requestAuth) SetEmailVerified(_ context.Context, _, _ string, verified bool) (sereniauth.User, error) {
+	if f.verifiedErr != nil {
+		return sereniauth.User{}, f.verifiedErr
+	}
+	f.verified, f.user.EmailVerified = true, verified
+	return f.user, nil
+}
+
+func (f *requestAuth) DeleteUser(_ context.Context, _, userID string) error {
+	f.deleted = append(f.deleted, userID)
+	return nil
 }
 
 func (f *requestAuth) GetUser(context.Context, string, string) (sereniauth.User, error) {

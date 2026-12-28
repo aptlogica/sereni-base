@@ -48,6 +48,7 @@ PATCH /workspace/{id}/app-auth/settings (only the fields sent change)
 |---|---|---|---|
 | Sender name | `sender_name` | empty (`EMAIL_FROM_NAME`) | `from_name` of every app user email |
 | Mark invited users as verified | `verify_invited_users` | on | `verify_email` of the invite's token: opening the link proves the address |
+| Mark added users as verified | `verify_added_users` | on | a user added with a password, on App users or with `POST /users`, gets `email_verified: true`. Off: they stay not verified until they open a verification email |
 | Invite link lifetime | `invite_link_days` | 7 days | `ttl_seconds` of the token, and `{{expires_in}}` |
 | Verification link lifetime | `verify_link_days` | 7 days | same |
 | Reset link lifetime | `reset_link_hours` | 1 hour | same |

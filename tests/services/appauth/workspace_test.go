@@ -109,6 +109,10 @@ func (f *wsAuth) GetUser(_ context.Context, _, id string) (sereniauth.User, erro
 	return sereniauth.User{ID: id, Email: "a@b.co", Enabled: true, EmailVerified: true}, nil
 }
 
+func (f *wsAuth) SetEmailVerified(_ context.Context, _, id string, verified bool) (sereniauth.User, error) {
+	return sereniauth.User{ID: id, Enabled: true, EmailVerified: verified}, nil
+}
+
 func (f *wsAuth) CreateUser(_ context.Context, _ string, req sereniauth.CreateUserRequest) (sereniauth.CreatedUser, error) {
 	f.newUser = req
 	return sereniauth.CreatedUser{User: sereniauth.User{ID: "new", Email: req.Email, Enabled: true}}, nil
@@ -348,7 +352,7 @@ func TestSaveSharedSettingsForTheWorkspace(t *testing.T) {
 	expectRealm(m, "on")
 	expectLoginRead(m)
 	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_settings (workspace_id, require_email_verification`)).
-		WithArgs(wsID, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(wsID, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(ok())
 	expectRealm(m, "on")
 	expectRolesImported(m, true)
@@ -473,6 +477,7 @@ func TestCreateUserForTheWorkspace(t *testing.T) {
 	expectRolesImported(m, true)
 	expectWorkspaceRoles(m, "editor")
 	expectWorkspaceApps(m)
+	expectWorkspaceSettings(m, "", true, 7, 7, 1)
 	expectDetail(m)
 
 	_, err := dev.CreateUser(context.Background(), schema, wsID, dto.CreateAppUserRequest{

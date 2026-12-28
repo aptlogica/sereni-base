@@ -29,8 +29,12 @@ func (brokenMailer) Latest(context.Context, string) (email.Latest, bool, error) 
 }
 
 func expectWorkspaceSettings(m sqlmock.Sqlmock, sender string, verifyInvited bool, inviteDays, verifyDays, resetHours int) {
+	expectVerifySettings(m, sender, verifyInvited, true, inviteDays, verifyDays, resetHours)
+}
+
+func expectVerifySettings(m sqlmock.Sqlmock, sender string, verifyInvited, verifyAdded bool, inviteDays, verifyDays, resetHours int) {
 	m.ExpectQuery(q(`SELECT require_email_verification`)).WithArgs(wsID).WillReturnRows(
-		sqlmock.NewRows([]string{"r", "s", "v", "i", "e", "h"}).AddRow(true, sender, verifyInvited, inviteDays, verifyDays, resetHours))
+		sqlmock.NewRows([]string{"r", "s", "v", "i", "e", "h", "a"}).AddRow(true, sender, verifyInvited, inviteDays, verifyDays, resetHours, verifyAdded))
 }
 
 func expectTemplate(m sqlmock.Sqlmock, kind, subject, body string) {
@@ -80,6 +84,7 @@ func TestInviteUsesTheWorkspacesEmailSettings(t *testing.T) {
 		assert.Equal(t, verify, auth.created[0].VerifyEmail)
 		assert.EqualValues(t, 86400, auth.created[0].TTLSeconds)
 		assert.Equal(t, "invite", out.PendingReason)
+		assert.False(t, auth.verified, "only opening the invite verifies the email")
 		require.NotNil(t, out.LastEmail)
 		assert.Equal(t, "queued", out.LastEmail.Status)
 
@@ -111,6 +116,36 @@ func TestUserWithAPasswordGetsAWelcomeAndNoInviteOptions(t *testing.T) {
 	assert.True(t, job.ExpiresAt.IsZero())
 	assert.Empty(t, auth.tokens)
 	assert.Empty(t, mail, "one email only")
+}
+
+// verify_added_users decides whether the email of a user added with a password counts as confirmed
+func TestUserWithAPasswordIsVerifiedWhenTheSettingIsOn(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		m, _, auth, _, svc := requestSetup(t)
+		auth.user = sereniauth.User{ID: "u1", Email: "a@b.co", Enabled: true}
+		expectUsersScope(m)
+		expectLoginSettings(m, "[]", "[]", true)
+		expectVerifySettings(m, "", true, on, 7, 7, 1)
+		out, err := svc.CreateUser(context.Background(), schema, wsID, dto.CreateAppUserRequest{Email: "a@b.co", Password: "s3cret-pw", BaseID: baseID})
+		require.NoError(t, err)
+		assert.Equal(t, on, auth.verified)
+		assert.Equal(t, on, out.EmailVerified)
+		assert.Equal(t, "active", out.Status)
+		assert.Empty(t, auth.deleted)
+	}
+}
+
+// Left behind, the account would answer user_exists to a retry
+func TestNoAccountIsLeftWhenItCannotBeVerified(t *testing.T) {
+	m, _, auth, mail, svc := requestSetup(t)
+	auth.user = sereniauth.User{ID: "u1", Email: "a@b.co", Enabled: true}
+	auth.verifiedErr = sereniauth.ErrUnavailable
+	expectUsersScope(m)
+	expectWorkspaceSettings(m, "", true, 7, 7, 1)
+	_, err := svc.CreateUser(context.Background(), schema, wsID, dto.CreateAppUserRequest{Email: "a@b.co", Password: "s3cret-pw", BaseID: baseID})
+	require.Error(t, err)
+	assert.Equal(t, []string{"u1"}, auth.deleted)
+	assert.Empty(t, mail)
 }
 
 // Without a redirect address, or when the email can't be queued, the user is still added
@@ -230,10 +265,10 @@ func TestSaveEmailSettings(t *testing.T) {
 	m, _, _, _, svc := requestSetup(t)
 	expectRealm(m, "on")
 	expectLoginRead(m)
-	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_settings`)).WithArgs(wsID, sqlmock.AnyArg(), "Acme", false, 1, 7, 72).WillReturnResult(ok())
+	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_settings`)).WithArgs(wsID, sqlmock.AnyArg(), "Acme", false, 1, 7, 72, false).WillReturnResult(ok())
 	expectLoginRead(m)
 	_, err := svc.UpdateWorkspaceLoginSettings(context.Background(), schema, wsID,
-		dto.UpdateWorkspaceLoginSettings{VerifyInvitedUsers: &off, InviteLinkDays: &days, ResetLinkHours: &hours})
+		dto.UpdateWorkspaceLoginSettings{VerifyInvitedUsers: &off, VerifyAddedUsers: &off, InviteLinkDays: &days, ResetLinkHours: &hours})
 	require.NoError(t, err)
 	require.NoError(t, m.ExpectationsWereMet())
 

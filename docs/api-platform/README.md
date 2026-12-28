@@ -10,7 +10,7 @@ The base API lets your own apps, sites and scripts read and write the records in
 ## 1. Turn it on
 
 1. Enable the API for a base, either:
-   - in the app: the base's API settings (**Enable API**, for those who can update the base), or `POST /api/v1/base/{id}/api/enable`, or
+   - in the app: the base's API settings (**Enable API**, for owners and co-owners), or `POST /api/v1/base/{id}/api/enable`, or
    - at startup: `PUBLIC_API_SEED_WORKSPACES=<workspace-slug>` (comma-separated) enables every base of those workspaces; the log prints each address.
 2. Copy the **Base URL** shown in the Developer popup, e.g. `http://localhost:8080/api/v1/bs_8f3k2m9qx7`. The `bs_...` part never changes, even if the base is renamed or the API is turned off and on again.
 3. Copy a key from **Developer > API keys**:
@@ -57,7 +57,7 @@ curl "$BASE/tables/Orders/records" -H "X-Api-Key: pk_live_..." -H "Authorization
 
 - Emails link to the base's first redirect address (**Developer > Login settings**). Without one, sign-up with email verification and password resets answer `409 no_redirect_address`.
 - `expand` and filters such as `Customer.Country` also need read access to the linked table.
-- Rules that give **own rows** only are refused with `403` for now: rows have no owner yet.
+- Rules that give **own rows** only limit every read, change and delete to the records the user created; another user's record is `404`. A record gets its owner when it is created by a user whose write rule is own rows. Records made in the app, with a secret key or under a write rule for all rows have no owner. A table with own rows can't be reached through `expand` or a link filter (`403`).
 
 ## 2. Find your tables and fields
 

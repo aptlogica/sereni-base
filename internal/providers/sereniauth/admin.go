@@ -343,6 +343,14 @@ func (c *Client) UserAction(ctx context.Context, realm, userID, action string) (
 	return out, err
 }
 
+// SetEmailVerified calls PUT .../users/{id}/email-verified: sets the flag without an email
+func (c *Client) SetEmailVerified(ctx context.Context, realm, userID string, verified bool) (User, error) {
+	var out User
+	err := c.do(ctx, c.cfg.Timeout, http.MethodPut, userPath(realm, userID)+"/email-verified",
+		map[string]bool{"email_verified": verified}, &out)
+	return out, err
+}
+
 // IssueOneTimeToken calls POST .../users/{id}/one-time-tokens
 func (c *Client) IssueOneTimeToken(ctx context.Context, realm, userID string, req OneTimeTokenRequest) (IssuedToken, error) {
 	var out IssuedToken

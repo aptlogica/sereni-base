@@ -453,31 +453,26 @@ func setupBaseRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Delete, baseParam),
 			handlers.Base.DeleteBase)
 
-		// Base public API: any member sees the status; only those who can update the base turn it on
-		base.GET("/:id/api",
-			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Read, baseParam),
-			handlers.BaseAPI.GetBaseAPI)
-		base.POST("/:id/api/enable",
-			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Update, baseParam),
-			handlers.BaseAPI.EnableBaseAPI)
-		// Logs of the base's public API, read from sereni-log: any member who can open the base
-		base.GET("/:id/api/logs",
-			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Read, baseParam),
-			handlers.BaseAPILogs.ListLogs)
-		base.GET("/:id/api/logs/count",
-			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Read, baseParam),
-			handlers.BaseAPILogs.CountLogs)
-		// Base management switch: owners and co-owners of the base's own workspace (or system-wide) only
-		base.PATCH("/:id/api/settings",
-			middleware.NewObjectRoleGuard(
-				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
-				middlewares.AccessMemberService, baseParam),
-			handlers.BaseAPI.UpdateBaseAPISettings)
-
-		// Developer › Overview: the base API with app login (sereni-auth). Owners and co-owners only.
+		// Base public API: any member sees the status; only owners and co-owners of the base's own workspace
+		// (or system-wide) turn it on
 		ownerOnly := middleware.NewObjectRoleGuard(
 			[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
 			middlewares.AccessMemberService, baseParam)
+		base.GET("/:id/api",
+			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Read, baseParam),
+			handlers.BaseAPI.GetBaseAPI)
+		base.POST("/:id/api/enable", ownerOnly, handlers.BaseAPI.EnableBaseAPI)
+		// Logs of the base's public API, read from sereni-log. They can hold request and response bodies, so
+		// read-only and base-level members don't see them.
+		logReaders := middleware.NewObjectRoleGuard(
+			[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner, appConstant.RBACRoleNames.WorkspaceMaintainer},
+			middlewares.AccessMemberService, baseParam)
+		base.GET("/:id/api/logs", logReaders, handlers.BaseAPILogs.ListLogs)
+		base.GET("/:id/api/logs/count", logReaders, handlers.BaseAPILogs.CountLogs)
+		// Base management switch: owners and co-owners of the base's own workspace (or system-wide) only
+		base.PATCH("/:id/api/settings", ownerOnly, handlers.BaseAPI.UpdateBaseAPISettings)
+
+		// Developer › Overview: the base API with app login (sereni-auth). Owners and co-owners only.
 		base.GET("/:id/app-auth", ownerOnly, handlers.AppAuth.GetStatus)
 		base.POST("/:id/app-auth", ownerOnly, handlers.AppAuth.Enable)
 		base.DELETE("/:id/app-auth", ownerOnly, handlers.AppAuth.Disable)

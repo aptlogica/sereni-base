@@ -29,7 +29,7 @@ func NewBaseAPILogsHandler(logService interfaces.BaseAPILogService) *BaseAPILogs
 }
 
 // @Summary      List the API logs of a base
-// @Description  Returns the requests made to the base's public API (/api/v1/bs_...), newest first. The answer is the one of the log service, as it is: {success, code, message, data:{query, count, entries, next_cursor}}. A base whose API was never turned on has no logs and gets an empty list. Logs appear a couple of seconds after the request. Any member who can open the base can read them.
+// @Description  Returns the requests made to the base's public API (/api/v1/bs_...), newest first. The answer is the one of the log service, as it is: {success, code, message, data:{query, count, entries, next_cursor}}. A base whose API was never turned on has no logs and gets an empty list. Logs appear a couple of seconds after the request. Owners, co-owners and workspace maintainers only.
 // @Tags         Admin Base
 // @Produce      json
 // @Param        X-Request-ID  header  string  false  "Optional client-generated request trace ID"

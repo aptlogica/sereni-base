@@ -1746,7 +1746,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the requests made to the base's public API (/api/v1/bs_...), newest first. The answer is the one of the log service, as it is: {success, code, message, data:{query, count, entries, next_cursor}}. A base whose API was never turned on has no logs and gets an empty list. Logs appear a couple of seconds after the request. Any member who can open the base can read them.",
+                "description": "Returns the requests made to the base's public API (/api/v1/bs_...), newest first. The answer is the one of the log service, as it is: {success, code, message, data:{query, count, entries, next_cursor}}. A base whose API was never turned on has no logs and gets an empty list. Logs appear a couple of seconds after the request. Owners, co-owners and workspace maintainers only.",
                 "produces": [
                     "application/json"
                 ],
@@ -9620,7 +9620,7 @@
                     },
                     {
                         "type": "string",
-                        "description": "active, unverified, pending or blocked; empty for all",
+                        "description": "active, pending or blocked; empty for all",
                         "name": "status",
                         "in": "query"
                     },
@@ -13918,6 +13918,9 @@
                 "user_profile": {
                     "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserProfile"
                 },
+                "verify_added_users": {
+                    "type": "boolean"
+                },
                 "verify_invited_users": {
                     "type": "boolean"
                 },
@@ -14518,6 +14521,10 @@
                 },
                 "user_profile": {
                     "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserProfile"
+                },
+                "verify_added_users": {
+                    "description": "a user added with a password has a verified email",
+                    "type": "boolean"
                 },
                 "verify_invited_users": {
                     "description": "setting a password from the invite verifies the email",

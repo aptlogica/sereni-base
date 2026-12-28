@@ -64,6 +64,7 @@ type AuthClient interface {
 	UpdateUser(ctx context.Context, realm, userID string, req sereniauth.UpdateUserRequest) (sereniauth.User, error)
 	DeleteUser(ctx context.Context, realm, userID string) error
 	UserAction(ctx context.Context, realm, userID, action string) (sereniauth.User, error)
+	SetEmailVerified(ctx context.Context, realm, userID string, verified bool) (sereniauth.User, error)
 	IssueOneTimeToken(ctx context.Context, realm, userID string, req sereniauth.OneTimeTokenRequest) (sereniauth.IssuedToken, error)
 	ListSessions(ctx context.Context, realm, userID string) ([]sereniauth.Session, error)
 	LogoutUser(ctx context.Context, realm, userID string) error
