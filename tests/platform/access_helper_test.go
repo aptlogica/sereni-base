@@ -20,8 +20,10 @@ type fakeAccess struct {
 	platform.AppLogin
 	// The app user calls, for tests that set them
 	platform.AppUsers
-	allow  map[string]bool // "token METHOD /route"
-	asked  []string
+	allow map[string]bool // "token METHOD /route"
+	// own answers Authorize with own rows of a user, for tests of own-row access
+	own   map[string]string // "token METHOD /route" -> user ID
+	asked []string
 	// files answers AuthorizeFile, for tests of the Storage API
 	files  map[string]platform.FileAccess // "token METHOD /route"
 	signIn func(email, password string) (json.RawMessage, error)
@@ -42,13 +44,16 @@ func (f *fakeAccess) CheckKey(_ context.Context, _, _, key string) (platform.Key
 	return platform.KeyAccess{}, false, nil
 }
 
-func (f *fakeAccess) Authorize(_ context.Context, _, _, token, method, route string) error {
+func (f *fakeAccess) Authorize(_ context.Context, _, _, token, method, route string) (platform.RecordAccess, error) {
 	call := token + " " + method + " " + route
 	f.asked = append(f.asked, call)
 	if f.allow[call] {
-		return nil
+		return platform.RecordAccess{}, nil
 	}
-	return platform.NewError(platform.CodeForbidden, "no rule")
+	if user, ok := f.own[call]; ok {
+		return platform.RecordAccess{OwnOnly: true, UserID: user}, nil
+	}
+	return platform.RecordAccess{}, platform.NewError(platform.CodeForbidden, "no rule")
 }
 
 func (f *fakeAccess) AuthorizeFile(_ context.Context, _, _, token, method, route string) (platform.FileAccess, error) {

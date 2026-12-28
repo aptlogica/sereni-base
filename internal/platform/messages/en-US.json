@@ -164,6 +164,13 @@
       "action": "1) Check that you are using the right key and user. 2) Ask an owner or co-owner of the base to allow it in Developer, Roles & rules, or for a key that has this permission. 3) Send the request again.",
       "note": "403."
     },
+    "error.app_access_required": {
+      "type": "error",
+      "code": "app_access_required",
+      "message": "The signed-in user has no access to this app.",
+      "action": "1) Check that the user signs in to the right app. 2) Ask an owner or co-owner of the workspace to give the user access to this app in Developer, App users, or to change App access in Login settings. 3) Sign in again.",
+      "note": "403. App access setting of the workspace; anonymous rules don't apply to this user."
+    },
     "error.feature_disabled": {
       "type": "error",
       "code": "feature_disabled",

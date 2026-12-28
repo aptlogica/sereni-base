@@ -3,9 +3,10 @@
 // Websites: https://www.aptlogica.com | https://www.serenibase.com
 // Support: support@aptlogica.com | support@serenibase.com
 
-// Package appauth turns a base's API on with app login: the workspace's realm in sereni-auth (one per
-// workspace, named by its ws_ public ID), the base's application (client_id = the base's bs_ public ID), its
-// built-in roles anonymous and authenticated, and the grants of every table. Developer › Overview calls it.
+// Package appauth runs app login in sereni-auth. The workspace's Developer turns app login on for the workspace:
+// its realm (one per workspace, named by its ws_ public ID) and nothing else. Each base's Developer › Overview
+// then turns the base API on: the base's application (client_id = the base's bs_ public ID), its built-in roles
+// anonymous and authenticated, and the grants of every table.
 //
 // Every step is safe to repeat: "already exists" counts as done, so "Try again" runs the same flow.
 package appauth
@@ -38,6 +39,10 @@ type AuthClient interface {
 	Configured() bool
 	CreateRealm(ctx context.Context, req sereniauth.CreateRealmRequest) error
 	RestoreRealm(ctx context.Context, realm string) error
+	SetRealmEnabled(ctx context.Context, realm string, enabled bool) error
+	// Clean-up after a workspace or base is deleted
+	DeleteRealm(ctx context.Context, realm string) error
+	DeleteApplication(ctx context.Context, realm, clientID string) error
 	CreateApplication(ctx context.Context, realm string, req sereniauth.CreateApplicationRequest) error
 	CreateApplicationRole(ctx context.Context, realm, clientID, name, description string) error
 	BulkApplicationGrants(ctx context.Context, realm, clientID string, req sereniauth.BulkGrantsRequest) (sereniauth.BulkGrantsResult, error)
@@ -89,6 +94,7 @@ type service struct {
 	auth    AuthClient
 	baseAPI interfaces.BaseAPIService
 	mailer  Mailer
+	cleanup cleanupState
 }
 
 // Mailer sends the emails of app users (invite, password reset) and says what became of them; nil sends none
@@ -99,7 +105,7 @@ type Mailer interface {
 
 // New returns the service. auth may be unconfigured: Status still works, Enable answers AppAuthNotConfigured.
 func New(db DB, auth AuthClient, baseAPI interfaces.BaseAPIService) Service {
-	return &service{db: db, auth: auth, baseAPI: baseAPI}
+	return &service{db: db, auth: auth, baseAPI: baseAPI, cleanup: newCleanupState()}
 }
 
 
@@ -138,8 +144,8 @@ func (s *service) enable(ctx context.Context, schemaName, baseID, userID string,
 		return dto.AppAuthStatus{}, err
 	}
 
-	// A. App login for the workspace: its realm
-	realm, err := s.enableRealm(ctx, st, base, userID)
+	// A. The workspace's realm, which the workspace's Developer turns on
+	realm, err := s.realmForBase(ctx, st, base, userID, !turnOn)
 	if err != nil {
 		return dto.AppAuthStatus{}, err
 	}
@@ -167,16 +173,12 @@ func (s *service) enable(ctx context.Context, schemaName, baseID, userID string,
 		}
 		return dto.AppAuthStatus{}, enableError(err)
 	}
+	// The workspace's roles, so its users' roles can be given in this app too
+	s.copyWorkspaceRoles(ctx, st, base.WorkspaceID, realm.PublicID, api.PublicID)
 	if err := st.ensureBaseSettings(ctx, baseID); err != nil {
 		return dto.AppAuthStatus{}, err
 	}
-	// A public key for the app, so the snippet on Overview works at once. Secret keys are made on API keys,
-	// where their full value can be shown once.
-	if public, _, _ := st.keyCounts(ctx, baseID); public == 0 {
-		if _, err := s.insertKey(ctx, st, base, userID, dto.CreateAPIKeyRequest{Name: "Web app", Kind: KeyKindPublic}); err != nil {
-			return dto.AppAuthStatus{}, err
-		}
-	}
+	// No key is made here: the owner makes public and secret keys on API keys
 	if err := st.setAppStatus(ctx, baseID, tenant.AppAuthStatusOn, "", userID); err != nil {
 		return dto.AppAuthStatus{}, err
 	}
@@ -187,49 +189,123 @@ func (s *service) enable(ctx context.Context, schemaName, baseID, userID string,
 	return s.Status(ctx, schemaName, baseID)
 }
 
-// enableRealm makes sure the workspace has a realm in sereni-auth and its row says on
-func (s *service) enableRealm(ctx context.Context, st *store, base baseRow, userID string) (realmRow, error) {
-	realm, err := st.ensureRealm(ctx, base.WorkspaceID, userID)
+// realmForBase returns the workspace's realm for a base turning its API on. The realm must be on: the
+// workspace's Developer turns it on. upgrade is the start-up check of bases whose API was on before app login
+// came: their workspace gets its realm here, unless an owner turned the workspace off.
+func (s *service) realmForBase(ctx context.Context, st *store, base baseRow, userID string, upgrade bool) (realmRow, error) {
+	realm, found, err := st.realm(ctx, base.WorkspaceID)
+	if err != nil {
+		return realmRow{}, err
+	}
+	switch {
+	case found && realm.Status == tenant.AppAuthStatusOn:
+		return realm, nil
+	case upgrade && (!found || realm.Status != tenant.AppAuthStatusOff):
+		return s.enableRealm(ctx, st, base.WorkspaceID, base.WorkspaceTitle, userID)
+	}
+	return realmRow{}, app_errors.WorkspaceAppAuthOff
+}
+
+// EnableWorkspace turns app login on for the workspace: its realm in sereni-auth, without any application.
+// Each base adds its own when its API is turned on. Safe to repeat.
+func (s *service) EnableWorkspace(ctx context.Context, schemaName, workspaceID, userID string) (dto.WorkspaceAppAuth, error) {
+	if s.auth == nil || !s.auth.Configured() {
+		return dto.WorkspaceAppAuth{}, app_errors.AppAuthNotConfigured
+	}
+	st := newStore(s.db, schemaName)
+	if _, err := s.enableRealm(ctx, st, workspaceID, st.workspaceTitle(ctx, workspaceID), userID); err != nil {
+		return dto.WorkspaceAppAuth{}, err
+	}
+	return s.WorkspaceStatus(ctx, schemaName, workspaceID)
+}
+
+// DisableWorkspace turns app login off for the workspace: the realm is disabled in sereni-auth, so no app user
+// can sign in, and every request to the workspace's base APIs is refused, secret keys included. Users, roles,
+// rules, settings and each base's switch are kept for turning it on again.
+func (s *service) DisableWorkspace(ctx context.Context, schemaName, workspaceID, userID string) (dto.WorkspaceAppAuth, error) {
+	st := newStore(s.db, schemaName)
+	realm, found, err := st.realm(ctx, workspaceID)
+	if err != nil {
+		return dto.WorkspaceAppAuth{}, err
+	}
+	if !found || realm.Status == tenant.AppAuthStatusOff {
+		return s.WorkspaceStatus(ctx, schemaName, workspaceID)
+	}
+	// A realm that never came on has nothing to disable in sereni-auth
+	if realm.EnabledAt != nil {
+		if s.auth == nil || !s.auth.Configured() {
+			return dto.WorkspaceAppAuth{}, app_errors.AppAuthNotConfigured
+		}
+		if err := s.auth.SetRealmEnabled(context.WithoutCancel(ctx), realm.PublicID, false); err != nil {
+			return dto.WorkspaceAppAuth{}, enableError(err)
+		}
+	}
+	if err := st.setRealmStatus(ctx, workspaceID, tenant.AppAuthStatusOff, "", userID); err != nil {
+		return dto.WorkspaceAppAuth{}, err
+	}
+	return s.WorkspaceStatus(ctx, schemaName, workspaceID)
+}
+
+// enableRealm makes sure the workspace has a realm in sereni-auth and its row says on. A realm that was on
+// before is only enabled again: its saved settings are kept. Default settings go only to a realm that never
+// came on.
+func (s *service) enableRealm(ctx context.Context, st *store, workspaceID, title, userID string) (realmRow, error) {
+	realm, err := st.ensureRealm(ctx, workspaceID, userID)
 	if err != nil {
 		return realmRow{}, err
 	}
 	if realm.Status == tenant.AppAuthStatusOn {
 		return realm, nil
 	}
-	if err := st.setRealmStatus(ctx, base.WorkspaceID, tenant.AppAuthStatusEnabling, "", userID); err != nil {
+	if err := st.setRealmStatus(ctx, workspaceID, tenant.AppAuthStatusEnabling, "", userID); err != nil {
 		return realmRow{}, err
 	}
 	// A closed browser tab must not stop the call halfway: Keycloak would keep a half-built realm
 	authCtx := context.WithoutCancel(ctx)
-	err = s.auth.CreateRealm(authCtx, sereniauth.CreateRealmRequest{
-		Realm:       realm.PublicID,
-		DisplayName: base.WorkspaceTitle,
+	if realm.EnabledAt != nil {
+		err = s.auth.SetRealmEnabled(authCtx, realm.PublicID, true)
+		if sereniauth.IsCode(err, sereniauth.CodeRealmPendingDeletion) {
+			if err = s.auth.RestoreRealm(authCtx, realm.PublicID); err == nil {
+				err = s.auth.SetRealmEnabled(authCtx, realm.PublicID, true)
+			}
+		}
+	} else {
+		err = s.createRealm(authCtx, realm.PublicID, title)
+	}
+	if err != nil {
+		_ = st.setRealmStatus(ctx, workspaceID, tenant.AppAuthStatusFailed, describe(err), userID)
+		return realmRow{}, enableError(err)
+	}
+	if err := st.ensureWorkspaceSettings(ctx, workspaceID); err != nil {
+		return realmRow{}, err
+	}
+	if err := st.setRealmStatus(ctx, workspaceID, tenant.AppAuthStatusOn, "", userID); err != nil {
+		return realmRow{}, err
+	}
+	realm.Status = tenant.AppAuthStatusOn
+	return realm, nil
+}
+
+// createRealm creates a realm that never came on, with the default settings
+func (s *service) createRealm(ctx context.Context, realm, title string) error {
+	err := s.auth.CreateRealm(ctx, sereniauth.CreateRealmRequest{
+		Realm:       realm,
+		DisplayName: title,
 		Settings:    DefaultRealmSettings(),
 		Token:       sereniauth.NoRolesNoGrants(),
 	})
 	switch {
 	case sereniauth.IsCode(err, sereniauth.CodeRealmExists):
 		// Left by an earlier try that failed partway, so its setup may be missing: apply it again
-		_, err = s.auth.UpdateRealm(authCtx, realm.PublicID, sereniauth.UpdateRealmRequest{
-			DisplayName: &base.WorkspaceTitle,
+		_, err = s.auth.UpdateRealm(ctx, realm, sereniauth.UpdateRealmRequest{
+			DisplayName: &title,
 			Settings:    DefaultRealmSettings(),
 			Token:       sereniauth.NoRolesNoGrants(),
 		})
 	case sereniauth.IsCode(err, sereniauth.CodeRealmPendingDeletion):
-		err = s.auth.RestoreRealm(authCtx, realm.PublicID)
+		err = s.auth.RestoreRealm(ctx, realm)
 	}
-	if err != nil {
-		_ = st.setRealmStatus(ctx, base.WorkspaceID, tenant.AppAuthStatusFailed, describe(err), userID)
-		return realmRow{}, enableError(err)
-	}
-	if err := st.ensureWorkspaceSettings(ctx, base.WorkspaceID); err != nil {
-		return realmRow{}, err
-	}
-	if err := st.setRealmStatus(ctx, base.WorkspaceID, tenant.AppAuthStatusOn, "", userID); err != nil {
-		return realmRow{}, err
-	}
-	realm.Status = tenant.AppAuthStatusOn
-	return realm, nil
+	return err
 }
 
 // createApplication registers the base's application and its built-in roles; each may already exist
@@ -248,7 +324,7 @@ func (s *service) createApplication(ctx context.Context, realm, clientID, title 
 			return err
 		}
 	}
-	return nil
+	return s.ensureAccessRole(ctx, realm, clientID)
 }
 
 func (s *service) Disable(ctx context.Context, schemaName, baseID, userID string) (dto.AppAuthStatus, error) {

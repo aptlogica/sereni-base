@@ -33,6 +33,8 @@ const (
 
 	CodeUnauthorized ErrorCode = "unauthorized" // no API key, or one that isn't valid for the base
 	CodeForbidden    ErrorCode = "forbidden"    // the key or the access rules don't allow the call
+	// CodeAppAccessRequired: the signed-in user has no access to this app (App access setting)
+	CodeAppAccessRequired ErrorCode = "app_access_required"
 
 	// Base management (schema writes)
 	CodeInUse                ErrorCode = "in_use"
@@ -59,6 +61,7 @@ var errorStatus = map[ErrorCode]int{
 
 	CodeInUse:                http.StatusConflict,
 	CodeForbidden:            http.StatusForbidden,
+	CodeAppAccessRequired:    http.StatusForbidden,
 	CodeFeatureDisabled:      http.StatusForbidden,
 	CodeConversionNotAllowed: http.StatusConflict,
 	CodeSystemColumn:         http.StatusForbidden,

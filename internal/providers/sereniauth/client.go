@@ -42,6 +42,8 @@ const (
 	CodeRealmPendingDeletion = "realm_pending_deletion"
 	CodeApplicationExists    = "application_exists"
 	CodeRoleExists           = "role_exists"
+	CodeRealmNotFound        = "realm_not_found"
+	CodeApplicationNotFound  = "application_not_found"
 )
 
 var (
@@ -190,6 +192,36 @@ func (c *Client) CreateRealm(ctx context.Context, req CreateRealmRequest) error 
 // RestoreRealm calls POST /v1/realms/{realm}/restore, for a realm deleted less than 30 days ago
 func (c *Client) RestoreRealm(ctx context.Context, realm string) error {
 	return c.do(ctx, c.cfg.Timeout, http.MethodPost, "/v1/realms/"+url.PathEscape(realm)+"/restore", nil, nil)
+}
+
+// DeleteRealm calls DELETE /v1/realms/{realm}: the realm is disabled at once and deleted with its users,
+// applications and roles after the grace period (30 days); RestoreRealm undoes it until then.
+func (c *Client) DeleteRealm(ctx context.Context, realm string) error {
+	return c.do(ctx, max(c.cfg.Timeout, realmTimeout), http.MethodDelete, "/v1/realms/"+url.PathEscape(realm), nil, nil)
+}
+
+// DeleteApplication calls DELETE /v1/realms/{realm}/applications/{client_id}: the application, its roles and
+// grants. The realm's users stay.
+func (c *Client) DeleteApplication(ctx context.Context, realm, clientID string) error {
+	return c.do(ctx, c.cfg.Timeout, http.MethodDelete, applicationPath(realm, clientID), nil, nil)
+}
+
+// SetRealmEnabled calls POST /v1/realms/{realm}/disable or /enable. Turning a realm off never schedules its
+// deletion: users, roles and settings are kept. Both are safe to repeat.
+func (c *Client) SetRealmEnabled(ctx context.Context, realm string, enabled bool) error {
+	return c.do(ctx, c.cfg.Timeout, http.MethodPost, "/v1/realms/"+url.PathEscape(realm)+"/"+onOff(enabled), nil, nil)
+}
+
+// SetApplicationEnabled calls POST .../applications/{client_id}/disable or /enable. Safe to repeat.
+func (c *Client) SetApplicationEnabled(ctx context.Context, realm, clientID string, enabled bool) error {
+	return c.do(ctx, c.cfg.Timeout, http.MethodPost, applicationPath(realm, clientID)+"/"+onOff(enabled), nil, nil)
+}
+
+func onOff(enabled bool) string {
+	if enabled {
+		return "enable"
+	}
+	return "disable"
 }
 
 // CreateApplication calls POST /v1/realms/{realm}/applications. 409 application_exists comes back as *APIError.

@@ -373,6 +373,223 @@ func (h *DeveloperHandler) SetUserRoles(c *gin.Context) {
 	respond(c, out, err)
 }
 
+// @Summary      Set the apps an app user may use
+// @Description  App access: gives the user access to exactly the bases listed (their apps) and takes it from the others. Only bases of the workspace whose API is on.
+// @Tags         Developer
+// @Accept       json
+// @Produce      json
+// @Param        id       path  string                    true  "Workspace ID"
+// @Param        uid      path  string                    true  "User ID"
+// @Param        request  body  dto.AppUserAppsRequest  true  "The full list of base IDs"
+// @Success      200  {object}  dto.AppUserDetail
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-users/{uid}/apps [put]
+func (h *DeveloperHandler) SetUserApps(c *gin.Context) {
+	req, ok := bind[dto.AppUserAppsRequest](c)
+	if !ok {
+		return
+	}
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.SetUserApps(c, schema, c.Param("id"), c.Param("uid"), req.BaseIDs)
+	respond(c, out, err)
+}
+
+// @Summary      Who a stricter App access would lock out
+// @Description  Counts, per app, the users who would lose access with value (with_role or chosen). Reads at most 2,000 users; past that, partial is true and the counts are "at least".
+// @Tags         Developer
+// @Produce      json
+// @Param        id     path   string  true  "Workspace ID"
+// @Param        value  query  string  true  "every_app, with_role or chosen"
+// @Success      200  {object}  dto.AppAccessImpact
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-auth/app-access/impact [get]
+func (h *DeveloperHandler) AppAccessImpact(c *gin.Context) {
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.AppAccessImpact(c, schema, c.Param("id"), c.Query("value"))
+	respond(c, out, err)
+}
+
+// ---- Workspace Developer ----
+
+// @Summary      Workspace Developer status
+// @Description  The workspace's app login and, for each base, whether its API and app login are on.
+// @Tags         Developer
+// @Produce      json
+// @Param        id   path  string  true  "Workspace ID"
+// @Success      200  {object}  dto.WorkspaceAppAuth
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-auth [get]
+func (h *DeveloperHandler) WorkspaceStatus(c *gin.Context) {
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.WorkspaceStatus(c, schema, c.Param("id"))
+	respond(c, out, err)
+}
+
+// @Summary      Turn on app login for the workspace
+// @Description  Creates the workspace's realm in the login service, without any application: each base adds its own when its API is turned on. A workspace turned on before keeps its saved settings. Safe to repeat. Owner and co-owner only.
+// @Tags         Developer
+// @Produce      json
+// @Param        id   path  string  true  "Workspace ID"
+// @Success      200  {object}  dto.WorkspaceAppAuth
+// @Failure      502  {object}  models.ErrorResponse  "The login service refused or could not be reached"
+// @Failure      503  {object}  models.ErrorResponse  "App login is not configured on this server"
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-auth [post]
+func (h *DeveloperHandler) EnableWorkspace(c *gin.Context) {
+	schema, userID := schemaAndUser(c)
+	out, err := h.service.EnableWorkspace(c, schema, c.Param("id"), userID)
+	respond(c, out, err)
+}
+
+// @Summary      Turn off app login for the workspace
+// @Description  Disables the workspace's realm in the login service: app users can't sign in and every base API of the workspace refuses requests, secret keys included. Users, roles, rules, settings and each base's switch are kept. Owner and co-owner only.
+// @Tags         Developer
+// @Produce      json
+// @Param        id   path  string  true  "Workspace ID"
+// @Success      200  {object}  dto.WorkspaceAppAuth
+// @Failure      502  {object}  models.ErrorResponse  "The login service refused or could not be reached"
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-auth [delete]
+func (h *DeveloperHandler) DisableWorkspace(c *gin.Context) {
+	schema, userID := schemaAndUser(c)
+	out, err := h.service.DisableWorkspace(c, schema, c.Param("id"), userID)
+	respond(c, out, err)
+}
+
+// @Summary      Workspace Login settings
+// @Description  Sign-in, password, session, email and profile settings of every app of the workspace, App access, and the settings moved from each base (allowed origins, default roles, Anonymous for signed-in users). Until shared_saved, each base keeps its own of the last three and these are what saving would set.
+// @Tags         Developer
+// @Produce      json
+// @Param        id   path  string  true  "Workspace ID"
+// @Success      200  {object}  dto.WorkspaceLoginSettings
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-auth/settings [get]
+func (h *DeveloperHandler) GetWorkspaceLoginSettings(c *gin.Context) {
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.GetWorkspaceLoginSettings(c, schema, c.Param("id"))
+	respond(c, out, err)
+}
+
+// @Summary      The workspace's roles
+// @Description  One list of roles for every app of the workspace. Missing lists the apps that don't have a role yet. The first call copies in the roles of the workspace's bases.
+// @Tags         Developer
+// @Produce      json
+// @Param        id   path  string  true  "Workspace ID"
+// @Success      200  {object}  dto.WorkspaceRoles
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-roles [get]
+func (h *DeveloperHandler) ListWorkspaceRoles(c *gin.Context) {
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.ListWorkspaceRoles(c, schema, c.Param("id"))
+	respond(c, out, err)
+}
+
+// @Summary      Create a workspace role
+// @Description  Adds the role to the workspace and to every app, without rules. Rules are set per base on Roles & rules.
+// @Tags         Developer
+// @Accept       json
+// @Produce      json
+// @Param        id       path  string                     true  "Workspace ID"
+// @Param        request  body  dto.CreateAppRoleRequest  true  "Role"
+// @Success      200  {object}  dto.WorkspaceRoles
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-roles [post]
+func (h *DeveloperHandler) CreateWorkspaceRole(c *gin.Context) {
+	req, ok := bind[dto.CreateAppRoleRequest](c)
+	if !ok {
+		return
+	}
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.CreateWorkspaceRole(c, schema, c.Param("id"), req)
+	respond(c, out, err)
+}
+
+// @Summary      Rename a workspace role or change its description
+// @Description  In the workspace and every app. Users keep the role under its new name, and each base its rules.
+// @Tags         Developer
+// @Accept       json
+// @Produce      json
+// @Param        id       path  string                     true  "Workspace ID"
+// @Param        name     path  string                     true  "Role name"
+// @Param        request  body  dto.UpdateAppRoleRequest  true  "Changes"
+// @Success      200  {object}  dto.WorkspaceRoles
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-roles/{name} [patch]
+func (h *DeveloperHandler) UpdateWorkspaceRole(c *gin.Context) {
+	req, ok := bind[dto.UpdateAppRoleRequest](c)
+	if !ok {
+		return
+	}
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.UpdateWorkspaceRole(c, schema, c.Param("id"), c.Param("name"), req)
+	respond(c, out, err)
+}
+
+// @Summary      Delete a workspace role
+// @Description  From the workspace and every app: users lose it, and each base its rules.
+// @Tags         Developer
+// @Produce      json
+// @Param        id    path  string  true  "Workspace ID"
+// @Param        name  path  string  true  "Role name"
+// @Success      200  {object}  dto.WorkspaceRoles
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-roles/{name} [delete]
+func (h *DeveloperHandler) DeleteWorkspaceRole(c *gin.Context) {
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.DeleteWorkspaceRole(c, schema, c.Param("id"), c.Param("name"))
+	respond(c, out, err)
+}
+
+// @Summary      Add missing roles to every app
+// @Description  Gives every app the workspace roles it lacks, without rules.
+// @Tags         Developer
+// @Produce      json
+// @Param        id   path  string  true  "Workspace ID"
+// @Success      200  {object}  dto.WorkspaceRoles
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-roles/sync [post]
+func (h *DeveloperHandler) SyncWorkspaceRoles(c *gin.Context) {
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.SyncWorkspaceRoles(c, schema, c.Param("id"))
+	respond(c, out, err)
+}
+
+// @Summary      Set an app user's roles in every app
+// @Description  Makes the user's roles exactly the list given, in every app of the workspace or in the apps in base_ids. The roles in other apps don't change.
+// @Tags         Developer
+// @Accept       json
+// @Produce      json
+// @Param        id       path  string                          true  "Workspace ID"
+// @Param        uid      path  string                          true  "App user ID"
+// @Param        request  body  dto.WorkspaceUserRolesRequest  true  "Roles"
+// @Success      200  {object}  dto.AppUserDetail
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-users/{uid}/roles [put]
+func (h *DeveloperHandler) SetWorkspaceUserRoles(c *gin.Context) {
+	req, ok := bind[dto.WorkspaceUserRolesRequest](c)
+	if !ok {
+		return
+	}
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.SetWorkspaceUserRoles(c, schema, c.Param("id"), c.Param("uid"), req)
+	respond(c, out, err)
+}
+
+// @Summary      What an app user can do in each base
+// @Description  Per app of the workspace: whether App access lets the user in, their roles there, and how many tables the rules of their roles let them read and write.
+// @Tags         Developer
+// @Produce      json
+// @Param        id   path  string  true  "Workspace ID"
+// @Param        uid  path  string  true  "App user ID"
+// @Success      200  {array}  dto.AppUserBaseSummary
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-users/{uid}/summary [get]
+func (h *DeveloperHandler) UserSummary(c *gin.Context) {
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.UserSummary(c, schema, c.Param("id"), c.Param("uid"))
+	respond(c, out, err)
+}
+
 // ---- Screen 6: test as user ----
 
 // @Summary      Test what a user gets

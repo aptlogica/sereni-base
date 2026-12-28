@@ -43,7 +43,7 @@ func validRoleName(name string) error {
 	case name == "" || len(name) > maxRoleName || !roleName.MatchString(name):
 		return refused(http.StatusBadRequest, "invalid_role_name",
 			fmt.Sprintf("A role name has 1 to %d letters, digits, spaces, _ . or -, and starts with a letter or digit.", maxRoleName))
-	case isBuiltinRole(name), lower == "offline_access", lower == "uma_authorization", strings.HasPrefix(lower, "default-roles-"):
+	case isReservedRole(name), lower == "offline_access", lower == "uma_authorization", strings.HasPrefix(lower, "default-roles-"):
 		return refused(http.StatusBadRequest, "reserved_role_name", "This name is kept for a built-in role.")
 	}
 	return nil
@@ -65,9 +65,16 @@ type grid struct {
 }
 
 func (s *service) loadGrid(ctx context.Context, ref appRef) (grid, error) {
-	roles, err := s.auth.ListApplicationRoles(ctx, ref.realm, ref.clientID)
+	all, err := s.auth.ListApplicationRoles(ctx, ref.realm, ref.clientID)
 	if err != nil {
 		return grid{}, authError(err)
+	}
+	// app-access holds no rules: it is shown as the user's apps, not as a role
+	roles := all[:0:0]
+	for _, r := range all {
+		if r.Name != RoleAppAccess {
+			roles = append(roles, r)
+		}
 	}
 	sort.SliceStable(roles, func(i, j int) bool { return roleOrder(roles[i].Name) < roleOrder(roles[j].Name) ||
 		(roleOrder(roles[i].Name) == roleOrder(roles[j].Name) && strings.ToLower(roles[i].Name) < strings.ToLower(roles[j].Name)) })
@@ -162,7 +169,7 @@ func (s *service) rulesOf(ctx context.Context, st *store, ref appRef, g grid) (d
 	if err != nil {
 		return dto.AppRules{}, err
 	}
-	settings, err := st.baseLoginSettings(ctx, ref.base.ID)
+	settings, err := st.effectiveBaseSettings(ctx, ref.base.ID)
 	if err != nil {
 		return dto.AppRules{}, err
 	}
@@ -324,6 +331,8 @@ func (s *service) ListRoles(ctx context.Context, schemaName, baseID string) ([]d
 	return r.Roles, err
 }
 
+// The base's role routes change the workspace's list: roles are one list for every base
+
 func (s *service) CreateRole(ctx context.Context, schemaName, baseID string, req dto.CreateAppRoleRequest) (dto.AppRules, error) {
 	req.Name = strings.TrimSpace(req.Name)
 	if err := validRoleName(req.Name); err != nil {
@@ -334,50 +343,35 @@ func (s *service) CreateRole(ctx context.Context, schemaName, baseID string, req
 	if err != nil {
 		return dto.AppRules{}, err
 	}
-	if err := s.auth.CreateApplicationRole(ctx, ref.realm, ref.clientID, req.Name, req.Description); err != nil {
-		return dto.AppRules{}, roleExistsError(err)
+	if err := s.importRoles(ctx, st, ref.base.WorkspaceID, ref.realm); err != nil {
+		return dto.AppRules{}, err
+	}
+	if err := s.createWorkspaceRole(ctx, st, ref.base.WorkspaceID, ref.realm, req); err != nil {
+		return dto.AppRules{}, err
 	}
 	return s.rules(ctx, st, ref)
 }
 
 func (s *service) UpdateRole(ctx context.Context, schemaName, baseID, name string, req dto.UpdateAppRoleRequest) (dto.AppRules, error) {
-	if isBuiltinRole(name) {
+	if isReservedRole(name) {
 		return dto.AppRules{}, refused(http.StatusBadRequest, "builtin_role", "Anonymous and Authenticated can’t be renamed or deleted.")
-	}
-	req.Name = strings.TrimSpace(req.Name)
-	if req.Name != "" && req.Name != name {
-		if err := validRoleName(req.Name); err != nil {
-			return dto.AppRules{}, err
-		}
 	}
 	st := newStore(s.db, schemaName)
 	ref, err := s.baseApp(ctx, st, baseID)
 	if err != nil {
 		return dto.AppRules{}, err
 	}
-	description := ""
-	if req.Description != nil {
-		description = *req.Description
-	} else if roles, err := s.auth.ListApplicationRoles(ctx, ref.realm, ref.clientID); err == nil {
-		for _, r := range roles {
-			if r.Name == name {
-				description = r.Description
-			}
-		}
+	if err := s.importRoles(ctx, st, ref.base.WorkspaceID, ref.realm); err != nil {
+		return dto.AppRules{}, err
 	}
-	if _, err := s.auth.UpdateApplicationRole(ctx, ref.realm, ref.clientID, name, req.Name, description); err != nil {
-		return dto.AppRules{}, roleExistsError(err)
-	}
-	if req.Name != "" && req.Name != name {
-		if err := st.renameDefaultRole(ctx, baseID, name, req.Name); err != nil {
-			return dto.AppRules{}, err
-		}
+	if err := s.updateWorkspaceRoleIn(ctx, st, ref.base.WorkspaceID, ref.realm, name, req); err != nil {
+		return dto.AppRules{}, err
 	}
 	return s.rules(ctx, st, ref)
 }
 
 func (s *service) DeleteRole(ctx context.Context, schemaName, baseID, name string) (dto.AppRules, error) {
-	if isBuiltinRole(name) {
+	if isReservedRole(name) {
 		return dto.AppRules{}, refused(http.StatusBadRequest, "builtin_role", "Anonymous and Authenticated can’t be renamed or deleted.")
 	}
 	st := newStore(s.db, schemaName)
@@ -385,10 +379,10 @@ func (s *service) DeleteRole(ctx context.Context, schemaName, baseID, name strin
 	if err != nil {
 		return dto.AppRules{}, err
 	}
-	if err := s.auth.DeleteApplicationRole(ctx, ref.realm, ref.clientID, name); err != nil {
-		return dto.AppRules{}, authError(err)
+	if err := s.importRoles(ctx, st, ref.base.WorkspaceID, ref.realm); err != nil {
+		return dto.AppRules{}, err
 	}
-	if err := st.renameDefaultRole(ctx, baseID, name, ""); err != nil {
+	if err := s.deleteWorkspaceRoleIn(ctx, st, ref.base.WorkspaceID, ref.realm, name); err != nil {
 		return dto.AppRules{}, err
 	}
 	return s.rules(ctx, st, ref)

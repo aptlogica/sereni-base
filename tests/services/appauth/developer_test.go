@@ -124,7 +124,7 @@ func expectGrid(m sqlmock.Sqlmock, synced string) {
 	expectApp(m, "on", "in_step", synced)
 	expectTables(m, orders)
 	expectFolders(m)
-	m.ExpectQuery(q(`FROM "public".base_auth_settings WHERE base_id`)).WithArgs(baseID).
+	m.ExpectQuery(baseSettingsQuery).WithArgs(baseID).
 		WillReturnRows(sqlmock.NewRows([]string{"r", "o", "d", "a"}).AddRow("[]", "[]", `["editor"]`, true))
 }
 
@@ -275,12 +275,19 @@ func (u *userAuth) ListUsers(_ context.Context, _ string, q sereniauth.UserQuery
 	return page, nil
 }
 
+// expectNoApps: the workspace has no app that is on, so users carry no roles
+func expectNoApps(m sqlmock.Sqlmock) {
+	m.ExpectQuery(q(`FROM "public".base_auth_app a JOIN "public".bases b`)).WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"b", "t", "c"}))
+}
+
 func TestListUsersNarrowsToTheExactStatus(t *testing.T) {
 	for status, want := range map[string]string{"active": "a", "unverified": "u", "pending": "p", "blocked": "b"} {
 		t.Run(status, func(t *testing.T) {
 			auth := &userAuth{}
 			m, dev := developer(t, auth)
 			expectRealm(m, "on")
+			expectNoApps(m)
 
 			got, err := dev.ListUsers(context.Background(), schema, wsID, "", "", status, 1, 20)
 			require.NoError(t, err)
@@ -294,6 +301,7 @@ func TestListUsersNarrowsToTheExactStatus(t *testing.T) {
 		auth := &userAuth{}
 		m, dev := developer(t, auth)
 		expectRealm(m, "on")
+		expectNoApps(m)
 		got, err := dev.ListUsers(context.Background(), schema, wsID, "", "", "", 1, 20)
 		require.NoError(t, err)
 		assert.Nil(t, auth.query.Enabled)

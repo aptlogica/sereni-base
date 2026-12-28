@@ -26,6 +26,13 @@ func (s *service) CheckKey(ctx context.Context, schemaName, baseID, key string) 
 	if err != nil || !found || k.BaseID != baseID {
 		return platform.KeyAccess{}, false, err
 	}
+	if off, err := newStore(s.db, schemaName).workspaceOff(ctx, baseID); err != nil {
+		return platform.KeyAccess{}, false, err
+	} else if off {
+		// Secret keys too: turning the workspace off stops every app of it
+		return platform.KeyAccess{}, false, platform.NewError(platform.CodeForbidden,
+			"App login is turned off for this workspace, so its API answers no requests. An owner can turn it on in the workspace's Developer.")
+	}
 	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(
 		`UPDATE %s SET last_used_at = now(), usage_count = COALESCE(usage_count, 0) + 1 WHERE id = $1`,
 		newStore(s.db, schemaName).t("api_tokens")), k.KeyID); err != nil {
@@ -45,22 +52,25 @@ const (
 )
 
 // Authorize asks verify-token for the call, as "Test as user" does: with the user's token, or as Anonymous.
-// A signed-in user the rules refuse is tried as Anonymous when the base says those rules apply to them too.
-func (s *service) Authorize(ctx context.Context, schemaName, baseID, token, method, route string) error {
-	result, _, err := s.decide(ctx, schemaName, baseID, token, method, route)
+// A signed-in user the rules refuse is tried as Anonymous when the base says those rules apply to them too, but
+// never a user without access to the app (App access): that refusal is final. A rule for own rows is passed on
+// with the user, and the API narrows the call to the rows they own.
+func (s *service) Authorize(ctx context.Context, schemaName, baseID, token, method, route string) (platform.RecordAccess, error) {
+	result, userID, err := s.decide(ctx, schemaName, baseID, token, method, route)
 	if err != nil {
-		return err
+		return platform.RecordAccess{}, err
 	}
 	switch result {
 	case allowed:
-		return nil
+		return platform.RecordAccess{}, nil
 	case ownOnly:
-		// Rows have no owner yet, so "own rows" can't be told from the others. Answering with every row
-		// would give more than the rule allows.
-		return platform.NewError(platform.CodeForbidden,
-			"The access rules give only own rows here, and the API can't limit a request to own rows yet. Give the role all rows, or use a secret key from a server.")
+		if userID == "" {
+			// Nobody signed in owns rows
+			return platform.RecordAccess{}, errRefusedByRules()
+		}
+		return platform.RecordAccess{OwnOnly: true, UserID: userID}, nil
 	}
-	return errRefusedByRules()
+	return platform.RecordAccess{}, errRefusedByRules()
 }
 
 // AuthorizeFile is Authorize for the files of a storage folder. Files have an owner, so a rule for own files
@@ -87,17 +97,21 @@ func (s *service) decide(ctx context.Context, schemaName, baseID, token, method,
 	if err != nil {
 		return denied, "", requestError(err)
 	}
-	result, userID, err := s.rule(ctx, ref, token, method, route)
+	c, err := s.checkerFor(ctx, st, ref)
+	if err != nil {
+		return denied, "", err
+	}
+	result, userID, err := s.rule(ctx, c, token, method, route)
 	if err != nil {
 		return denied, "", requestError(err)
 	}
 	if token != "" && result != allowed {
-		settings, err := st.baseLoginSettings(ctx, baseID)
+		settings, err := st.effectiveBaseSettings(ctx, baseID)
 		if err != nil {
 			return denied, "", err
 		}
 		if settings.AnonymousForSignedIn {
-			anonymous, _, err := s.rule(ctx, ref, "", method, route)
+			anonymous, _, err := s.rule(ctx, c, "", method, route)
 			if err != nil {
 				return denied, "", requestError(err)
 			}
@@ -108,15 +122,14 @@ func (s *service) decide(ctx context.Context, schemaName, baseID, token, method,
 }
 
 // rule asks verify-token about one call. The user ID is empty for Anonymous and when nothing fits.
-func (s *service) rule(ctx context.Context, ref appRef, token, method, route string) (ruling, string, error) {
+// A user without access to the app is an error (app_access_required), not a ruling.
+func (s *service) rule(ctx context.Context, c checker, token, method, route string) (ruling, string, error) {
 	verify := func(author sereniauth.Author) (sereniauth.Verified, error) {
-		req := sereniauth.VerifyRequest{Application: ref.clientID, Author: &author}
+		req := sereniauth.VerifyRequest{Author: &author, Token: token}
 		if token == "" {
 			req.AsRole = RoleAnonymous
-			return s.auth.Verify(ctx, ref.realm, req)
 		}
-		req.Token = token
-		return s.auth.VerifyUserToken(ctx, ref.realm, req)
+		return s.verify(ctx, c, req)
 	}
 	v, err := verify(sereniauth.Author{Type: "grant-meta", Method: method, Route: route})
 	if noRule(err) {
@@ -172,6 +185,12 @@ func requestError(err error) error {
 		}
 		if apiErr.Code == "invalid_request" {
 			return platform.NewError(platform.CodeBadRequest, apiErr.Message)
+		}
+		if apiErr.Code == sereniauth.CodeAppAccessRequired {
+			return errNoAppAccess()
+		}
+		if apiErr.Code == sereniauth.CodeApplicationDisabled {
+			return platform.NewError(platform.CodeUnavailable, "App login of this base is turned off.")
 		}
 		out := platform.NewError(platform.ErrorCode(apiErr.Code), apiErr.Message)
 		out.HTTPStatus = apiErr.Status

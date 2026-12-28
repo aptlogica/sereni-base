@@ -20,6 +20,6 @@ func (openAccess) AuthorizeFile(context.Context, string, string, string, string,
 	return platform.FileAccess{}, nil
 }
 
-func (openAccess) Authorize(context.Context, string, string, string, string, string) error {
-	return nil
+func (openAccess) Authorize(context.Context, string, string, string, string, string) (platform.RecordAccess, error) {
+	return platform.RecordAccess{}, nil
 }

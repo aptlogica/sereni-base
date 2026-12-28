@@ -297,6 +297,9 @@ func New(cfg *config.Config) (*App, error) {
 		Timeout:    sereniAuthTimeout,
 	})
 	developerService := appauth.NewDeveloper(dbService.DB, sereniAuth, baseAPIService, emailProvider)
+	// Deleting a workspace or base deletes its realm or application in sereni-auth (queued, then cleaned up)
+	baseHandler.WithAuthCleanup(developerService)
+	workspaceHandler.WithAuthCleanup(developerService)
 	publicAPI.WithAccess(developerService)
 	baseAPIHandler := handlers.NewBaseAPIHandler(baseAPIService).WithAppLogin(developerService)
 	appAuthHandler := handlers.NewAppAuthHandler(developerService)
@@ -510,6 +513,9 @@ func (a *App) Run() error {
 	// Bases whose API was turned on before app login came with it
 	if a.appLogin != nil {
 		go a.appLogin.EnsureLogins(context.Background(), appConstant.MasterDatabase)
+		go a.appLogin.ResumeAccessJobs(context.Background(), appConstant.MasterDatabase)
+		// Realms and applications of deleted workspaces and bases, also those a failed call left
+		go a.appLogin.RunCleanup(context.Background(), appConstant.MasterDatabase)
 	}
 
 	fmt.Printf("🚀 Serenibase server starting on %s\n", a.server.Addr)

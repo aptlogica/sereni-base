@@ -30,6 +30,8 @@ func NewBaseAPIHandler(baseAPIService interfaces.BaseAPIService) *BaseAPIHandler
 // AppLogin sets up app login for a base whose API is on
 type AppLogin interface {
 	EnsureLogin(ctx context.Context, schemaName, baseID, userID string) error
+	// CanTurnOn refuses while the workspace's app login is off
+	CanTurnOn(ctx context.Context, schemaName, baseID string) error
 }
 
 // WithAppLogin makes turning the base API on set up app login too, so /api/v1/{bs}/auth works at once
@@ -67,6 +69,7 @@ func (h *BaseAPIHandler) GetBaseAPI(c *gin.Context) {
 // @Param        id   path      string  true  "Base ID"
 // @Success      200  {object}  dto.BaseAPIResponse
 // @Failure      404  {object}  models.ErrorResponse  "Base not found"
+// @Failure      409  {object}  models.ErrorResponse  "App login is off for this workspace"
 // @Failure      500  {object}  models.ErrorResponse  "No unused public ID could be generated"
 // @Security     BearerAuth
 // @Router       /base/{id}/api/enable [post]
@@ -74,6 +77,13 @@ func (h *BaseAPIHandler) EnableBaseAPI(c *gin.Context) {
 	schemaNameVal, _ := c.Get("schema")
 	schemaName, _ := schemaNameVal.(string)
 
+	if h.login != nil {
+		// The workspace's Developer turns app login on first; then each base adds its application
+		if err := h.login.CanTurnOn(c, schemaName, c.Param("id")); err != nil {
+			response.CheckAndSendError(c, err)
+			return
+		}
+	}
 	out, err := h.baseAPIService.Enable(c, schemaName, c.Param("id"))
 	if err != nil {
 		response.CheckAndSendError(c, err)

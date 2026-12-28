@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,13 +35,25 @@ type requestAuth struct {
 	tokens   []sereniauth.OneTimeTokenRequest
 	user     sereniauth.User
 	created  []sereniauth.CreateUserRequest
+	verifies []sereniauth.VerifyRequest
+	noAccess map[string]bool // subjects (token or user ID) without access to the app
+	held     sereniauth.UserRoles
+	mu       sync.Mutex
+	given    []string // "client role" given
+	taken    []string // "client role" taken
 }
+
+var errAccess = &sereniauth.APIError{Status: http.StatusForbidden, Code: sereniauth.CodeAppAccessRequired}
 
 func (f *requestAuth) check(subject string, req sereniauth.VerifyRequest) (sereniauth.Verified, error) {
 	for _, g := range f.grants[subject] {
 		if req.Author.Type == "grant-meta" || req.Author.Value == g {
 			var v sereniauth.Verified
-			_ = json.Unmarshal([]byte(`{"valid":true,"matched_grant":{"name":"`+g+`"}}`), &v)
+			user := ""
+			if subject != "" {
+				user = "user-" + subject // the token's user, as verify-token names them
+			}
+			_ = json.Unmarshal([]byte(`{"valid":true,"user_id":"`+user+`","matched_grant":{"name":"`+g+`"}}`), &v)
 			return v, nil
 		}
 	}
@@ -48,6 +61,13 @@ func (f *requestAuth) check(subject string, req sereniauth.VerifyRequest) (seren
 }
 
 func (f *requestAuth) Verify(_ context.Context, _ string, req sereniauth.VerifyRequest) (sereniauth.Verified, error) {
+	f.verifies = append(f.verifies, req)
+	if req.UserID != "" {
+		if len(req.RequiredRoles) > 0 && f.noAccess[req.UserID] {
+			return sereniauth.Verified{}, errAccess
+		}
+		return f.check(req.UserID, req)
+	}
 	if req.AsRole != "anonymous" || req.Token != "" {
 		return sereniauth.Verified{}, errors.New("only Anonymous is asked with the service credential")
 	}
@@ -55,8 +75,15 @@ func (f *requestAuth) Verify(_ context.Context, _ string, req sereniauth.VerifyR
 }
 
 func (f *requestAuth) VerifyUserToken(_ context.Context, _ string, req sereniauth.VerifyRequest) (sereniauth.Verified, error) {
+	f.verifies = append(f.verifies, req)
 	if f.tokenErr != nil {
 		return sereniauth.Verified{}, f.tokenErr
+	}
+	if len(req.RequiredRoles) > 0 && f.noAccess[req.Token] {
+		return sereniauth.Verified{}, errAccess
+	}
+	if req.Author == nil {
+		return sereniauth.Verified{Valid: true}, nil
 	}
 	return f.check(req.Token, req)
 }
@@ -70,8 +97,21 @@ func (f *requestAuth) ListUsers(context.Context, string, sereniauth.UserQuery) (
 	return sereniauth.UserPage{Items: f.users}, nil
 }
 
-func (f *requestAuth) AssignApplicationRoles(_ context.Context, _, _, _ string, roles []string) error {
+func (f *requestAuth) AssignApplicationRoles(_ context.Context, _, _, clientID string, roles []string) error {
+	if len(roles) == 1 && roles[0] == appauth.RoleAppAccess {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.given = append(f.given, clientID+" "+roles[0])
+		return nil
+	}
 	f.assigned = roles
+	return nil
+}
+
+func (f *requestAuth) UnassignApplicationRole(_ context.Context, _, _, clientID, role string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.taken = append(f.taken, clientID+" "+role)
 	return nil
 }
 
@@ -98,7 +138,7 @@ func (f *requestAuth) GetRealm(context.Context, string) (sereniauth.Realm, error
 }
 
 func (f *requestAuth) GetUserRoles(context.Context, string, string) (sereniauth.UserRoles, error) {
-	return sereniauth.UserRoles{}, nil
+	return f.held, nil
 }
 
 func (f *requestAuth) ListSessions(context.Context, string, string) ([]sereniauth.Session, error) {
@@ -131,8 +171,12 @@ func expectLoginOn(m sqlmock.Sqlmock) {
 	expectApp(m, "on", "in_step", "[]")
 }
 
+// baseSettingsQuery matches both reads of a base's login settings: its own (base screen, email links) and what
+// applies to its requests (the workspace's shared settings once saved, else its own)
+const baseSettingsQuery = `SELECT redirect_urls::text|SELECT COALESCE\(s\.redirect_urls`
+
 func expectLoginSettings(m sqlmock.Sqlmock, redirects, roles string, anonymousForSignedIn bool) {
-	m.ExpectQuery(q(`SELECT redirect_urls::text`)).WithArgs(baseID).WillReturnRows(
+	m.ExpectQuery(baseSettingsQuery).WithArgs(baseID).WillReturnRows(
 		sqlmock.NewRows([]string{"r", "o", "d", "a"}).AddRow(redirects, "[]", roles, anonymousForSignedIn))
 }
 
@@ -152,11 +196,12 @@ func TestAuthorize(t *testing.T) {
 		anonymousToo bool
 		tokenErr     error
 		want         string
+		wantOwn      bool
 	}{
 		{name: "anonymous with a rule", grants: map[string][]string{"": {all}}},
 		{name: "anonymous without a rule", want: "forbidden"},
 		{name: "user with a rule", token: "jwt", grants: map[string][]string{"jwt": {all}}},
-		{name: "own rows only is refused, not widened", token: "jwt", grants: map[string][]string{"jwt": {own}}, want: "forbidden"},
+		{name: "own rows only is passed on, not widened", token: "jwt", grants: map[string][]string{"jwt": {own}}, wantOwn: true},
 		{name: "own rows and all rows", token: "jwt", grants: map[string][]string{"jwt": {own, all}}},
 		{name: "anonymous rule also for users", token: "jwt", grants: map[string][]string{"": {all}}, anonymousToo: true},
 		{name: "anonymous rule not for users", token: "jwt", grants: map[string][]string{"": {all}}, want: "forbidden"},
@@ -168,10 +213,15 @@ func TestAuthorize(t *testing.T) {
 			m, _, auth, _, svc := requestSetup(t)
 			auth.grants, auth.tokenErr = tc.grants, tc.tokenErr
 			expectLoginOn(m)
+			expectAppAccess(m, "every_app")
 			expectLoginSettings(m, "[]", "[]", tc.anonymousToo)
-			err := svc.Authorize(context.Background(), schema, baseID, tc.token, "GET", "/tables/orders/records")
+			access, err := svc.Authorize(context.Background(), schema, baseID, tc.token, "GET", "/tables/orders/records")
 			if tc.want == "" {
 				assert.NoError(t, err)
+				assert.Equal(t, tc.wantOwn, access.OwnOnly)
+				if tc.wantOwn {
+					assert.Equal(t, "user-"+tc.token, access.UserID)
+				}
 				return
 			}
 			assert.Equal(t, tc.want, codeOf(t, err))
@@ -185,6 +235,7 @@ func TestCheckKeyIsForItsOwnBaseOnly(t *testing.T) {
 		m.ExpectQuery(q(`FROM "public".api_tokens`)).WithArgs(appauth.HashKey("sk_live_1")).WillReturnRows(
 			sqlmock.NewRows([]string{"id", "base_id", "kind", "scopes"}).AddRow("k1", baseID, "sk", "schema:write"))
 		if want {
+			expectWorkspaceSwitch(m, "on")
 			m.ExpectExec(q(`UPDATE "public".api_tokens SET last_used_at`)).WithArgs("k1").WillReturnResult(ok())
 		}
 		access, found, err := svc.CheckKey(context.Background(), schema, base, "sk_live_1")
@@ -195,12 +246,42 @@ func TestCheckKeyIsForItsOwnBaseOnly(t *testing.T) {
 	}
 }
 
+func expectWorkspaceSwitch(m sqlmock.Sqlmock, status string) {
+	rows := sqlmock.NewRows([]string{"status"})
+	if status != "" {
+		rows.AddRow(status)
+	}
+	m.ExpectQuery(q(`SELECT r.status FROM "public".workspace_auth_realm r`)).WithArgs(baseID).WillReturnRows(rows)
+}
+
+// Turning the workspace off stops secret keys too; a workspace that never had a realm keeps them working
+func TestCheckKeyRefusedWhileTheWorkspaceIsOff(t *testing.T) {
+	m, _, _, _, svc := requestSetup(t)
+	m.ExpectQuery(q(`FROM "public".api_tokens`)).WithArgs(appauth.HashKey("sk_live_1")).WillReturnRows(
+		sqlmock.NewRows([]string{"id", "base_id", "kind", "scopes"}).AddRow("k1", baseID, "sk", ""))
+	expectWorkspaceSwitch(m, "off")
+	_, found, err := svc.CheckKey(context.Background(), schema, baseID, "sk_live_1")
+	assert.False(t, found)
+	assert.Equal(t, "forbidden", codeOf(t, err))
+	require.NoError(t, m.ExpectationsWereMet(), "the key's use is not counted")
+
+	m, _, _, _, svc = requestSetup(t)
+	m.ExpectQuery(q(`FROM "public".api_tokens`)).WithArgs(appauth.HashKey("sk_live_1")).WillReturnRows(
+		sqlmock.NewRows([]string{"id", "base_id", "kind", "scopes"}).AddRow("k1", baseID, "sk", ""))
+	expectWorkspaceSwitch(m, "")
+	m.ExpectExec(q(`UPDATE "public".api_tokens SET last_used_at`)).WithArgs("k1").WillReturnResult(ok())
+	_, found, err = svc.CheckKey(context.Background(), schema, baseID, "sk_live_1")
+	require.NoError(t, err)
+	assert.True(t, found)
+}
+
 var from = platform.LoginClient{SchemaName: schema, BaseID: baseID, IP: "10.0.0.1"}
 
 func TestSignInNamesTheBasesApplication(t *testing.T) {
 	m, _, auth, _, svc := requestSetup(t)
 	auth.answer = `{"access_token":"a"}`
 	expectLoginOn(m)
+	expectAppAccess(m, "every_app")
 	out, err := svc.SignIn(context.Background(), from, " Asha@Example.com ", "pw")
 	require.NoError(t, err)
 	assert.JSONEq(t, auth.answer, string(out))
@@ -208,6 +289,7 @@ func TestSignInNamesTheBasesApplication(t *testing.T) {
 
 	auth.err = &sereniauth.APIError{Status: 401, Code: "invalid_credentials", Message: "no"}
 	expectLoginOn(m)
+	expectAppAccess(m, "every_app")
 	_, err = svc.SignIn(context.Background(), from, "a@b.co", "pw")
 	assert.Equal(t, "invalid_credentials", codeOf(t, err))
 }

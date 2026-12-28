@@ -371,6 +371,20 @@ func setupWorkspaceRoutes(private *gin.RouterGroup, handlers Handlers, middlewar
 		workspace.PATCH("/:id/app-users/:uid", wsOwnerOnly, dev.UpdateUser)
 		workspace.DELETE("/:id/app-users/:uid", wsOwnerOnly, dev.DeleteUser)
 		workspace.POST("/:id/app-users/:uid/:action", wsOwnerOnly, dev.UserAction)
+		workspace.PUT("/:id/app-users/:uid/apps", wsOwnerOnly, dev.SetUserApps)
+		workspace.GET("/:id/app-auth/app-access/impact", wsOwnerOnly, dev.AppAccessImpact)
+		// Workspace Developer: status, Login settings, one list of roles, users across apps
+		workspace.GET("/:id/app-auth", wsOwnerOnly, dev.WorkspaceStatus)
+		workspace.POST("/:id/app-auth", wsOwnerOnly, dev.EnableWorkspace)
+		workspace.DELETE("/:id/app-auth", wsOwnerOnly, dev.DisableWorkspace)
+		workspace.GET("/:id/app-auth/settings", wsOwnerOnly, dev.GetWorkspaceLoginSettings)
+		workspace.GET("/:id/app-roles", wsOwnerOnly, dev.ListWorkspaceRoles)
+		workspace.POST("/:id/app-roles", wsOwnerOnly, dev.CreateWorkspaceRole)
+		workspace.POST("/:id/app-roles/sync", wsOwnerOnly, dev.SyncWorkspaceRoles)
+		workspace.PATCH("/:id/app-roles/:name", wsOwnerOnly, dev.UpdateWorkspaceRole)
+		workspace.DELETE("/:id/app-roles/:name", wsOwnerOnly, dev.DeleteWorkspaceRole)
+		workspace.PUT("/:id/app-users/:uid/roles", wsOwnerOnly, dev.SetWorkspaceUserRoles)
+		workspace.GET("/:id/app-users/:uid/summary", wsOwnerOnly, dev.UserSummary)
 
 		// Creates a new base from an exported base file
 		workspace.POST("/:id/import-base",

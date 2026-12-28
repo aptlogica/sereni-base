@@ -26,6 +26,10 @@ const (
 	CodeInsufficientGrant = "insufficient_grant"
 	CodeNoGrantForRoute   = "no_grant_for_route"
 	CodeUserDisabled      = "user_disabled"
+	// CodeAppAccessRequired: the user holds none of verify-token's required_roles (no access to the app)
+	CodeAppAccessRequired = "app_access_required"
+	// CodeApplicationDisabled: the application was turned off in sereni-auth
+	CodeApplicationDisabled = "application_disabled"
 )
 
 // Realm is a realm with its settings
@@ -187,6 +191,8 @@ type VerifyRequest struct {
 	AsRole      string  `json:"as_role,omitempty"`
 	UserID      string  `json:"user_id,omitempty"`
 	Author      *Author `json:"author,omitempty"`
+	// RequiredRoles: the user must hold at least one of them (app access); never sent for Anonymous
+	RequiredRoles []string `json:"required_roles,omitempty"`
 }
 
 // Verified is the answer of a passing verify-token

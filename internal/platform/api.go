@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -43,6 +44,7 @@ type API struct {
 	schemas            *schemaCache
 	now                func() time.Time
 	access             AccessService // keys, rules and app login; nil refuses every keyed route (see WithAccess)
+	ownerColumns       sync.Map      // records tables known to have OwnerColumn (owner.go)
 
 	// Base management (schema writes); nil until WithSchemaServices
 	schemaSvc *SchemaServices
@@ -89,6 +91,8 @@ func (a *API) Register(api *gin.RouterGroup) {
 
 	// The base's own spec and its docs pages, as FastAPI serves them. They need no key: a browser opens them
 	bs.GET("/openapi.json", a.openAPISpec)
+	// The same spec as a Postman collection, to import in Postman
+	bs.GET("/postman.json", a.postmanCollection)
 	bs.GET("/docs", a.swaggerUI)
 	bs.GET("/redoc", a.redoc)
 

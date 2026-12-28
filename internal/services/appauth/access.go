@@ -14,6 +14,7 @@ import (
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/platform"
 	"github.com/aptlogica/sereni-base/internal/providers/sereniauth"
 	"github.com/lib/pq"
 )
@@ -24,8 +25,8 @@ import (
 
 const (
 	sampleRows = 5
-	// OwnerColumn is the hidden owner field that "Own rows" adds to a table (the request check fills it)
-	OwnerColumn = "created_by_app_user"
+	// OwnerColumn is the hidden owner field that "Own rows" adds to a table (the base API fills it)
+	OwnerColumn = platform.OwnerColumn
 )
 
 // testRoute is the request the check is asked about: list records to read, create a record to write
@@ -84,21 +85,30 @@ func (s *service) TestAccess(ctx context.Context, schemaName, baseID string, req
 		out.Subject = user.Email
 	}
 
+	c, err := s.checkerFor(ctx, st, ref)
+	if err != nil {
+		return dto.AccessTestResult{}, err
+	}
 	check := func(asAnonymous bool) (sereniauth.Verified, error) {
-		v := sereniauth.VerifyRequest{Application: ref.clientID,
-			Author: &sereniauth.Author{Type: "grant-meta", Method: method, Route: route}}
+		v := sereniauth.VerifyRequest{Author: &sereniauth.Author{Type: "grant-meta", Method: method, Route: route}}
 		if asAnonymous {
 			v.AsRole = RoleAnonymous
 		} else {
 			v.UserID = req.UserID
 		}
-		return s.auth.Verify(ctx, ref.realm, v)
+		return s.verify(ctx, c, v)
 	}
 
 	verified, err := check(anonymous)
 	refusal := err
+	if noAccess(err) {
+		// Final, as for requests: Anonymous rules don't apply to a user without access to the app
+		out.Reason = "This user has no access to this app. Give them access in App users, or change App access in Login settings."
+		out.NoAppAccess = true
+		return out, nil
+	}
 	if err != nil && !anonymous && isRefusal(err) {
-		if settings, serr := st.baseLoginSettings(ctx, baseID); serr == nil && settings.AnonymousForSignedIn {
+		if settings, serr := st.effectiveBaseSettings(ctx, baseID); serr == nil && settings.AnonymousForSignedIn {
 			if v, aerr := check(true); aerr == nil {
 				verified, err, out.ViaAnonymous = v, nil, true
 			}

@@ -80,7 +80,7 @@ func (s *service) CreateAppUser(ctx context.Context, schemaName, baseID string, 
 	}
 	roles := req.Roles
 	if roles == nil {
-		settings, err := st.baseLoginSettings(ctx, baseID)
+		settings, err := st.effectiveBaseSettings(ctx, baseID)
 		if err != nil {
 			return platform.CreatedAppUser{}, err
 		}
@@ -208,10 +208,7 @@ func (s *service) baseRoles(ctx context.Context, ref appRef, userID string) ([]s
 	if err != nil {
 		return nil, err
 	}
-	out := []string{}
-	for _, r := range held.ApplicationRoles[ref.clientID] {
-		out = append(out, r.Name)
-	}
+	out, _ := splitAccess(held.ApplicationRoles[ref.clientID])
 	return out, nil
 }
 
@@ -226,11 +223,11 @@ func (s *service) checkBaseRoles(ctx context.Context, ref appRef, roles []string
 	}
 	known := map[string]bool{}
 	for _, r := range existing {
-		known[r.Name] = !isBuiltinRole(r.Name)
+		known[r.Name] = !isReservedRole(r.Name)
 	}
 	var details []platform.ErrorDetail
 	for _, r := range roles {
-		if isBuiltinRole(r) {
+		if isReservedRole(r) {
 			details = append(details, platform.ErrorDetail{Field: "roles", Issue: fmt.Sprintf("%q is built in and can't be given to users.", r)})
 		} else if !known[r] {
 			details = append(details, platform.ErrorDetail{Field: "roles", Issue: fmt.Sprintf("This base has no role %q.", r)})

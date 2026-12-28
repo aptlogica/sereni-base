@@ -56,6 +56,7 @@ func toAppUser(u sereniauth.User) dto.AppUser {
 type usersScope struct {
 	workspaceID, realm string
 	base               *appRef
+	st                 *store
 }
 
 func (s *service) usersScope(ctx context.Context, st *store, workspaceID, baseID string) (usersScope, error) {
@@ -63,7 +64,7 @@ func (s *service) usersScope(ctx context.Context, st *store, workspaceID, baseID
 	if err != nil {
 		return usersScope{}, err
 	}
-	scope := usersScope{workspaceID: workspaceID, realm: realm}
+	scope := usersScope{workspaceID: workspaceID, realm: realm, st: st}
 	if baseID != "" {
 		ref, err := s.baseApp(ctx, st, baseID)
 		if err != nil {
@@ -77,19 +78,17 @@ func (s *service) usersScope(ctx context.Context, st *store, workspaceID, baseID
 	return scope, nil
 }
 
-func (s *service) rolesOn(ctx context.Context, scope usersScope, userID string) ([]string, error) {
+// rolesOn returns the user's custom roles on the scope's base, and whether they have access to it
+func (s *service) rolesOn(ctx context.Context, scope usersScope, userID string) ([]string, bool, error) {
 	if scope.base == nil {
-		return nil, nil
+		return nil, false, nil
 	}
 	roles, err := s.auth.GetUserRoles(ctx, scope.realm, userID)
 	if err != nil {
-		return nil, authError(err)
+		return nil, false, authError(err)
 	}
-	out := []string{}
-	for _, r := range roles.ApplicationRoles[scope.base.clientID] {
-		out = append(out, r.Name)
-	}
-	return out, nil
+	out, access := splitAccess(roles.ApplicationRoles[scope.base.clientID])
+	return out, access, nil
 }
 
 // enabledFor is the filter sereni-auth has for a status, which knows enabled only: active and unverified users
@@ -131,17 +130,34 @@ func (s *service) ListUsers(ctx context.Context, schemaName, workspaceID, baseID
 		}
 	}
 	out := dto.AppUserPage{Items: make([]dto.AppUser, len(users)), Page: res.Page, PageSize: res.PageSize, HasMore: res.HasMore}
+	var apps []workspaceApp
+	if scope.base == nil && len(users) > 0 {
+		// Without a base, each user carries the roles they hold in any app
+		if apps, err = st.workspaceApps(ctx, workspaceID); err != nil {
+			return dto.AppUserPage{}, err
+		}
+	}
 	var wg sync.WaitGroup
+	slots := make(chan struct{}, accessLookups)
 	for i, u := range users {
 		out.Items[i] = toAppUser(u)
-		if scope.base == nil {
+		if scope.base == nil && len(apps) == 0 {
 			continue
 		}
 		wg.Add(1)
 		go func(i int, id string) {
 			defer wg.Done()
-			if roles, err := s.rolesOn(ctx, scope, id); err == nil {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			if scope.base == nil {
+				if held, err := s.auth.GetUserRoles(ctx, scope.realm, id); err == nil {
+					out.Items[i].Roles = rolesEverywhere(held, apps)
+				}
+				return
+			}
+			if roles, access, err := s.rolesOn(ctx, scope, id); err == nil {
 				out.Items[i].Roles = roles
+				out.Items[i].HasAccess = &access
 			}
 		}(i, u.ID)
 	}
@@ -165,7 +181,21 @@ func (s *service) userDetail(ctx context.Context, scope usersScope, userID strin
 		return dto.AppUserDetail{}, authError(err)
 	}
 	out := dto.AppUserDetail{AppUser: toAppUser(u), Sessions: []dto.AppUserSession{}}
-	if out.Roles, err = s.rolesOn(ctx, scope, userID); err != nil {
+	held, err := s.auth.GetUserRoles(ctx, scope.realm, userID)
+	if err != nil {
+		return dto.AppUserDetail{}, authError(err)
+	}
+	if scope.base != nil {
+		var access bool
+		out.Roles, access = splitAccess(held.ApplicationRoles[scope.base.clientID])
+		out.HasAccess = &access
+	}
+	apps, err := scope.st.workspaceApps(ctx, scope.workspaceID)
+	if err != nil {
+		return dto.AppUserDetail{}, err
+	}
+	out.Apps = userApps(apps, held)
+	if out.AppAccess, _, err = scope.st.accessState(ctx, scope.workspaceID); err != nil {
 		return dto.AppUserDetail{}, err
 	}
 	sessions, err := s.auth.ListSessions(ctx, scope.realm, userID)
@@ -212,6 +242,27 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 	if err := checkCustomRoles(req.Roles); err != nil {
 		return dto.AppUserDetail{}, err
 	}
+	// Without a base the user is made for the workspace: roles in every app, access to the apps chosen
+	var apps, chosen []workspaceApp
+	req.BaseIDs = trimmedIDs(req.BaseIDs)
+	if scope.base == nil {
+		if len(req.Roles) > 0 {
+			if err := s.importRoles(ctx, st, workspaceID, scope.realm); err != nil {
+				return dto.AppUserDetail{}, err
+			}
+			if err := s.checkWorkspaceRoles(ctx, st, workspaceID, req.Roles); err != nil {
+				return dto.AppUserDetail{}, err
+			}
+		}
+		if apps, err = st.workspaceApps(ctx, workspaceID); err != nil {
+			return dto.AppUserDetail{}, err
+		}
+		if len(req.BaseIDs) > 0 {
+			if chosen, err = appsFor(apps, req.BaseIDs); err != nil {
+				return dto.AppUserDetail{}, err
+			}
+		}
+	}
 	var link string
 	var settings workspaceRow
 	create := sereniauth.CreateUserRequest{
@@ -219,7 +270,7 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 		LastName: strings.TrimSpace(req.LastName), Attributes: req.Attributes, Password: req.Password, Invite: req.Invite,
 	}
 	if req.Invite {
-		if link, err = s.linkBase(ctx, st, scope); err != nil {
+		if link, err = s.linkBase(ctx, st, scope, req.BaseIDs...); err != nil {
 			return dto.AppUserDetail{}, err
 		}
 		if s.mailer == nil {
@@ -235,8 +286,28 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 	if err != nil {
 		return dto.AppUserDetail{}, authError(err)
 	}
-	if scope.base != nil && len(req.Roles) > 0 {
-		if err := s.auth.AssignApplicationRoles(ctx, scope.realm, created.ID, scope.base.clientID, req.Roles); err != nil {
+	{
+		var err error
+		if scope.base != nil {
+			// A user made for a base may use its app (App access), and gets the roles asked for there
+			err = s.giveAccess(ctx, scope.realm, scope.base.clientID, created.ID)
+			if err == nil && len(req.Roles) > 0 {
+				err = s.auth.AssignApplicationRoles(ctx, scope.realm, created.ID, scope.base.clientID, req.Roles)
+			}
+		} else {
+			for _, a := range chosen {
+				if err = s.giveAccess(ctx, scope.realm, a.ClientID, created.ID); err != nil {
+					break
+				}
+			}
+			for _, a := range apps {
+				if err != nil || len(req.Roles) == 0 {
+					break
+				}
+				err = s.auth.AssignApplicationRoles(ctx, scope.realm, created.ID, a.ClientID, req.Roles)
+			}
+		}
+		if err != nil {
 			// Without the account the call can simply be repeated; with it, a retry would say user_exists
 			if undo := s.auth.DeleteUser(context.WithoutCancel(ctx), scope.realm, created.ID); undo != nil {
 				logger.Get().Error().Err(undo).Str("app_user_id", created.ID).Msg("could not remove a new app user whose roles were refused")
@@ -250,7 +321,7 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 		emailErr = s.sendLink(ctx, st, workspaceID, inviteLink, settings, created.User, link, *created.SetPasswordToken)
 	} else if !req.Invite && s.mailer != nil {
 		emailKind = welcomeKind
-		if link, err = s.linkBase(ctx, st, scope); err != nil { // only a custom text links to the app
+		if link, err = s.linkBase(ctx, st, scope, req.BaseIDs...); err != nil { // only a custom text links to the app
 			link = ""
 		}
 		if settings, emailErr = st.workspaceSettings(workspaceID); emailErr == nil {
@@ -262,6 +333,7 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 		logger.Get().Error().Err(err).Str("app_user_id", created.ID).Msg("could not read a new app user back")
 		out = dto.AppUserDetail{AppUser: toAppUser(created.User), Sessions: []dto.AppUserSession{}}
 		out.Roles = req.Roles
+		out.Apps = []dto.AppUserApp{}
 	}
 	if emailErr != nil { // the user exists, so the request doesn't fail: the answer says the email did
 		logger.Get().Error().Err(emailErr).Str("app_user_id", created.ID).Str("kind", emailKind).Msg("could not queue the email of a new app user")
@@ -274,6 +346,9 @@ func checkCustomRoles(roles []string) error {
 	for _, r := range roles {
 		if isBuiltinRole(r) {
 			return refused(http.StatusBadRequest, "builtin_role", "Anonymous and Authenticated can’t be given to users.")
+		}
+		if isReservedRole(r) {
+			return refused(http.StatusBadRequest, "builtin_role", "Access to an app is given with the user's apps, not as a role.")
 		}
 	}
 	return nil
@@ -365,7 +440,7 @@ func (s *service) SetUserRoles(ctx context.Context, schemaName, workspaceID, bas
 	if err != nil {
 		return dto.AppUserDetail{}, err
 	}
-	current, err := s.rolesOn(ctx, scope, userID)
+	current, _, err := s.rolesOn(ctx, scope, userID)
 	if err != nil {
 		return dto.AppUserDetail{}, err
 	}
@@ -407,10 +482,11 @@ func (s *service) applyRoles(ctx context.Context, realm, clientID, userID string
 	return nil
 }
 
-// linkBase is the first allowed redirect address of the base, where email links point
-func (s *service) linkBase(ctx context.Context, st *store, scope usersScope) (string, error) {
+// linkBase is the first allowed redirect address of the base, where email links point. Without a base: of the
+// first base in prefer, or else of the workspace's apps, that has one.
+func (s *service) linkBase(ctx context.Context, st *store, scope usersScope, prefer ...string) (string, error) {
 	if scope.base == nil {
-		return "", refused(http.StatusBadRequest, "base_required", "Choose the base whose app the email links to.")
+		return s.linkBaseFor(ctx, st, scope.workspaceID, prefer)
 	}
 	v, err := st.baseLoginSettings(ctx, scope.base.base.ID)
 	if err != nil {

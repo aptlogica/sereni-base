@@ -44,6 +44,7 @@ func expectUsersScope(m sqlmock.Sqlmock) {
 	expectRealm(m, "on")
 	expectLoginOn(m)
 	expectLoginSettings(m, `["https://app.example.com/cb"]`, "[]", true)
+	expectUserApps(m)
 }
 
 func receive(t *testing.T, mail outbox) email.EmailJob {
@@ -211,6 +212,17 @@ func expectLoginRead(m sqlmock.Sqlmock) {
 	expectRealm(m, "on")
 	expectWorkspaceSettings(m, "Acme", true, 7, 7, 1)
 	m.ExpectQuery(q(`SELECT kind, subject, body_html`)).WithArgs(wsID).WillReturnRows(sqlmock.NewRows([]string{"k", "s", "b"}))
+	expectAccessState(m, "every_app")
+	expectSharedUnsaved(m)
+}
+
+// expectSharedUnsaved: the settings moved from each base are not saved for the workspace, so what saving would
+// set is read from the bases (none here)
+func expectSharedUnsaved(m sqlmock.Sqlmock) {
+	m.ExpectQuery(q(`SELECT allowed_origins::text, default_roles::text, anonymous_for_signed_in FROM "public".workspace_auth_settings`)).
+		WithArgs(wsID).WillReturnRows(sqlmock.NewRows([]string{"o", "d", "a"}).AddRow(nil, nil, nil))
+	m.ExpectQuery(q(`FROM "public".base_auth_app a LEFT JOIN "public".base_auth_settings s`)).WithArgs(wsID).
+		WillReturnRows(sqlmock.NewRows([]string{"o", "d", "a"}))
 }
 
 func TestSaveEmailSettings(t *testing.T) {

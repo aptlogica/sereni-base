@@ -138,6 +138,22 @@ func (s *store) ensureRealm(ctx context.Context, workspaceID, userID string) (re
 	return r, nil
 }
 
+// workspaceOff says whether an owner turned off app login of the base's workspace. A workspace that never had
+// a realm is not off: its base API keeps working with secret keys.
+func (s *store) workspaceOff(ctx context.Context, baseID string) (bool, error) {
+	var status string
+	err := s.db.QueryRow(fmt.Sprintf(
+		`SELECT r.status FROM %s r JOIN %s b ON b.workspace_id::text = r.workspace_id::text WHERE b.id::text = $1`,
+		s.t("workspace_auth_realm"), s.t("bases")), baseID).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, app_errors.LogDatabaseError(err, "failed to read the workspace's app login")
+	}
+	return status == tenant.AppAuthStatusOff, nil
+}
+
 // $2 is cast: used as the varchar status and compared with text, Postgres could not settle its type (42P08)
 func (s *store) setRealmStatus(ctx context.Context, workspaceID, status, lastError, userID string) error {
 	_, err := s.db.ExecContext(ctx, fmt.Sprintf(
@@ -151,10 +167,13 @@ func (s *store) setRealmStatus(ctx context.Context, workspaceID, status, lastErr
 	return nil
 }
 
+// ensureWorkspaceSettings makes the settings row of a workspace turning app login on. A new workspace starts on
+// App access "chosen": no app user may use an app until an owner gives them access. A row that exists keeps
+// its value.
 func (s *store) ensureWorkspaceSettings(ctx context.Context, workspaceID string) error {
 	_, err := s.db.ExecContext(ctx, fmt.Sprintf(
-		`INSERT INTO %s (workspace_id) VALUES ($1) ON CONFLICT (workspace_id) DO NOTHING`,
-		s.t("workspace_auth_settings")), workspaceID)
+		`INSERT INTO %s (workspace_id, app_access) VALUES ($1, '%s') ON CONFLICT (workspace_id) DO NOTHING`,
+		s.t("workspace_auth_settings"), AppAccessChosen), workspaceID)
 	if err != nil {
 		return app_errors.LogDatabaseError(err, "failed to create workspace login settings")
 	}

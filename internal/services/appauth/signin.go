@@ -8,12 +8,14 @@ package appauth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
 	"strings"
 	"time"
 
+	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	"github.com/aptlogica/sereni-base/internal/platform"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
@@ -49,7 +51,31 @@ func (s *service) EnsureLogin(ctx context.Context, schemaName, baseID, userID st
 		return nil
 	}
 	_, err = s.enable(ctx, schemaName, baseID, userID, false)
+	if errors.Is(err, app_errors.WorkspaceAppAuthOff) {
+		return nil // an owner turned the workspace off: it stays off
+	}
 	return err
+}
+
+// CanTurnOn refuses turning a base's API on while its workspace's app login is off. A server without a login
+// service has no app login: its base APIs work with secret keys only, as before.
+func (s *service) CanTurnOn(ctx context.Context, schemaName, baseID string) error {
+	if s.auth == nil || !s.auth.Configured() {
+		return nil
+	}
+	st := newStore(s.db, schemaName)
+	base, err := st.base(ctx, baseID)
+	if err != nil {
+		return err
+	}
+	realm, found, err := st.realm(ctx, base.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	if !found || realm.Status != tenant.AppAuthStatusOn {
+		return app_errors.WorkspaceAppAuthOff
+	}
+	return nil
 }
 
 // EnsureLogins runs EnsureLogin for every base whose API was turned on before app login came with it. A base
@@ -122,7 +148,7 @@ func (s *service) Signup(ctx context.Context, from platform.LoginClient, req pla
 			return nil, linkErr
 		}
 	}
-	settings, err := st.baseLoginSettings(ctx, from.BaseID)
+	settings, err := st.effectiveBaseSettings(ctx, from.BaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -149,6 +175,11 @@ func (s *service) Signup(ctx context.Context, from platform.LoginClient, req pla
 
 	// The account exists from here on: what follows must not fail the request, or a retry says user_exists
 	after := context.WithoutCancel(ctx)
+	// Signing up through an app gives access to that app (only): with App access "chosen", the account could
+	// otherwise never sign in
+	if err := s.giveAccess(after, ref.realm, ref.clientID, user.ID); err != nil {
+		logger.Get().Error().Err(err).Str("base_id", from.BaseID).Str("app_user_id", user.ID).Msg("could not give a new app user access to the app")
+	}
 	if len(settings.DefaultRoles) > 0 {
 		if err := s.auth.AssignApplicationRoles(after, ref.realm, user.ID, ref.clientID, settings.DefaultRoles); err != nil {
 			logger.Get().Error().Err(err).Str("base_id", from.BaseID).Str("app_user_id", user.ID).Msg("could not give a new app user the default roles")
@@ -165,28 +196,72 @@ func (s *service) Signup(ctx context.Context, from platform.LoginClient, req pla
 	return raw, nil
 }
 
+// SignIn signs the user in to the base's app. A user without access to the app (App access) gets 403: the
+// session sereni-auth just started is ended, so no token of it is handed out.
 func (s *service) SignIn(ctx context.Context, from platform.LoginClient, email, password string) (json.RawMessage, error) {
-	_, ref, err := s.loginApp(ctx, from)
+	st, ref, err := s.loginApp(ctx, from)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.checkerFor(ctx, st, ref)
 	if err != nil {
 		return nil, err
 	}
 	out, err := s.auth.Public(ctx, ref.realm, sereniauth.PublicCall{
 		Method: http.MethodPost, Path: "/auth/login", ClientIP: from.IP,
 		Body: map[string]string{"application": ref.clientID, "username": strings.ToLower(strings.TrimSpace(email)), "password": password}})
-	return out, requestError(err)
+	if err != nil || len(c.required) == 0 {
+		return out, requestError(err)
+	}
+	var session struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	if json.Unmarshal(out, &session) != nil || session.AccessToken == "" {
+		// Cookie transport, or an answer we can't read: the access check can't be made, so nothing is handed out
+		logger.Get().Error().Str("base_id", from.BaseID).Msg("sign-in answer has no access token to check app access with")
+		return nil, errLoginUnavailable
+	}
+	if _, err = s.verify(ctx, c, sereniauth.VerifyRequest{Token: session.AccessToken}); err == nil {
+		return out, nil
+	}
+	if session.RefreshToken != "" {
+		end := sereniauth.PublicCall{Method: http.MethodPost, Path: "/auth/logout", ClientIP: from.IP,
+			Body: map[string]string{"refresh_token": session.RefreshToken}}
+		if _, lerr := s.auth.Public(context.WithoutCancel(ctx), ref.realm, end); lerr != nil {
+			logger.Get().Error().Err(lerr).Str("base_id", from.BaseID).Msg("could not end the session of a user refused at sign-in")
+		}
+	}
+	return nil, requestError(err)
 }
 
+// Refresh, SignOut and UserInfo take only tokens of this base's app: App A's tokens don't work with App B's key
+
 func (s *service) Refresh(ctx context.Context, from platform.LoginClient, refreshToken string) (json.RawMessage, error) {
-	return s.public(ctx, from, http.MethodPost, "/auth/refresh", "", map[string]string{"refresh_token": refreshToken})
+	return s.ownPublic(ctx, from, http.MethodPost, "/auth/refresh", refreshToken, "", map[string]string{"refresh_token": refreshToken})
 }
 
 func (s *service) SignOut(ctx context.Context, from platform.LoginClient, refreshToken string) error {
-	_, err := s.public(ctx, from, http.MethodPost, "/auth/logout", "", map[string]string{"refresh_token": refreshToken})
+	_, err := s.ownPublic(ctx, from, http.MethodPost, "/auth/logout", refreshToken, "", map[string]string{"refresh_token": refreshToken})
 	return err
 }
 
 func (s *service) UserInfo(ctx context.Context, from platform.LoginClient, token string) (json.RawMessage, error) {
-	return s.public(ctx, from, http.MethodGet, "/auth/userinfo", token, nil)
+	return s.ownPublic(ctx, from, http.MethodGet, "/auth/userinfo", token, token, nil)
+}
+
+// ownPublic is public for a call that carries a token of the user (owned): it must be the app's own
+func (s *service) ownPublic(ctx context.Context, from platform.LoginClient, method, path, owned, token string, body any) (json.RawMessage, error) {
+	_, ref, err := s.loginApp(ctx, from)
+	if err != nil {
+		return nil, err
+	}
+	if err := sameApp(owned, ref); err != nil {
+		return nil, err
+	}
+	out, err := s.auth.Public(ctx, ref.realm, sereniauth.PublicCall{
+		Method: method, Path: path, Token: token, ClientIP: from.IP, Body: body})
+	return out, requestError(err)
 }
 
 func (s *service) UserProfile(ctx context.Context, from platform.LoginClient) (json.RawMessage, error) {

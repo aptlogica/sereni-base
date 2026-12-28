@@ -31,19 +31,25 @@ const (
 type fakeAuth struct {
 	// The methods the enable flow does not call; calling one panics
 	appauth.AuthClient
-	configured    bool
-	realmErr      error
-	restoreCalled bool
-	appErr        error
-	roleErr       error
-	bulkErr       error
-	bulkFail      map[string]bool // grant names answered as failed
-	realms        []sereniauth.CreateRealmRequest
-	updateErr     error
-	updates       []sereniauth.UpdateRealmRequest
-	apps          []sereniauth.CreateApplicationRequest
-	roles         []string
-	bulk          []sereniauth.BulkGrantsRequest
+	configured     bool
+	realmErr       error
+	restoreCalled  bool
+	appErr         error
+	roleErr        error
+	bulkErr        error
+	bulkFail       map[string]bool // grant names answered as failed
+	realms         []sereniauth.CreateRealmRequest
+	realmSwitch    []bool // SetRealmEnabled calls
+	switchErr      error
+	deletedRealms  []string
+	deleteRealmErr error
+	deletedApps    []string
+	deleteAppErr   map[string]error // by client_id
+	updateErr      error
+	updates        []sereniauth.UpdateRealmRequest
+	apps           []sereniauth.CreateApplicationRequest
+	roles          []string
+	bulk           []sereniauth.BulkGrantsRequest
 }
 
 func (f *fakeAuth) Configured() bool { return f.configured }
@@ -62,6 +68,18 @@ func (f *fakeAuth) UpdateRealm(_ context.Context, realm string, req sereniauth.U
 	return sereniauth.Realm{Realm: realm}, f.updateErr
 }
 func (f *fakeAuth) RestoreRealm(context.Context, string) error { f.restoreCalled = true; return nil }
+func (f *fakeAuth) DeleteRealm(_ context.Context, realm string) error {
+	f.deletedRealms = append(f.deletedRealms, realm)
+	return f.deleteRealmErr
+}
+func (f *fakeAuth) DeleteApplication(_ context.Context, _, clientID string) error {
+	f.deletedApps = append(f.deletedApps, clientID)
+	return f.deleteAppErr[clientID]
+}
+func (f *fakeAuth) SetRealmEnabled(_ context.Context, _ string, enabled bool) error {
+	f.realmSwitch = append(f.realmSwitch, enabled)
+	return f.switchErr
+}
 func (f *fakeAuth) CreateApplication(_ context.Context, _ string, req sereniauth.CreateApplicationRequest) error {
 	f.apps = append(f.apps, req)
 	return f.appErr
@@ -165,12 +183,35 @@ func setup(t *testing.T) (sqlmock.Sqlmock, *mocks.MockBaseAPIService, *fakeAuth,
 
 var orders = [3]string{"t1", "Orders", "orders_1765000000_ab12"}
 
-func TestEnableFirstBaseOfWorkspace(t *testing.T) {
-	m, api, auth, svc := setup(t)
-	ctx := context.Background()
-	on := dto.BaseAPIResponse{BaseID: baseID, Enabled: true, PublicID: bsID}
+// expectRealmOnBefore is a realm that came on once: enabled_at is set
+func expectRealmOnBefore(m sqlmock.Sqlmock, status string) {
+	m.ExpectQuery(q(`FROM "public".workspace_auth_realm`)).WithArgs(wsID).WillReturnRows(
+		sqlmock.NewRows([]string{"workspace_id", "public_id", "status", "last_error", "enabled_at"}).
+			AddRow(wsID, "ws_abcdefghij", status, nil, time.Now()))
+}
 
-	expectBase(m)
+// expectWorkspaceStatus is what WorkspaceStatus reads: the title, the realm and the bases
+func expectWorkspaceStatus(m sqlmock.Sqlmock, realmStatus string) {
+	m.ExpectQuery(q(`SELECT title FROM "public".workspaces`)).WithArgs(wsID).WillReturnRows(sqlmock.NewRows([]string{"t"}).AddRow("Acme"))
+	expectRealm(m, realmStatus)
+	m.ExpectQuery(q(`LEFT JOIN "public".base_api api`)).WithArgs(wsID).WillReturnRows(sqlmock.NewRows([]string{"id", "t", "api", "app"}))
+}
+
+func setupDev(t *testing.T) (sqlmock.Sqlmock, *mocks.MockBaseAPIService, *fakeAuth, appauth.Developer) {
+	db, m, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	api := mocks.NewMockBaseAPIService(gomock.NewController(t))
+	auth := &fakeAuth{configured: true}
+	return m, api, auth, appauth.NewDeveloper(db, auth, api, nil)
+}
+
+// ---- The workspace: its realm only ----
+
+func TestEnableWorkspaceCreatesTheRealmOnly(t *testing.T) {
+	m, _, auth, dev := setupDev(t)
+
+	m.ExpectQuery(q(`SELECT title FROM "public".workspaces`)).WithArgs(wsID).WillReturnRows(sqlmock.NewRows([]string{"t"}).AddRow("Acme"))
 	// realm: missing, inserted, read back
 	expectRealm(m, "")
 	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_realm`)).WillReturnResult(ok())
@@ -178,16 +219,164 @@ func TestEnableFirstBaseOfWorkspace(t *testing.T) {
 	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
 	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_settings`)).WillReturnResult(ok())
 	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "on", "", "u1").WillReturnResult(ok())
+	expectWorkspaceStatus(m, "on")
+
+	out, err := dev.EnableWorkspace(context.Background(), schema, wsID, "u1")
+	require.NoError(t, err)
+	require.NoError(t, m.ExpectationsWereMet())
+	assert.Equal(t, "on", out.State)
+	require.Len(t, auth.realms, 1)
+	assert.Equal(t, "ws_abcdefghij", auth.realms[0].Realm)
+	assert.Equal(t, "Acme", auth.realms[0].DisplayName)
+	assert.Equal(t, map[string]any{"attributes": []any{}}, auth.realms[0].Settings["user_profile"])
+	assert.Empty(t, auth.apps, "no application until a base turns its API on")
+	assert.Empty(t, auth.roles)
+}
+
+func TestEnableWorkspaceAgainKeepsItsSettings(t *testing.T) {
+	m, _, auth, dev := setupDev(t)
+
+	m.ExpectQuery(q(`SELECT title FROM "public".workspaces`)).WithArgs(wsID).WillReturnRows(sqlmock.NewRows([]string{"t"}).AddRow("Acme"))
+	expectRealmOnBefore(m, "off")
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
+	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_settings`)).WillReturnResult(ok())
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "on", "", "u1").WillReturnResult(ok())
+	expectWorkspaceStatus(m, "on")
+
+	_, err := dev.EnableWorkspace(context.Background(), schema, wsID, "u1")
+	require.NoError(t, err)
+	require.NoError(t, m.ExpectationsWereMet())
+	assert.Equal(t, []bool{true}, auth.realmSwitch)
+	assert.Empty(t, auth.realms, "not created again")
+	assert.Empty(t, auth.updates, "saved settings are not replaced by the defaults")
+}
+
+func TestEnableWorkspaceRealmUnreachableFailsAndRecordsIt(t *testing.T) {
+	m, _, auth, dev := setupDev(t)
+	auth.realmErr = sereniauth.ErrUnavailable
+
+	m.ExpectQuery(q(`SELECT title FROM "public".workspaces`)).WithArgs(wsID).WillReturnRows(sqlmock.NewRows([]string{"t"}).AddRow("Acme"))
+	expectRealm(m, "failed")
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).
+		WithArgs(wsID, "failed", "Login service unreachable, nothing was changed.", "u1").WillReturnResult(ok())
+
+	_, err := dev.EnableWorkspace(context.Background(), schema, wsID, "u1")
+	assert.ErrorIs(t, err, app_errors.AppAuthUnavailable)
+	require.NoError(t, m.ExpectationsWereMet())
+}
+
+func TestEnableWorkspaceRestoresRealmPendingDeletion(t *testing.T) {
+	m, _, auth, dev := setupDev(t)
+	auth.realmErr = &sereniauth.APIError{Status: 409, Code: sereniauth.CodeRealmPendingDeletion}
+
+	m.ExpectQuery(q(`SELECT title FROM "public".workspaces`)).WithArgs(wsID).WillReturnRows(sqlmock.NewRows([]string{"t"}).AddRow("Acme"))
+	expectRealm(m, "off")
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
+	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_settings`)).WillReturnResult(ok())
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "on", "", "u1").WillReturnResult(ok())
+	expectWorkspaceStatus(m, "on")
+
+	_, err := dev.EnableWorkspace(context.Background(), schema, wsID, "u1")
+	require.NoError(t, err)
+	assert.True(t, auth.restoreCalled)
+	require.NoError(t, m.ExpectationsWereMet())
+}
+
+// A try that timed out leaves the realm in Keycloak; the next one repairs it
+func TestEnableWorkspaceRepairsRealmLeftByFailedTry(t *testing.T) {
+	m, _, auth, dev := setupDev(t)
+	auth.realmErr = &sereniauth.APIError{Status: 409, Code: sereniauth.CodeRealmExists, Message: "a realm with this name already exists"}
+
+	m.ExpectQuery(q(`SELECT title FROM "public".workspaces`)).WithArgs(wsID).WillReturnRows(sqlmock.NewRows([]string{"t"}).AddRow("Acme"))
+	expectRealm(m, "failed")
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
+	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_settings`)).WillReturnResult(ok())
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "on", "", "u1").WillReturnResult(ok())
+	expectWorkspaceStatus(m, "on")
+
+	_, err := dev.EnableWorkspace(context.Background(), schema, wsID, "u1")
+	require.NoError(t, err)
+	require.NoError(t, m.ExpectationsWereMet())
+	require.Len(t, auth.updates, 1)
+	assert.Equal(t, appauth.DefaultRealmSettings(), auth.updates[0].Settings)
+	assert.Equal(t, sereniauth.NoRolesNoGrants(), auth.updates[0].Token)
+}
+
+func TestEnableWorkspaceRealmRepairFailureIsNotMarkedOn(t *testing.T) {
+	m, _, auth, dev := setupDev(t)
+	auth.realmErr = &sereniauth.APIError{Status: 409, Code: sereniauth.CodeRealmExists}
+	auth.updateErr = sereniauth.ErrTimeout
+
+	m.ExpectQuery(q(`SELECT title FROM "public".workspaces`)).WithArgs(wsID).WillReturnRows(sqlmock.NewRows([]string{"t"}).AddRow("Acme"))
+	expectRealm(m, "failed")
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "failed", sqlmock.AnyArg(), "u1").WillReturnResult(ok())
+
+	_, err := dev.EnableWorkspace(context.Background(), schema, wsID, "u1")
+	assert.ErrorIs(t, err, app_errors.AppAuthUnavailable)
+	require.NoError(t, m.ExpectationsWereMet())
+}
+
+func TestEnableWorkspaceNotConfigured(t *testing.T) {
+	_, _, auth, dev := setupDev(t)
+	auth.configured = false
+	_, err := dev.EnableWorkspace(context.Background(), schema, wsID, "u1")
+	assert.ErrorIs(t, err, app_errors.AppAuthNotConfigured)
+}
+
+func TestDisableWorkspaceDisablesTheRealm(t *testing.T) {
+	m, _, auth, dev := setupDev(t)
+
+	expectRealmOnBefore(m, "on")
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "off", "", "u1").WillReturnResult(ok())
+	expectWorkspaceStatus(m, "off")
+
+	out, err := dev.DisableWorkspace(context.Background(), schema, wsID, "u1")
+	require.NoError(t, err)
+	require.NoError(t, m.ExpectationsWereMet())
+	assert.Equal(t, "off", out.State)
+	assert.Equal(t, []bool{false}, auth.realmSwitch)
+}
+
+func TestDisableWorkspaceKeepsItOnWhenTheLoginServiceFails(t *testing.T) {
+	m, _, auth, dev := setupDev(t)
+	auth.switchErr = sereniauth.ErrUnavailable
+
+	expectRealmOnBefore(m, "on")
+
+	_, err := dev.DisableWorkspace(context.Background(), schema, wsID, "u1")
+	assert.ErrorIs(t, err, app_errors.AppAuthUnavailable)
+	require.NoError(t, m.ExpectationsWereMet(), "the row still says on")
+}
+
+func TestDisableWorkspaceThatNeverCameOn(t *testing.T) {
+	m, _, auth, dev := setupDev(t)
+
+	expectRealm(m, "failed")
+	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "off", "", "u1").WillReturnResult(ok())
+	expectWorkspaceStatus(m, "off")
+
+	_, err := dev.DisableWorkspace(context.Background(), schema, wsID, "u1")
+	require.NoError(t, err)
+	require.NoError(t, m.ExpectationsWereMet())
+	assert.Empty(t, auth.realmSwitch, "nothing to disable in the login service")
+}
+
+// ---- Each base: its application only ----
+
+func TestEnableBaseCreatesOnlyItsApplicationAndNoKey(t *testing.T) {
+	m, api, auth, svc := setup(t)
+	ctx := context.Background()
+	on := dto.BaseAPIResponse{BaseID: baseID, Enabled: true, PublicID: bsID}
+
+	expectBase(m)
+	expectRealm(m, "on")
 	api.EXPECT().Get(ctx, schema, baseID).Return(dto.BaseAPIResponse{BaseID: baseID}, nil)
 	api.EXPECT().Enable(ctx, schema, baseID).Return(on, nil)
 	m.ExpectExec(q(`INSERT INTO "public".base_auth_app`)).WithArgs(baseID, wsID, bsID, "u1").WillReturnResult(ok())
 	m.ExpectExec(q(`INSERT INTO "public".base_auth_settings`)).WillReturnResult(ok())
-	// no public key yet: "Web app" is made
-	expectKeyCounts(m, false)
-	m.ExpectExec(q(`INSERT INTO "public".api_tokens`)).WillReturnResult(ok())
-	m.ExpectQuery(q(`FROM "public".api_tokens WHERE id`)).WillReturnRows(sqlmock.NewRows(
-		[]string{"id", "name", "kind", "prefix", "public_value", "scopes", "status", "created_time", "last_used_at", "usage_count", "expires_at", "revoked_at", "user_id", "created_by_name"}).
-		AddRow("k1", "Web app", "pk", "pk_live_abcd", "pk_live_abc", "", "active", time.Now(), nil, 0, nil, nil, "u1", "Asha Rao"))
+	// No key is made: the owner makes them on API keys (an INSERT into api_tokens would fail this test)
 	m.ExpectExec(q(`UPDATE "public".base_auth_app SET status`)).WithArgs(baseID, "on", "", "u1").WillReturnResult(ok())
 	// grant sync
 	expectApp(m, "on", "pending", "[]")
@@ -206,87 +395,81 @@ func TestEnableFirstBaseOfWorkspace(t *testing.T) {
 	assert.Equal(t, "on", out.State)
 	assert.Equal(t, "in_step", out.Grants.State)
 	assert.Empty(t, out.Warnings)
-	require.Len(t, auth.realms, 1)
-	assert.Equal(t, "ws_abcdefghij", auth.realms[0].Realm)
-	assert.Equal(t, "Acme", auth.realms[0].DisplayName)
-	assert.Equal(t, map[string]any{"attributes": []any{}}, auth.realms[0].Settings["user_profile"])
+	assert.Empty(t, auth.realms, "the workspace's Developer makes the realm")
+	assert.Empty(t, auth.realmSwitch)
 	require.Len(t, auth.apps, 1)
 	assert.Equal(t, bsID, auth.apps[0].ClientID)
-	assert.Equal(t, []string{"anonymous", "authenticated"}, auth.roles)
+	assert.Equal(t, []string{"anonymous", "authenticated", "app-access"}, auth.roles, "and the hidden access role")
 	require.Len(t, auth.bulk, 1)
 	assert.Len(t, auth.bulk[0].Create, 5) // base:read and 4 for Orders
 	assert.Equal(t, appauth.BaseReadGrant, auth.bulk[0].Create[0].Name)
 }
 
-func TestEnableRealmUnreachableFailsAndRecordsIt(t *testing.T) {
-	m, _, auth, svc := setup(t)
-	auth.realmErr = sereniauth.ErrUnavailable
+func TestEnableBaseNeedsTheWorkspaceOn(t *testing.T) {
+	for _, realm := range []string{"", "off", "enabling", "failed"} {
+		m, _, auth, svc := setup(t)
+		expectBase(m)
+		expectRealm(m, realm)
 
-	expectBase(m)
-	expectRealm(m, "failed")
-	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
-	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).
-		WithArgs(wsID, "failed", "Login service unreachable, nothing was changed.", "u1").WillReturnResult(ok())
-
-	_, err := svc.Enable(context.Background(), schema, baseID, "u1")
-	assert.ErrorIs(t, err, app_errors.AppAuthUnavailable)
-	require.NoError(t, m.ExpectationsWereMet())
+		_, err := svc.Enable(context.Background(), schema, baseID, "u1")
+		assert.ErrorIs(t, err, app_errors.WorkspaceAppAuthOff, "realm %q", realm)
+		require.NoError(t, m.ExpectationsWereMet())
+		assert.Empty(t, auth.realms)
+		assert.Empty(t, auth.apps)
+	}
 }
 
-func TestEnableRestoresRealmPendingDeletion(t *testing.T) {
-	m, api, auth, svc := setup(t)
+func TestCanTurnOnFollowsTheWorkspace(t *testing.T) {
+	for realm, want := range map[string]error{"on": nil, "off": app_errors.WorkspaceAppAuthOff, "": app_errors.WorkspaceAppAuthOff} {
+		m, _, _, dev := setupDev(t)
+		expectBase(m)
+		expectRealm(m, realm)
+		assert.Equal(t, want, dev.CanTurnOn(context.Background(), schema, baseID), "realm %q", realm)
+		require.NoError(t, m.ExpectationsWereMet())
+	}
+	_, _, auth, dev := setupDev(t)
+	auth.configured = false
+	assert.NoError(t, dev.CanTurnOn(context.Background(), schema, baseID), "no login service: secret keys only, as before")
+}
+
+// A base whose API was on before app login came: at start-up its workspace gets a realm, once
+func TestEnsureLoginGivesAnOlderWorkspaceItsRealm(t *testing.T) {
+	m, api, auth, dev := setupDev(t)
 	ctx := context.Background()
-	auth.realmErr = &sereniauth.APIError{Status: 409, Code: sereniauth.CodeRealmPendingDeletion}
 	stop := errors.New("stop after the realm")
 
 	expectBase(m)
-	expectRealm(m, "off")
+	expectRealm(m, "")
+	expectApp(m, "", "", "")
+	expectBase(m)
+	expectRealm(m, "")
+	expectRealm(m, "")
+	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_realm`)).WillReturnResult(ok())
+	expectRealm(m, "enabling")
 	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
 	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_settings`)).WillReturnResult(ok())
 	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "on", "", "u1").WillReturnResult(ok())
 	api.EXPECT().Get(ctx, schema, baseID).Return(dto.BaseAPIResponse{}, stop)
 
-	_, err := svc.Enable(ctx, schema, baseID, "u1")
-	assert.ErrorIs(t, err, stop)
-	assert.True(t, auth.restoreCalled)
-	require.NoError(t, m.ExpectationsWereMet())
-}
-
-// A try that timed out leaves the realm in Keycloak; the next one repairs it and goes on
-func TestEnableRepairsRealmLeftByFailedTry(t *testing.T) {
-	m, api, auth, svc := setup(t)
-	ctx := context.Background()
-	auth.realmErr = &sereniauth.APIError{Status: 409, Code: sereniauth.CodeRealmExists, Message: "a realm with this name already exists"}
-	stop := errors.New("stop after the realm")
-
-	expectBase(m)
-	expectRealm(m, "failed")
-	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
-	m.ExpectExec(q(`INSERT INTO "public".workspace_auth_settings`)).WillReturnResult(ok())
-	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "on", "", "u1").WillReturnResult(ok())
-	api.EXPECT().Get(ctx, schema, baseID).Return(dto.BaseAPIResponse{}, stop)
-
-	_, err := svc.Enable(ctx, schema, baseID, "u1")
+	err := dev.EnsureLogin(ctx, schema, baseID, "u1")
 	assert.ErrorIs(t, err, stop)
 	require.NoError(t, m.ExpectationsWereMet())
-	require.Len(t, auth.updates, 1)
-	assert.Equal(t, appauth.DefaultRealmSettings(), auth.updates[0].Settings)
-	assert.Equal(t, sereniauth.NoRolesNoGrants(), auth.updates[0].Token)
+	require.Len(t, auth.realms, 1)
 }
 
-func TestEnableRealmRepairFailureIsNotMarkedOn(t *testing.T) {
-	m, _, auth, svc := setup(t)
-	auth.realmErr = &sereniauth.APIError{Status: 409, Code: sereniauth.CodeRealmExists}
-	auth.updateErr = sereniauth.ErrTimeout
+func TestEnsureLoginLeavesAWorkspaceTurnedOffAlone(t *testing.T) {
+	m, _, auth, dev := setupDev(t)
 
 	expectBase(m)
-	expectRealm(m, "failed")
-	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "enabling", "", "u1").WillReturnResult(ok())
-	m.ExpectExec(q(`UPDATE "public".workspace_auth_realm`)).WithArgs(wsID, "failed", sqlmock.AnyArg(), "u1").WillReturnResult(ok())
+	expectRealmOnBefore(m, "off")
+	expectApp(m, "on", "in_step", "[]")
+	expectBase(m)
+	expectRealmOnBefore(m, "off")
 
-	_, err := svc.Enable(context.Background(), schema, baseID, "u1")
-	assert.ErrorIs(t, err, app_errors.AppAuthUnavailable)
+	require.NoError(t, dev.EnsureLogin(context.Background(), schema, baseID, "u1"))
 	require.NoError(t, m.ExpectationsWereMet())
+	assert.Empty(t, auth.realms)
+	assert.Empty(t, auth.realmSwitch)
 }
 
 func TestEnableApplicationRefusedTurnsAPIBackOff(t *testing.T) {
@@ -322,7 +505,6 @@ func TestEnableExistingEverythingIsSafeToRepeat(t *testing.T) {
 	api.EXPECT().Enable(ctx, schema, baseID).Return(on, nil)
 	m.ExpectExec(q(`INSERT INTO "public".base_auth_app`)).WillReturnResult(ok())
 	m.ExpectExec(q(`INSERT INTO "public".base_auth_settings`)).WillReturnResult(ok())
-	expectKeyCounts(m, true)
 	m.ExpectExec(q(`UPDATE "public".base_auth_app SET status`)).WithArgs(baseID, "on", "", "u1").WillReturnResult(ok())
 	expectApp(m, "on", "in_step", "[]")
 	expectTables(m)

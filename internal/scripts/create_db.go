@@ -112,9 +112,17 @@ func CreateMasterSchema(dbService *pkg.DatabaseService) {
 	addCheckConstraints(dbService, tenant.WorkspaceAuthRealm{}.CheckConstraints(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.WorkspaceAuthSettings{}.TableSchema(appConstant.MasterDatabase))
 	addCheckConstraints(dbService, tenant.WorkspaceAuthSettings{}.CheckConstraints(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.WorkspaceAppRole{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.BaseAuthApp{}.TableSchema(appConstant.MasterDatabase))
 	addCheckConstraints(dbService, tenant.BaseAuthApp{}.CheckConstraints(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.BaseAuthSettings{}.TableSchema(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.BaseAuthAppDeletion{}.TableSchema(appConstant.MasterDatabase))
+	for _, stmt := range (tenant.BaseAuthAppDeletion{}).DeletionStatements(appConstant.MasterDatabase) {
+		if _, err := dbService.DB.Exec(stmt); err != nil {
+			fmt.Printf("⚠ Warning: deleted workspaces and bases will keep their app login in sereni-auth: %v\n", err)
+			break
+		}
+	}
 	createTableUsingSchema(dbService, tenant.AuthEmailTemplate{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.BaseStorage{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.BaseStorageFolder{}.TableSchema(appConstant.MasterDatabase))

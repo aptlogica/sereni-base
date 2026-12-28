@@ -164,6 +164,8 @@ var (
 	AppAuthEnableFailed = errors.New("the API could not be turned on")
 	// AppAuthNotOn: the action needs the base API and app login on
 	AppAuthNotOn = errors.New("the API is not on for this base")
+	// WorkspaceAppAuthOff: a base's API needs the workspace's app login on first (Developer › Workspace)
+	WorkspaceAppAuthOff = errors.New("app login is off for this workspace")
 	// WorkspaceAuthPublicIDFailed: no unused ws_ ID was found
 	WorkspaceAuthPublicIDFailed = errors.New("could not generate a unique workspace login ID")
 )

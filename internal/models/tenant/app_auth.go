@@ -103,6 +103,46 @@ func (tbl WorkspaceAuthSettings) CheckConstraints(prefix string) []string {
 		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS reset_link_hours integer NOT NULL DEFAULT 1`, table),
 		fmt.Sprintf(`ALTER TABLE %s ADD CONSTRAINT workspace_auth_settings_link_lifetimes CHECK (
 			invite_link_days BETWEEN 1 AND 30 AND verify_link_days BETWEEN 1 AND 30 AND reset_link_hours BETWEEN 1 AND 72)`, table),
+		// App access: who may use each app. Rows that exist when the column is added get every_app, so nobody
+		// is locked out; workspaces that turn app login on later start on chosen (appauth inserts it).
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS app_access varchar(16) NOT NULL DEFAULT 'every_app'`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD CONSTRAINT workspace_auth_settings_app_access CHECK (
+			app_access IN ('every_app','with_role','chosen'))`, table),
+		// The last "give current users access" job: it switches app_access to access_job_target when done
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS access_job_state varchar(16)`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS access_job_target varchar(16)`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS access_job_users integer NOT NULL DEFAULT 0`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS access_job_error text`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS access_job_at timestamptz`, table),
+		// Settings moved from each base. NULL: not saved for the workspace yet, so each base keeps its own
+		// (base_auth_settings); once an owner saves them, they apply to every base.
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS allowed_origins jsonb`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS default_roles jsonb`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS anonymous_for_signed_in boolean`, table),
+		// Whether the roles of the workspace's bases were copied into workspace_app_role (once)
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS roles_imported boolean NOT NULL DEFAULT false`, table),
+	}
+}
+
+// WorkspaceAppRole is a custom role of the workspace's app users: one list for every base. It is the source
+// of truth; each base's application in sereni-auth holds a copy, with the base's own rules.
+type WorkspaceAppRole struct{}
+
+func (WorkspaceAppRole) TableName(prefix string) string {
+	return fmt.Sprintf("\"%s\".workspace_app_role", prefix)
+}
+
+func (tbl WorkspaceAppRole) TableSchema(prefix string) models.CreateTableRequest {
+	return models.CreateTableRequest{
+		Name: tbl.TableName(prefix),
+		Columns: []models.ColumnDefinition{
+			{Name: "workspace_id", DataType: "varchar", NotNull: true},
+			{Name: "name", DataType: "varchar(40)", NotNull: true},
+			{Name: "description", DataType: "text"},
+			CreateTimestampColumn("created_time", true, false),
+			CreateTimestampColumn("last_modified_time", true, false),
+		},
+		PrimaryKey: []string{"workspace_id", "name"},
 	}
 }
 
@@ -336,5 +376,55 @@ func (tbl BaseStorageDeletion) TableSchema(prefix string) models.CreateTableRequ
 			{Name: "delete_after", DataType: "timestamptz", NotNull: true, DefaultValue: StrPtr("now()")},
 		},
 		PrimaryKey: []string{"object_key"},
+	}
+}
+
+// BaseAuthAppDeletion is the queue of applications to delete in sereni-auth: a trigger adds one whenever a
+// base_auth_app row goes, with its base or its workspace, so the client_id is not lost with the row.
+type BaseAuthAppDeletion struct{}
+
+func (BaseAuthAppDeletion) TableName(prefix string) string {
+	return fmt.Sprintf("\"%s\".base_auth_app_deletion", prefix)
+}
+
+func (tbl BaseAuthAppDeletion) TableSchema(prefix string) models.CreateTableRequest {
+	return models.CreateTableRequest{
+		Name: tbl.TableName(prefix),
+		Columns: []models.ColumnDefinition{
+			{Name: "realm", DataType: "varchar(16)", NotNull: true},
+			{Name: "client_id", DataType: "varchar", NotNull: true},
+			{Name: "attempts", DataType: "integer", NotNull: true, DefaultValue: StrPtr("0")},
+			{Name: "last_error", DataType: "text"},
+			CreateTimestampColumn("created_time", true, false),
+		},
+		PrimaryKey: []string{"realm", "client_id"},
+	}
+}
+
+// DeletionStatements install the triggers that keep sereni-auth in step with deletes: a deleted base_auth_app
+// row (its base or workspace deleted) queues its application, and a deleted workspace marks its realm
+// "deleting". They catch every path, cascades included, and can run on every start.
+func (tbl BaseAuthAppDeletion) DeletionStatements(prefix string) []string {
+	apps := BaseAuthApp{}.TableName(prefix)
+	realms := WorkspaceAuthRealm{}.TableName(prefix)
+	workspaces := Workspace{}.TableName(prefix)
+	return []string{
+		fmt.Sprintf(`CREATE OR REPLACE FUNCTION "%[1]s".base_auth_app_queue_deletion() RETURNS trigger AS $$
+BEGIN
+	INSERT INTO %[2]s (realm, client_id)
+	SELECT r.public_id, OLD.client_id FROM %[3]s r WHERE r.workspace_id = OLD.workspace_id
+	ON CONFLICT (realm, client_id) DO NOTHING;
+	RETURN NULL;
+END $$ LANGUAGE plpgsql`, prefix, tbl.TableName(prefix), realms),
+		fmt.Sprintf(`DROP TRIGGER IF EXISTS sb_auth_app_deleted ON %s`, apps),
+		fmt.Sprintf(`CREATE TRIGGER sb_auth_app_deleted AFTER DELETE ON %s FOR EACH ROW EXECUTE FUNCTION "%s".base_auth_app_queue_deletion()`, apps, prefix),
+		fmt.Sprintf(`CREATE OR REPLACE FUNCTION "%[1]s".workspace_auth_realm_mark_deleting() RETURNS trigger AS $$
+BEGIN
+	UPDATE %[2]s SET status = 'deleting', last_error = NULL, last_modified_time = now()
+	WHERE workspace_id = OLD.id::text AND status <> 'deleted';
+	RETURN NULL;
+END $$ LANGUAGE plpgsql`, prefix, realms),
+		fmt.Sprintf(`DROP TRIGGER IF EXISTS sb_workspace_deleted ON %s`, workspaces),
+		fmt.Sprintf(`CREATE TRIGGER sb_workspace_deleted AFTER DELETE ON %s FOR EACH ROW EXECUTE FUNCTION "%s".workspace_auth_realm_mark_deleting()`, workspaces, prefix),
 	}
 }

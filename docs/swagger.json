@@ -1724,6 +1724,12 @@
                             "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "App login is off for this workspace",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "No unused public ID could be generated",
                         "schema": {
@@ -9138,7 +9144,196 @@
                 }
             }
         },
+        "/workspace/{id}/app-auth": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The workspace's app login and, for each base, whether its API and app login are on.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Workspace Developer status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppAuth"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Creates the workspace's realm in the login service, without any application: each base adds its own when its API is turned on. A workspace turned on before keeps its saved settings. Safe to repeat. Owner and co-owner only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Turn on app login for the workspace",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppAuth"
+                        }
+                    },
+                    "502": {
+                        "description": "The login service refused or could not be reached",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "App login is not configured on this server",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Disables the workspace's realm in the login service: app users can't sign in and every base API of the workspace refuses requests, secret keys included. Users, roles, rules, settings and each base's switch are kept. Owner and co-owner only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Turn off app login for the workspace",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppAuth"
+                        }
+                    },
+                    "502": {
+                        "description": "The login service refused or could not be reached",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-auth/app-access/impact": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Counts, per app, the users who would lose access with value (with_role or chosen). Reads at most 2,000 users; past that, partial is true and the counts are \"at least\".",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Who a stricter App access would lock out",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "every_app, with_role or chosen",
+                        "name": "value",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppAccessImpact"
+                        }
+                    }
+                }
+            }
+        },
         "/workspace/{id}/app-auth/settings": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sign-in, password, session, email and profile settings of every app of the workspace, App access, and the settings moved from each base (allowed origins, default roles, Anonymous for signed-in users). Until shared_saved, each base keeps its own of the last three and these are what saving would set.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Workspace Login settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceLoginSettings"
+                        }
+                    }
+                }
+            },
             "patch": {
                 "security": [
                     {
@@ -9179,6 +9374,210 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceLoginSettings"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-roles": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "One list of roles for every app of the workspace. Missing lists the apps that don't have a role yet. The first call copies in the roles of the workspace's bases.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "The workspace's roles",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Adds the role to the workspace and to every app, without rules. Rules are set per base on Roles \u0026 rules.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Create a workspace role",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Role",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAppRoleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-roles/sync": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Gives every app the workspace roles it lacks, without rules.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Add missing roles to every app",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-roles/{name}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "From the workspace and every app: users lose it, and each base its rules.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Delete a workspace role",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Role name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "In the workspace and every app. Users keep the role under its new name, and each base its rules.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Rename a workspace role or change its description",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Role name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Changes",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateAppRoleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles"
                         }
                     }
                 }
@@ -9422,6 +9821,156 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserDetail"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-users/{uid}/apps": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "App access: gives the user access to exactly the bases listed (their apps) and takes it from the others. Only bases of the workspace whose API is on.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Set the apps an app user may use",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User ID",
+                        "name": "uid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The full list of base IDs",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserAppsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserDetail"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-users/{uid}/roles": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Makes the user's roles exactly the list given, in every app of the workspace or in the apps in base_ids. The roles in other apps don't change.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Set an app user's roles in every app",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "App user ID",
+                        "name": "uid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Roles",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceUserRolesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserDetail"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-users/{uid}/summary": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Per app of the workspace: whether App access lets the user in, their roles there, and how many tables the rules of their roles let them read and write.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "What an app user can do in each base",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "App user ID",
+                        "name": "uid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserBaseSummary"
+                            }
                         }
                     }
                 }
@@ -10048,6 +10597,10 @@
                 "decided_by": {
                     "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AccessRule"
                 },
+                "no_app_access": {
+                    "description": "NoAppAccess: refused because the user has no access to the app (App access), whatever the rules say",
+                    "type": "boolean"
+                },
                 "reason": {
                     "type": "string"
                 },
@@ -10154,6 +10707,74 @@
                 },
                 "profile_pic": {
                     "$ref": "#/definitions/multipart.FileHeader"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppAccessAppCount": {
+            "type": "object",
+            "properties": {
+                "base_id": {
+                    "type": "string"
+                },
+                "lose": {
+                    "type": "integer"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppAccessImpact": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppAccessAppCount"
+                    }
+                },
+                "lose_all": {
+                    "description": "users who would lose access to every app",
+                    "type": "integer"
+                },
+                "lose_some": {
+                    "description": "users who would lose access to at least one app",
+                    "type": "integer"
+                },
+                "partial": {
+                    "description": "more users than are counted; the numbers are at least these",
+                    "type": "boolean"
+                },
+                "users": {
+                    "description": "users of the workspace looked at",
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppAccessJob": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "description": "when it last changed",
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "state": {
+                    "description": "running, done or failed",
+                    "type": "string"
+                },
+                "target": {
+                    "description": "the App access value set when it is done",
+                    "type": "string"
+                },
+                "users": {
+                    "description": "users handled so far",
+                    "type": "integer"
                 }
             }
         },
@@ -10362,6 +10983,10 @@
                 "first_name": {
                     "type": "string"
                 },
+                "has_access": {
+                    "description": "HasAccess: the user was given access to the base asked for (App access); only with base_id",
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -10384,9 +11009,83 @@
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.AppUserApp": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "type": "boolean"
+                },
+                "base_id": {
+                    "type": "string"
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppUserAppsRequest": {
+            "type": "object",
+            "properties": {
+                "base_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.AppUserBaseSummary": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "description": "App access lets them use the app",
+                    "type": "boolean"
+                },
+                "base_id": {
+                    "type": "string"
+                },
+                "own": {
+                    "type": "boolean"
+                },
+                "read_only": {
+                    "type": "integer"
+                },
+                "read_write": {
+                    "description": "Tables they may read and write, and read only. Own: some of it is their own rows only.",
+                    "type": "integer"
+                },
+                "roles": {
+                    "description": "their custom roles there",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.AppUserDetail": {
             "type": "object",
             "properties": {
+                "app_access": {
+                    "description": "AppAccess is the workspace's setting, so a screen can tell whether access matters (every_app: it doesn't)",
+                    "type": "string"
+                },
+                "apps": {
+                    "description": "Apps lists every app of the workspace that is on, and whether the user was given access to it",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserApp"
+                    }
+                },
                 "attributes": {
                     "type": "object",
                     "additionalProperties": {
@@ -10407,6 +11106,10 @@
                 },
                 "first_name": {
                     "type": "string"
+                },
+                "has_access": {
+                    "description": "HasAccess: the user was given access to the base asked for (App access); only with base_id",
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "string"
@@ -11224,6 +11927,12 @@
                 },
                 "base_id": {
                     "type": "string"
+                },
+                "base_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "email": {
                     "type": "string"
@@ -12469,6 +13178,17 @@
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.RoleBase": {
+            "type": "object",
+            "properties": {
+                "base_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.RuleCell": {
             "type": "object",
             "properties": {
@@ -13134,6 +13854,29 @@
                 "access_token_minutes": {
                     "type": "integer"
                 },
+                "allowed_origins": {
+                    "description": "Settings moved from each base. Sending any of them saves all three for the workspace (the ones left out\nkeep the values shown), and from then on they apply to every base.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "anonymous_for_signed_in": {
+                    "type": "boolean"
+                },
+                "app_access": {
+                    "description": "AppAccess changes who may use each app. A stricter value with GiveCurrentUsersAccess first gives every\ncurrent user access to every app (a background job), then switches; without it, it switches at once.",
+                    "type": "string"
+                },
+                "default_roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "give_current_users_access": {
+                    "type": "boolean"
+                },
                 "invite_link_days": {
                     "description": "1 to 30",
                     "type": "integer"
@@ -13649,11 +14392,88 @@
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppAuth": {
+            "type": "object",
+            "properties": {
+                "bases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceBase"
+                    }
+                },
+                "configured": {
+                    "description": "the server has a login service",
+                    "type": "boolean"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "realm_id": {
+                    "type": "string"
+                },
+                "state": {
+                    "description": "the workspace's app login: on, off, enabling or failed",
+                    "type": "string"
+                },
+                "workspace_id": {
+                    "type": "string"
+                },
+                "workspace_title": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.WorkspaceBase": {
+            "type": "object",
+            "properties": {
+                "api_on": {
+                    "type": "boolean"
+                },
+                "app_login": {
+                    "description": "on, off, enabling or failed",
+                    "type": "string"
+                },
+                "base_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.WorkspaceLoginSettings": {
             "type": "object",
             "properties": {
+                "access_job": {
+                    "description": "AccessJob is the last \"give current users access\" run, while one is known",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppAccessJob"
+                        }
+                    ]
+                },
                 "access_token_minutes": {
                     "type": "integer"
+                },
+                "allowed_origins": {
+                    "description": "Settings moved from each base: they apply to every base once saved here (SharedSaved). Until then each\nbase keeps its own, and these are what saving would set: the origins of every base (none, so every\norigin, if a base that is on has none), the default roles every base has, and Anonymous for signed-in\nusers only if every base has it.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "anonymous_for_signed_in": {
+                    "type": "boolean"
+                },
+                "app_access": {
+                    "description": "AppAccess is who may use each app: every_app, with_role or chosen",
+                    "type": "string"
+                },
+                "default_roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "invite_link_days": {
                     "type": "integer"
@@ -13683,6 +14503,9 @@
                 },
                 "session_days": {
                     "type": "integer"
+                },
+                "shared_saved": {
+                    "type": "boolean"
                 },
                 "signup_enabled": {
                     "type": "boolean"
@@ -13837,6 +14660,50 @@
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.WorkspaceRole": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "missing": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RoleBase"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RoleBase"
+                    }
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRole"
+                    }
+                },
+                "unreachable": {
+                    "description": "Unreachable: apps whose roles could not be read just now",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RoleBase"
+                    }
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.WorkspaceUpdate": {
             "type": "object",
             "properties": {
@@ -13864,6 +14731,24 @@
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.WorkspaceUserRolesRequest": {
+            "type": "object",
+            "properties": {
+                "base_ids": {
+                    "description": "empty: every app of the workspace",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

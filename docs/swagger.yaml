@@ -71,6 +71,10 @@ definitions:
         type: boolean
       decided_by:
         $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AccessRule'
+      no_app_access:
+        description: 'NoAppAccess: refused because the user has no access to the app
+          (App access), whatever the rules say'
+        type: boolean
       reason:
         type: string
       sample:
@@ -142,6 +146,53 @@ definitions:
         $ref: '#/definitions/multipart.FileHeader'
     required:
     - email
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.AppAccessAppCount:
+    properties:
+      base_id:
+        type: string
+      lose:
+        type: integer
+      title:
+        type: string
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.AppAccessImpact:
+    properties:
+      apps:
+        items:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppAccessAppCount'
+        type: array
+      lose_all:
+        description: users who would lose access to every app
+        type: integer
+      lose_some:
+        description: users who would lose access to at least one app
+        type: integer
+      partial:
+        description: more users than are counted; the numbers are at least these
+        type: boolean
+      users:
+        description: users of the workspace looked at
+        type: integer
+      value:
+        type: string
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.AppAccessJob:
+    properties:
+      at:
+        description: when it last changed
+        type: string
+      error:
+        type: string
+      state:
+        description: running, done or failed
+        type: string
+      target:
+        description: the App access value set when it is done
+        type: string
+      users:
+        description: users handled so far
+        type: integer
     type: object
   github_com_aptlogica_sereni-base_internal_dto.AppAuthStatus:
     properties:
@@ -285,6 +336,10 @@ definitions:
         type: boolean
       first_name:
         type: string
+      has_access:
+        description: 'HasAccess: the user was given access to the base asked for (App
+          access); only with base_id'
+        type: boolean
       id:
         type: string
       last_name:
@@ -300,8 +355,61 @@ definitions:
       status:
         type: string
     type: object
+  github_com_aptlogica_sereni-base_internal_dto.AppUserApp:
+    properties:
+      access:
+        type: boolean
+      base_id:
+        type: string
+      roles:
+        items:
+          type: string
+        type: array
+      title:
+        type: string
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.AppUserAppsRequest:
+    properties:
+      base_ids:
+        items:
+          type: string
+        type: array
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.AppUserBaseSummary:
+    properties:
+      access:
+        description: App access lets them use the app
+        type: boolean
+      base_id:
+        type: string
+      own:
+        type: boolean
+      read_only:
+        type: integer
+      read_write:
+        description: 'Tables they may read and write, and read only. Own: some of
+          it is their own rows only.'
+        type: integer
+      roles:
+        description: their custom roles there
+        items:
+          type: string
+        type: array
+      title:
+        type: string
+    type: object
   github_com_aptlogica_sereni-base_internal_dto.AppUserDetail:
     properties:
+      app_access:
+        description: 'AppAccess is the workspace''s setting, so a screen can tell
+          whether access matters (every_app: it doesn''t)'
+        type: string
+      apps:
+        description: Apps lists every app of the workspace that is on, and whether
+          the user was given access to it
+        items:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserApp'
+        type: array
       attributes:
         additionalProperties:
           items:
@@ -316,6 +424,10 @@ definitions:
         type: boolean
       first_name:
         type: string
+      has_access:
+        description: 'HasAccess: the user was given access to the base asked for (App
+          access); only with base_id'
+        type: boolean
       id:
         type: string
       last_email:
@@ -876,6 +988,10 @@ definitions:
         type: object
       base_id:
         type: string
+      base_ids:
+        items:
+          type: string
+        type: array
       email:
         type: string
       first_name:
@@ -1754,6 +1870,13 @@ definitions:
     - new_password
     - token
     type: object
+  github_com_aptlogica_sereni-base_internal_dto.RoleBase:
+    properties:
+      base_id:
+        type: string
+      title:
+        type: string
+    type: object
   github_com_aptlogica_sereni-base_internal_dto.RuleCell:
     properties:
       read:
@@ -2215,6 +2338,26 @@ definitions:
     properties:
       access_token_minutes:
         type: integer
+      allowed_origins:
+        description: |-
+          Settings moved from each base. Sending any of them saves all three for the workspace (the ones left out
+          keep the values shown), and from then on they apply to every base.
+        items:
+          type: string
+        type: array
+      anonymous_for_signed_in:
+        type: boolean
+      app_access:
+        description: |-
+          AppAccess changes who may use each app. A stricter value with GiveCurrentUsersAccess first gives every
+          current user access to every app (a background job), then switches; without it, it switches at once.
+        type: string
+      default_roles:
+        items:
+          type: string
+        type: array
+      give_current_users_access:
+        type: boolean
       invite_link_days:
         description: 1 to 30
         type: integer
@@ -2565,10 +2708,66 @@ definitions:
       title:
         type: string
     type: object
+  github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppAuth:
+    properties:
+      bases:
+        items:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceBase'
+        type: array
+      configured:
+        description: the server has a login service
+        type: boolean
+      last_error:
+        type: string
+      realm_id:
+        type: string
+      state:
+        description: 'the workspace''s app login: on, off, enabling or failed'
+        type: string
+      workspace_id:
+        type: string
+      workspace_title:
+        type: string
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.WorkspaceBase:
+    properties:
+      api_on:
+        type: boolean
+      app_login:
+        description: on, off, enabling or failed
+        type: string
+      base_id:
+        type: string
+      title:
+        type: string
+    type: object
   github_com_aptlogica_sereni-base_internal_dto.WorkspaceLoginSettings:
     properties:
+      access_job:
+        allOf:
+        - $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppAccessJob'
+        description: AccessJob is the last "give current users access" run, while
+          one is known
       access_token_minutes:
         type: integer
+      allowed_origins:
+        description: |-
+          Settings moved from each base: they apply to every base once saved here (SharedSaved). Until then each
+          base keeps its own, and these are what saving would set: the origins of every base (none, so every
+          origin, if a base that is on has none), the default roles every base has, and Anonymous for signed-in
+          users only if every base has it.
+        items:
+          type: string
+        type: array
+      anonymous_for_signed_in:
+        type: boolean
+      app_access:
+        description: 'AppAccess is who may use each app: every_app, with_role or chosen'
+        type: string
+      default_roles:
+        items:
+          type: string
+        type: array
       invite_link_days:
         type: integer
       lockout_failures:
@@ -2589,6 +2788,8 @@ definitions:
         type: string
       session_days:
         type: integer
+      shared_saved:
+        type: boolean
       signup_enabled:
         type: boolean
       templates:
@@ -2692,6 +2893,35 @@ definitions:
       title:
         type: string
     type: object
+  github_com_aptlogica_sereni-base_internal_dto.WorkspaceRole:
+    properties:
+      default:
+        type: boolean
+      description:
+        type: string
+      missing:
+        items:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.RoleBase'
+        type: array
+      name:
+        type: string
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles:
+    properties:
+      apps:
+        items:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.RoleBase'
+        type: array
+      roles:
+        items:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRole'
+        type: array
+      unreachable:
+        description: 'Unreachable: apps whose roles could not be read just now'
+        items:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.RoleBase'
+        type: array
+    type: object
   github_com_aptlogica_sereni-base_internal_dto.WorkspaceUpdate:
     properties:
       description:
@@ -2711,6 +2941,18 @@ definitions:
         type: string
       title:
         type: string
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.WorkspaceUserRolesRequest:
+    properties:
+      base_ids:
+        description: 'empty: every app of the workspace'
+        items:
+          type: string
+        type: array
+      roles:
+        items:
+          type: string
+        type: array
     type: object
   github_com_aptlogica_sereni-base_internal_models.ErrorDetail:
     properties:
@@ -3872,6 +4114,10 @@ paths:
             $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseAPIResponse'
         "404":
           description: Base not found
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse'
+        "409":
+          description: App login is off for this workspace
           schema:
             $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse'
         "500":
@@ -8723,7 +8969,139 @@ paths:
       summary: Update workspace metadata
       tags:
       - Admin Workspace
+  /workspace/{id}/app-auth:
+    delete:
+      description: 'Disables the workspace''s realm in the login service: app users
+        can''t sign in and every base API of the workspace refuses requests, secret
+        keys included. Users, roles, rules, settings and each base''s switch are kept.
+        Owner and co-owner only.'
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppAuth'
+        "502":
+          description: The login service refused or could not be reached
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Turn off app login for the workspace
+      tags:
+      - Developer
+    get:
+      description: The workspace's app login and, for each base, whether its API and
+        app login are on.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppAuth'
+      security:
+      - BearerAuth: []
+      summary: Workspace Developer status
+      tags:
+      - Developer
+    post:
+      description: 'Creates the workspace''s realm in the login service, without any
+        application: each base adds its own when its API is turned on. A workspace
+        turned on before keeps its saved settings. Safe to repeat. Owner and co-owner
+        only.'
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppAuth'
+        "502":
+          description: The login service refused or could not be reached
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse'
+        "503":
+          description: App login is not configured on this server
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Turn on app login for the workspace
+      tags:
+      - Developer
+  /workspace/{id}/app-auth/app-access/impact:
+    get:
+      description: Counts, per app, the users who would lose access with value (with_role
+        or chosen). Reads at most 2,000 users; past that, partial is true and the
+        counts are "at least".
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: every_app, with_role or chosen
+        in: query
+        name: value
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppAccessImpact'
+      security:
+      - BearerAuth: []
+      summary: Who a stricter App access would lock out
+      tags:
+      - Developer
   /workspace/{id}/app-auth/settings:
+    get:
+      description: Sign-in, password, session, email and profile settings of every
+        app of the workspace, App access, and the settings moved from each base (allowed
+        origins, default roles, Anonymous for signed-in users). Until shared_saved,
+        each base keeps its own of the last three and these are what saving would
+        set.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceLoginSettings'
+      security:
+      - BearerAuth: []
+      summary: Workspace Login settings
+      tags:
+      - Developer
     patch:
       consumes:
       - application/json
@@ -8752,6 +9130,140 @@ paths:
       security:
       - BearerAuth: []
       summary: Change the workspace's login settings
+      tags:
+      - Developer
+  /workspace/{id}/app-roles:
+    get:
+      description: One list of roles for every app of the workspace. Missing lists
+        the apps that don't have a role yet. The first call copies in the roles of
+        the workspace's bases.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles'
+      security:
+      - BearerAuth: []
+      summary: The workspace's roles
+      tags:
+      - Developer
+    post:
+      consumes:
+      - application/json
+      description: Adds the role to the workspace and to every app, without rules.
+        Rules are set per base on Roles & rules.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Role
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAppRoleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles'
+      security:
+      - BearerAuth: []
+      summary: Create a workspace role
+      tags:
+      - Developer
+  /workspace/{id}/app-roles/{name}:
+    delete:
+      description: 'From the workspace and every app: users lose it, and each base
+        its rules.'
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Role name
+        in: path
+        name: name
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles'
+      security:
+      - BearerAuth: []
+      summary: Delete a workspace role
+      tags:
+      - Developer
+    patch:
+      consumes:
+      - application/json
+      description: In the workspace and every app. Users keep the role under its new
+        name, and each base its rules.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Role name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Changes
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateAppRoleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles'
+      security:
+      - BearerAuth: []
+      summary: Rename a workspace role or change its description
+      tags:
+      - Developer
+  /workspace/{id}/app-roles/sync:
+    post:
+      description: Gives every app the workspace roles it lacks, without rules.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceRoles'
+      security:
+      - BearerAuth: []
+      summary: Add missing roles to every app
       tags:
       - Developer
   /workspace/{id}/app-users:
@@ -8947,6 +9459,107 @@ paths:
       security:
       - BearerAuth: []
       summary: Run an action on an app user
+      tags:
+      - Developer
+  /workspace/{id}/app-users/{uid}/apps:
+    put:
+      consumes:
+      - application/json
+      description: 'App access: gives the user access to exactly the bases listed
+        (their apps) and takes it from the others. Only bases of the workspace whose
+        API is on.'
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User ID
+        in: path
+        name: uid
+        required: true
+        type: string
+      - description: The full list of base IDs
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserAppsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserDetail'
+      security:
+      - BearerAuth: []
+      summary: Set the apps an app user may use
+      tags:
+      - Developer
+  /workspace/{id}/app-users/{uid}/roles:
+    put:
+      consumes:
+      - application/json
+      description: Makes the user's roles exactly the list given, in every app of
+        the workspace or in the apps in base_ids. The roles in other apps don't change.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: App user ID
+        in: path
+        name: uid
+        required: true
+        type: string
+      - description: Roles
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceUserRolesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserDetail'
+      security:
+      - BearerAuth: []
+      summary: Set an app user's roles in every app
+      tags:
+      - Developer
+  /workspace/{id}/app-users/{uid}/summary:
+    get:
+      description: 'Per app of the workspace: whether App access lets the user in,
+        their roles there, and how many tables the rules of their roles let them read
+        and write.'
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: App user ID
+        in: path
+        name: uid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AppUserBaseSummary'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: What an app user can do in each base
       tags:
       - Developer
   /workspace/{id}/bases:

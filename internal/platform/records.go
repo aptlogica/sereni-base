@@ -29,6 +29,7 @@ import (
 	responseConst "github.com/aptlogica/sereni-base/internal/utils/response/constants"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const (
@@ -809,6 +810,11 @@ func (a *API) runList(c *gin.Context, tc *tableContext, params url.Values) {
 		fail(err)
 		return
 	}
+	// A caller limited to own rows lists, and counts, only those
+	if opts.filters, err = a.withOwner(ctx, tc.table, opts.filters); err != nil {
+		fail(err)
+		return
+	}
 	expand, err := a.parseExpand(ctx, tc, params["expand"]...)
 	if err != nil {
 		fail(err)
@@ -885,6 +891,14 @@ func (a *API) readRecord(ctx context.Context, tc *tableContext, rowKey string) (
 	where, args, err := k.cols.PredicateFor("t", rowKey, 1)
 	if err != nil {
 		return nil, notFoundErr
+	}
+	// Someone else's row is not found for a caller limited to own rows
+	if userID, own := ownerOf(ctx); own {
+		if err := a.ensureOwnerColumn(ctx, tc.table); err != nil {
+			return nil, err
+		}
+		args = append(args, userID)
+		where = fmt.Sprintf("(%s) AND t.%s = $%d", where, pq.QuoteIdentifier(OwnerColumn), len(args))
 	}
 	rows, err := a.queryRows(ctx, fmt.Sprintf(`SELECT row_to_json(t)::text FROM %s AS t WHERE %s`, a.recordsTable(tc.table), where), args...)
 	if err != nil {
@@ -1477,6 +1491,16 @@ func (a *API) createRecords(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	// The records of a caller limited to own rows are theirs
+	if userID, own := ownerOf(c.Request.Context()); own {
+		if err := a.ensureOwnerColumn(c.Request.Context(), tc.table); err != nil {
+			respondError(c, err)
+			return
+		}
+		for _, v := range values {
+			v[OwnerColumn] = userID
+		}
+	}
 	rows, err := a.records.CreateRecordsForAPI(c.Request.Context(), a.schema, model, values)
 	if err != nil {
 		respondError(c, writeError(err, func(int) string { return "" }))
@@ -1541,6 +1565,13 @@ func (a *API) updateRecord(c *gin.Context) {
 	model, err := modelOf(tc.table)
 	if err != nil {
 		respondError(c, err)
+		return
+	}
+	if missing, err := a.notOwned(c.Request.Context(), tc, []string{id}); err != nil {
+		respondError(c, err)
+		return
+	} else if len(missing) > 0 {
+		respondError(c, notFound(fmt.Sprintf("No record %s.", pathRef(c).label())))
 		return
 	}
 	rows, err := a.records.UpdateRecordsForAPI(c.Request.Context(), a.schema, model, []dto.APIRecordUpdate{{RowID: id, Values: w.values}})
@@ -1627,6 +1658,17 @@ func (a *API) updateRecords(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	if missing, err := a.notOwned(c.Request.Context(), tc, ids); err != nil {
+		respondError(c, err)
+		return
+	} else if len(missing) > 0 {
+		details := make([]ErrorDetail, len(missing))
+		for i, at := range missing {
+			details[i] = ErrorDetail{ID: refs[at].label(), Issue: "no record with this ID or key"}
+		}
+		respondError(c, NewError(CodeNotFound, "Some records don't exist. Nothing was changed.", details...))
+		return
+	}
 	rows, err := a.records.UpdateRecordsForAPI(c.Request.Context(), a.schema, model, updates)
 	if err != nil {
 		respondError(c, writeError(err, func(i int) string { return refs[i].label() }))
@@ -1658,6 +1700,15 @@ func (a *API) deleteIDs(c *gin.Context, tc *tableContext, ids []string, refs []s
 		for _, row := range rows {
 			keyOf[pk.rowKey(row)] = pk.keyValues(row, fieldKeys(tc.fields, false))
 		}
+	}
+	if notOwned, err := a.notOwned(c.Request.Context(), tc, ids); err != nil {
+		return nil, err
+	} else if len(notOwned) > 0 {
+		details := make([]ErrorDetail, len(notOwned))
+		for i, at := range notOwned {
+			details[i] = ErrorDetail{ID: refs[at], Issue: "no record with this ID or key"}
+		}
+		return nil, NewError(CodeNotFound, "Some records don't exist. Nothing was deleted.", details...)
 	}
 	missing, err := a.records.DeleteRecordsForAPI(c.Request.Context(), a.schema, model, ids)
 	if err != nil {

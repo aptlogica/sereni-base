@@ -14,12 +14,14 @@ var AppAuthError = struct {
 	EnableFailed   ResponseCode
 	NotOn          ResponseCode
 	PublicIDFailed ResponseCode
+	WorkspaceOff   ResponseCode
 }{
 	NotConfigured:  "APA_1001",
 	Unavailable:    "APA_1002",
 	EnableFailed:   "APA_1003",
 	NotOn:          "APA_1004",
 	PublicIDFailed: "APA_1005",
+	WorkspaceOff:   "APA_1006",
 }
 
 var AppAuthErrorCodes = map[ResponseCode]MetaResponse{
@@ -47,6 +49,11 @@ var AppAuthErrorCodes = map[ResponseCode]MetaResponse{
 		HTTPStatus:  http.StatusInternalServerError,
 		Message:     "App login could not be turned on",
 		Description: "No unused workspace login ID was found after several attempts; try again",
+	},
+	AppAuthError.WorkspaceOff: {
+		HTTPStatus:  http.StatusConflict,
+		Message:     "App login is off for this workspace",
+		Description: "Turn it on in the workspace's Developer first; then each base can turn its API on",
 	},
 }
 

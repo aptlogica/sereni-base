@@ -100,6 +100,7 @@ var errorMappings = []ErrorMappingEntry{
 	{app_errors.AppAuthUnavailable, AppAuthError.Unavailable},
 	{app_errors.AppAuthEnableFailed, AppAuthError.EnableFailed},
 	{app_errors.AppAuthNotOn, AppAuthError.NotOn},
+	{app_errors.WorkspaceAppAuthOff, AppAuthError.WorkspaceOff},
 	{app_errors.WorkspaceAuthPublicIDFailed, AppAuthError.PublicIDFailed},
 
 	// base management

@@ -36,6 +36,13 @@ func SeedAPIBases(repo *pkg.DatabaseService, slugs string) {
 			fmt.Printf("⚠ Warning: public API seed: no workspace with slug %q\n", slug)
 			continue
 		}
+		var realmStatus string
+		_ = repo.DB.QueryRow(fmt.Sprintf(`SELECT status FROM %s WHERE workspace_id = $1`,
+			tenant.WorkspaceAuthRealm{}.TableName(appConstant.MasterDatabase)), workspaceID).Scan(&realmStatus)
+		if realmStatus == tenant.AppAuthStatusOff {
+			fmt.Printf("⚠ Warning: public API seed: app login is off for workspace %q; its bases are left as they are\n", slug)
+			continue
+		}
 		rows, err := repo.DB.Query(fmt.Sprintf(
 			`SELECT id::text, COALESCE(title, '') FROM %s WHERE workspace_id::text = $1 AND COALESCE(status, 'active') = 'active' ORDER BY created_time, id`,
 			tenant.Base{}.TableName(appConstant.MasterDatabase)), workspaceID)

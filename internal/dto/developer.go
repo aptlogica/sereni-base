@@ -80,6 +80,45 @@ type WorkspaceLoginSettings struct {
 	AccessTokenMinutes       int             `json:"access_token_minutes"`
 	Templates                []EmailTemplate `json:"templates"`
 	UserProfile              UserProfile     `json:"user_profile"`
+	// AppAccess is who may use each app: every_app, with_role or chosen
+	AppAccess string `json:"app_access"`
+	// AccessJob is the last "give current users access" run, while one is known
+	AccessJob *AppAccessJob `json:"access_job,omitempty"`
+	// Settings moved from each base: they apply to every base once saved here (SharedSaved). Until then each
+	// base keeps its own, and these are what saving would set: the origins of every base (none, so every
+	// origin, if a base that is on has none), the default roles every base has, and Anonymous for signed-in
+	// users only if every base has it.
+	AllowedOrigins       []string `json:"allowed_origins"`
+	DefaultRoles         []string `json:"default_roles"`
+	AnonymousForSignedIn bool     `json:"anonymous_for_signed_in"`
+	SharedSaved          bool     `json:"shared_saved"`
+}
+
+// AppAccessJob gives every current user access to every app, then switches App access to Target. It can be
+// started again safely: users who have access already are skipped.
+type AppAccessJob struct {
+	State  string     `json:"state"`  // running, done or failed
+	Target string     `json:"target"` // the App access value set when it is done
+	Users  int        `json:"users"`  // users handled so far
+	Error  string     `json:"error,omitempty"`
+	At     *time.Time `json:"at,omitempty"` // when it last changed
+}
+
+// AppAccessImpact says who would lose access to each app with a stricter App access value
+type AppAccessImpact struct {
+	Value    string              `json:"value"`
+	Apps     []AppAccessAppCount `json:"apps"`
+	Users    int                 `json:"users"`     // users of the workspace looked at
+	Partial  bool                `json:"partial"`   // more users than are counted; the numbers are at least these
+	LoseAll  int                 `json:"lose_all"`  // users who would lose access to every app
+	LoseSome int                 `json:"lose_some"` // users who would lose access to at least one app
+}
+
+// AppAccessAppCount is one app (base) and how many users would lose access to it
+type AppAccessAppCount struct {
+	BaseID string `json:"base_id"`
+	Title  string `json:"title"`
+	Lose   int    `json:"lose"`
 }
 
 // EmailTemplate is one of the emails sent to app users. Custom is false while the built-in text is used.
@@ -133,6 +172,15 @@ type UpdateWorkspaceLoginSettings struct {
 	AccessTokenMinutes       *int                  `json:"access_token_minutes"`
 	Templates                []EmailTemplateUpdate `json:"templates"`
 	UserProfile              *UserProfile          `json:"user_profile"`
+	// AppAccess changes who may use each app. A stricter value with GiveCurrentUsersAccess first gives every
+	// current user access to every app (a background job), then switches; without it, it switches at once.
+	AppAccess              *string `json:"app_access"`
+	GiveCurrentUsersAccess bool    `json:"give_current_users_access"`
+	// Settings moved from each base. Sending any of them saves all three for the workspace (the ones left out
+	// keep the values shown), and from then on they apply to every base.
+	AllowedOrigins       *[]string `json:"allowed_origins"`
+	DefaultRoles         *[]string `json:"default_roles"`
+	AnonymousForSignedIn *bool     `json:"anonymous_for_signed_in"`
 }
 
 // EmailTemplateUpdate sets a template; Reset goes back to the built-in text
@@ -227,6 +275,8 @@ type AppUser struct {
 	CreatedAt     *time.Time          `json:"created_at,omitempty"`
 	// Roles on the base asked for (base_id), when one was
 	Roles []string `json:"roles,omitempty"`
+	// HasAccess: the user was given access to the base asked for (App access); only with base_id
+	HasAccess *bool `json:"has_access,omitempty"`
 }
 
 // AppUserPage is one page of app users
@@ -243,6 +293,41 @@ type AppUserDetail struct {
 	Sessions []AppUserSession `json:"sessions"`
 	// LastEmail is the newest email sent to the user, while it is remembered (sent: 7 days, failed: 30 days)
 	LastEmail *AppUserEmail `json:"last_email,omitempty"`
+	// Apps lists every app of the workspace that is on, and whether the user was given access to it
+	Apps []AppUserApp `json:"apps"`
+	// AppAccess is the workspace's setting, so a screen can tell whether access matters (every_app: it doesn't)
+	AppAccess string `json:"app_access"`
+}
+
+// AppUserApp is one app (base) of the workspace, the user's access to it and the roles they hold there
+type AppUserApp struct {
+	BaseID string   `json:"base_id"`
+	Title  string   `json:"title"`
+	Access bool     `json:"access"`
+	Roles  []string `json:"roles"`
+}
+
+// AppUserBaseSummary is what a user can do in one app (base), from the rules of the roles they hold there
+type AppUserBaseSummary struct {
+	BaseID string   `json:"base_id"`
+	Title  string   `json:"title"`
+	Access bool     `json:"access"` // App access lets them use the app
+	Roles  []string `json:"roles"`  // their custom roles there
+	// Tables they may read and write, and read only. Own: some of it is their own rows only.
+	ReadWrite int  `json:"read_write"`
+	ReadOnly  int  `json:"read_only"`
+	Own       bool `json:"own"`
+}
+
+// WorkspaceUserRolesRequest sets a user's roles (the full list) in every app, or in the apps listed
+type WorkspaceUserRolesRequest struct {
+	Roles   []string `json:"roles"`
+	BaseIDs []string `json:"base_ids"` // empty: every app of the workspace
+}
+
+// AppUserAppsRequest sets the apps a user has access to (the full list of base IDs)
+type AppUserAppsRequest struct {
+	BaseIDs []string `json:"base_ids"`
 }
 
 // AppUserEmail says what became of an email
@@ -261,7 +346,8 @@ type AppUserSession struct {
 	ThisBase     bool       `json:"this_base"`
 }
 
-// CreateAppUserRequest adds a user (password) or invites one (invite email). Roles are for BaseID.
+// CreateAppUserRequest adds a user (password) or invites one (invite email). With BaseID, roles are for that
+// base and the user gets access to it. Without it, roles are given in every app and access to the apps in BaseIDs.
 type CreateAppUserRequest struct {
 	Email      string              `json:"email" binding:"required"`
 	FirstName  string              `json:"first_name"`
@@ -270,6 +356,7 @@ type CreateAppUserRequest struct {
 	Password   string              `json:"password"`
 	Invite     bool                `json:"invite"`
 	BaseID     string              `json:"base_id"`
+	BaseIDs    []string            `json:"base_ids"`
 	Roles      []string            `json:"roles"`
 }
 
@@ -284,6 +371,50 @@ type UpdateAppUserRequest struct {
 // AppUserRolesRequest sets a user's roles on a base (the full list)
 type AppUserRolesRequest struct {
 	Roles []string `json:"roles"`
+}
+
+// ---- Workspace Developer ----
+
+// WorkspaceAppAuth is the workspace Developer: app login of the workspace and each base
+type WorkspaceAppAuth struct {
+	WorkspaceID    string          `json:"workspace_id"`
+	WorkspaceTitle string          `json:"workspace_title"`
+	Configured     bool            `json:"configured"` // the server has a login service
+	State          string          `json:"state"`      // the workspace's app login: on, off, enabling or failed
+	RealmID        string          `json:"realm_id,omitempty"`
+	LastError      string          `json:"last_error,omitempty"`
+	Bases          []WorkspaceBase `json:"bases"`
+}
+
+// WorkspaceBase is a base of the workspace: its API and its app login
+type WorkspaceBase struct {
+	BaseID   string `json:"base_id"`
+	Title    string `json:"title"`
+	APIOn    bool   `json:"api_on"`
+	AppLogin string `json:"app_login"` // on, off, enabling or failed
+}
+
+// WorkspaceRole is a role of the workspace's app users. Missing lists the apps that don't have it yet; Sync
+// adds it there, without rules.
+type WorkspaceRole struct {
+	Name        string     `json:"name"`
+	Description string     `json:"description,omitempty"`
+	Default     bool       `json:"default"`
+	Missing     []RoleBase `json:"missing"`
+}
+
+// RoleBase names a base
+type RoleBase struct {
+	BaseID string `json:"base_id"`
+	Title  string `json:"title"`
+}
+
+// WorkspaceRoles is the workspace's list of roles, and the apps that hold a copy
+type WorkspaceRoles struct {
+	Roles []WorkspaceRole `json:"roles"`
+	Apps  []RoleBase      `json:"apps"`
+	// Unreachable: apps whose roles could not be read just now
+	Unreachable []RoleBase `json:"unreachable"`
 }
 
 // ---- Screen 6: Test as user ----
@@ -305,16 +436,18 @@ type AccessRule struct {
 
 // AccessTestResult is the decision and why
 type AccessTestResult struct {
-	Allowed      bool             `json:"allowed"`
-	Subject      string           `json:"subject"`
-	Table        string           `json:"table"`
-	Action       string           `json:"action"`
-	DecidedBy    *AccessRule      `json:"decided_by,omitempty"`
-	ViaAnonymous bool             `json:"via_anonymous"`
-	WouldAllow   []AccessRule     `json:"would_allow"`
-	Reason       string           `json:"reason,omitempty"`
-	Sample       []map[string]any `json:"sample,omitempty"`
-	SampleNote   string           `json:"sample_note,omitempty"`
+	Allowed      bool        `json:"allowed"`
+	Subject      string      `json:"subject"`
+	Table        string      `json:"table"`
+	Action       string      `json:"action"`
+	DecidedBy    *AccessRule `json:"decided_by,omitempty"`
+	ViaAnonymous bool        `json:"via_anonymous"`
+	// NoAppAccess: refused because the user has no access to the app (App access), whatever the rules say
+	NoAppAccess bool             `json:"no_app_access,omitempty"`
+	WouldAllow  []AccessRule     `json:"would_allow"`
+	Reason      string           `json:"reason,omitempty"`
+	Sample      []map[string]any `json:"sample,omitempty"`
+	SampleNote  string           `json:"sample_note,omitempty"`
 }
 
 // ---- Screen 8: Storage API ----

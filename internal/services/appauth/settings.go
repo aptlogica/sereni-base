@@ -234,6 +234,12 @@ func (s *service) workspaceLoginSettings(ctx context.Context, st *store, workspa
 	out.VerifyInvitedUsers = row.verifyInvited
 	out.InviteLinkDays, out.VerifyLinkDays, out.ResetLinkHours = row.inviteDays, row.verifyDays, row.resetHours
 	out.Templates = st.templates(ctx, workspaceID)
+	if out.AppAccess, out.AccessJob, err = st.accessState(ctx, workspaceID); err != nil {
+		return dto.WorkspaceLoginSettings{}, err
+	}
+	if err := st.fillShared(ctx, workspaceID, &out); err != nil {
+		return dto.WorkspaceLoginSettings{}, err
+	}
 	return out, nil
 }
 
@@ -317,6 +323,16 @@ func (s *service) UpdateWorkspaceLoginSettings(ctx context.Context, schemaName, 
 	if err != nil {
 		return dto.WorkspaceLoginSettings{}, err
 	}
+	changeAccess := req.AppAccess != nil && *req.AppAccess != current.AppAccess
+	if (changeAccess || req.GiveCurrentUsersAccess) && current.AccessJob != nil && current.AccessJob.State == accessJobRunning {
+		return dto.WorkspaceLoginSettings{}, refused(http.StatusConflict, "access_job_running",
+			"Current users are still being given access. Change App access when that is done.")
+	}
+	if req.AppAccess != nil && *req.AppAccess == AppAccessWithRole && changeAccess {
+		if err := s.checkWithRole(ctx, st, workspaceID, realm); err != nil {
+			return dto.WorkspaceLoginSettings{}, err
+		}
+	}
 	patch := realmPatch(req, current)
 	if len(patch) > 0 {
 		if _, err := s.auth.UpdateRealm(ctx, realm, sereniauth.UpdateRealmRequest{Settings: patch}); err != nil {
@@ -352,6 +368,14 @@ func (s *service) UpdateWorkspaceLoginSettings(ctx context.Context, schemaName, 
 			return dto.WorkspaceLoginSettings{}, app_errors.LogDatabaseError(err, "failed to save email template")
 		}
 	}
+	if err := s.saveShared(ctx, st, workspaceID, req, current); err != nil {
+		return dto.WorkspaceLoginSettings{}, err
+	}
+	if req.AppAccess != nil && (changeAccess || req.GiveCurrentUsersAccess) {
+		if err := s.changeAppAccess(ctx, st, workspaceID, current.AppAccess, *req.AppAccess, req.GiveCurrentUsersAccess); err != nil {
+			return dto.WorkspaceLoginSettings{}, err
+		}
+	}
 	return s.workspaceLoginSettings(ctx, st, workspaceID)
 }
 
@@ -384,6 +408,10 @@ func validateWorkspaceSettings(req dto.UpdateWorkspaceLoginSettings) error {
 		return bad("invalid_link_lifetime", "Email verification links work for 1 to 30 days.")
 	case req.ResetLinkHours != nil && (*req.ResetLinkHours < 1 || *req.ResetLinkHours > 72):
 		return bad("invalid_link_lifetime", "Password reset links work for 1 to 72 hours.")
+	case req.AppAccess != nil && !validAppAccess(*req.AppAccess):
+		return bad("invalid_app_access", "App access is every_app, with_role or chosen.")
+	case req.GiveCurrentUsersAccess && req.AppAccess == nil:
+		return bad("invalid_app_access", "Say which App access to switch to once current users have access.")
 	}
 	for _, t := range req.Templates {
 		known := false
@@ -518,8 +546,20 @@ func profileSettings(p dto.UserProfile) map[string]any {
 // UpdateBaseLoginSettings saves the "this base" settings, and the base's default roles and Anonymous access
 func (s *service) UpdateBaseLoginSettings(ctx context.Context, schemaName, baseID string, req dto.UpdateBaseLoginSettings) (dto.BaseLoginSettings, error) {
 	st := newStore(s.db, schemaName)
-	if _, err := st.base(ctx, baseID); err != nil {
+	base, err := st.base(ctx, baseID)
+	if err != nil {
 		return dto.BaseLoginSettings{}, err
+	}
+	if req.AllowedOrigins != nil || req.DefaultRoles != nil || req.AnonymousForSignedIn != nil {
+		// Once saved for the workspace, these apply to every base: a base's own value would be ignored
+		shared, err := st.sharedSettings(ctx, base.WorkspaceID)
+		if err != nil {
+			return dto.BaseLoginSettings{}, err
+		}
+		if shared.saved() {
+			return dto.BaseLoginSettings{}, refused(http.StatusConflict, "set_for_workspace",
+				"Allowed origins, default roles and Anonymous for signed-in users are set for the whole workspace now. Change them in the workspace's Login settings.")
+		}
 	}
 	v, err := st.baseLoginSettings(ctx, baseID)
 	if err != nil {
@@ -555,7 +595,7 @@ func (s *service) UpdateBaseLoginSettings(ctx context.Context, schemaName, baseI
 			}
 			for _, r := range req.DefaultRoles {
 				switch {
-				case isBuiltinRole(r):
+				case isReservedRole(r):
 					return dto.BaseLoginSettings{}, refused(http.StatusBadRequest, "builtin_role", "Only your own roles can be default roles.")
 				case !known[r]:
 					return dto.BaseLoginSettings{}, refused(http.StatusBadRequest, "role_not_found", fmt.Sprintf("No role %q on this base.", r))

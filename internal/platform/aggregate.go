@@ -172,6 +172,11 @@ func (a *API) aggregateRecords(c *gin.Context) {
 		fail(err)
 		return
 	}
+	// A caller limited to own rows aggregates only those
+	if filters, err = a.withOwner(ctx, tc.table, filters); err != nil {
+		fail(err)
+		return
+	}
 	query, args, err := aggregateSQL(a.recordsTable(tc.table), opts, filters)
 	if err != nil {
 		fail(err)

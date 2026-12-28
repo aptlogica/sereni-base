@@ -38,6 +38,7 @@ func TestAuthorizeFile(t *testing.T) {
 			m, _, auth, _, svc := requestSetup(t)
 			auth.grants = tc.grants
 			expectLoginOn(m)
+			expectAppAccess(m, "every_app")
 			expectLoginSettings(m, "[]", "[]", tc.anonymousToo)
 			access, err := svc.AuthorizeFile(context.Background(), schema, baseID, tc.token, "GET", "/storage/docs/file")
 			if tc.refused {

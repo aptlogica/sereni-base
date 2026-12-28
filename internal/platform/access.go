@@ -35,8 +35,9 @@ type AccessService interface {
 	// CheckKey finds the key among the base's active keys; false when it isn't one
 	CheckKey(ctx context.Context, schemaName, baseID, key string) (KeyAccess, bool, error)
 	// Authorize returns nil when the rules allow the call to the user of token, or to Anonymous when token is
-	// empty. route is relative to the base and names the table by its DB name.
-	Authorize(ctx context.Context, schemaName, baseID, token, method, route string) error
+	// empty. route is relative to the base and names the table by its DB name. With RecordAccess.OwnOnly the
+	// rules allow the call on the user's own rows only, and the API narrows it to them.
+	Authorize(ctx context.Context, schemaName, baseID, token, method, route string) (RecordAccess, error)
 	// AuthorizeFile is Authorize for the files of a storage folder, which have an owner: it says whether the
 	// caller may use all of them or only their own.
 	AuthorizeFile(ctx context.Context, schemaName, baseID, token, method, route string) (FileAccess, error)
@@ -50,10 +51,18 @@ func (a *API) WithAccess(s AccessService) *API {
 	return a
 }
 
+// RecordAccess says which rows of a table the caller may use: all, or with OwnOnly those UserID owns (the
+// rows whose OwnerColumn holds UserID). UserID is set whenever OwnOnly is.
+type RecordAccess struct {
+	OwnOnly bool
+	UserID  string
+}
+
 // caller is who a request is made by
 type caller struct {
 	KeyAccess
-	token string // the app user's access token; empty for Anonymous
+	token string       // the app user's access token; empty for Anonymous
+	rows  RecordAccess // what the rules allow of the table the request addresses
 }
 
 // callerKey holds the caller in the request's context, which every query of the request is made with
@@ -140,9 +149,19 @@ func (a *API) requireRules() gin.HandlerFunc {
 		if method == MethodQuery {
 			method = http.MethodPost // the same call; sereni-auth knows no QUERY method
 		}
-		if err := a.access.Authorize(c.Request.Context(), a.schema, currentBase(c).ID, who.token, method, route); err != nil {
+		rows, err := a.access.Authorize(c.Request.Context(), a.schema, currentBase(c).ID, who.token, method, route)
+		if err != nil {
 			respondError(c, err)
 			return
+		}
+		if rows.OwnOnly {
+			if rows.UserID == "" {
+				// Own rows need someone to own them
+				respondError(c, NewError(CodeForbidden, "The access rules of this base don't allow this."))
+				return
+			}
+			who.rows = rows
+			c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), callerKey{}, who))
 		}
 		c.Next()
 	}
@@ -175,5 +194,15 @@ func (a *API) allowLinkedRead(ctx context.Context, base baseRef, table *tableInf
 	if who.Secret {
 		return nil
 	}
-	return a.access.Authorize(ctx, a.schema, base.ID, who.token, http.MethodGet, "/tables/"+table.Alias+"/records")
+	rows, err := a.access.Authorize(ctx, a.schema, base.ID, who.token, http.MethodGet, "/tables/"+table.Alias+"/records")
+	if err != nil {
+		return err
+	}
+	if rows.OwnOnly {
+		// expand and link filters read the linked table's rows without the owner filter, so they would show
+		// rows of others
+		return NewError(CodeForbidden, fmt.Sprintf(
+			"The access rules give only own rows of %q, so it can't be reached through a link field (expand or a filter on its fields). List its records directly.", table.Title))
+	}
+	return nil
 }
