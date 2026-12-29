@@ -18,8 +18,11 @@ const (
 type SplitTableRequest struct {
 	// Kind is "rows" or "columns"
 	Kind string `json:"kind" binding:"required,oneof=rows columns"`
-	// NewTableTitle is the name of the new table
-	NewTableTitle string `json:"new_table_title" binding:"required"`
+	// NewTableTitle is the name of the new table (3 to 50 characters, not used in the base yet). Left out, the next free
+	// name is generated: "<table> – split 1", "<table> – split 2" ...
+	NewTableTitle string `json:"new_table_title,omitempty"`
+	// NameOnly (preview only): just give or check the name of the new table, without reading any rows
+	NameOnly bool `json:"name_only,omitempty"`
 	// Filter chooses the rows (kind rows): the conditions of a table view filter, joined from first to last
 	Filter *ExportTableFilter `json:"filter,omitempty"`
 	// ColumnIDs are the fields to split off (kind columns)

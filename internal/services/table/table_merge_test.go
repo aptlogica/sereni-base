@@ -129,7 +129,7 @@ func TestMergePreviewRows(t *testing.T) {
 	b.ids = []int64{2}
 	b.in.ColumnMap = map[string]string{fn.ID.String(): name.ID.String(), mob.ID.String(): phone.ID.String()}
 
-	p := &mergePlan{req: dto.MergeTablesRequest{Kind: dto.MergeKindRows, NewTableTitle: " All "}, baseTbl: a, incoming: []*mergeTable{b}, newTable: true,
+	p := &mergePlan{req: dto.MergeTablesRequest{Kind: dto.MergeKindRows, NewTableTitle: "All"}, title: "All", baseTbl: a, incoming: []*mergeTable{b}, newTable: true,
 		rowsMap: map[*mergeTable]map[string]*mergeField{}}
 	p.baseFields()
 	p.rowsMap[b] = p.mapMergeColumns(b, map[string]*mergeField{})

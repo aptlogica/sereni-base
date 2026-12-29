@@ -62,8 +62,12 @@ type MergeTablesRequest struct {
 	Kind string `json:"kind" binding:"required,oneof=rows columns"`
 	// Tables are every table that is merged, this table included (at least two)
 	Tables []MergeTableInput `json:"tables" binding:"required"`
-	// NewTableTitle merges everything into a new table, whose fields are the base table's (this table's)
+	// NewTableTitle is the name of the new table everything is merged into when there is no TargetTableID (3 to 50
+	// characters, not used in the base yet); its fields are the base table's (this table's). Left out, the next free name
+	// is generated: "<table> – merged 1", "<table> – merged 2" ...
 	NewTableTitle string `json:"new_table_title,omitempty"`
+	// NameOnly (preview only): just give or check the name of the new table, without reading any rows
+	NameOnly bool `json:"name_only,omitempty"`
 	// TargetTableID merges into one of Tables instead of a new table; that table is the base and keeps its rows
 	TargetTableID string `json:"target_table_id,omitempty"`
 	// Match (columns merge): how the rows of the two tables are put together (default: by position)

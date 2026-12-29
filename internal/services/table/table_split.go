@@ -26,15 +26,16 @@ import (
 )
 
 const (
-	splitBatchSize      = 1000
-	splitSampleRows     = 100
-	splitMaxTitleLength = 255
+	splitBatchSize  = 1000
+	splitSampleRows = 100
 )
 
 // splitPlan is everything a split needs, worked out before anything is written
 type splitPlan struct {
 	req   dto.SplitTableRequest
 	model tenant.Model
+	// title is the name of the new table: the one asked for, or a generated one
+	title string
 	// live holds the fields of the source that are not deleted, by order; user holds the ones that are not system fields
 	live []dto.ColumnResponse
 	user []dto.ColumnResponse
@@ -104,6 +105,9 @@ func (p *splitPlan) checkFormulasLeftBehind() {
 }
 
 func (s tableManagementService) PreviewSplitTable(ctx context.Context, schemaName, modelID string, req dto.SplitTableRequest) (dto.SplitPreviewResponse, error) {
+	if req.NameOnly {
+		return s.previewSplitName(ctx, schemaName, modelID, req)
+	}
 	plan, err := s.planSplit(ctx, schemaName, modelID, req)
 	if err != nil {
 		return dto.SplitPreviewResponse{}, err
@@ -154,6 +158,24 @@ func (s tableManagementService) SplitTable(ctx context.Context, schemaName, mode
 	return dto.SplitTableResponse{Kind: req.Kind, Count: plan.splitCount(), NewTable: newTable, Warnings: plan.warnings}, nil
 }
 
+// previewSplitName only works out or checks the name of the new table; no rows are read
+func (s tableManagementService) previewSplitName(ctx context.Context, schemaName, modelID string, req dto.SplitTableRequest) (dto.SplitPreviewResponse, error) {
+	model, err := s.modelService.GetModelByID(ctx, schemaName, modelID)
+	if err != nil {
+		return dto.SplitPreviewResponse{}, app_errors.TableNotFound
+	}
+	p := &splitPlan{req: req, model: model}
+	title, problem, err := s.resolveNewTableTitle(ctx, schemaName, model, req.NewTableTitle, newTableWordSplit)
+	if err != nil {
+		return dto.SplitPreviewResponse{}, err
+	}
+	p.title = title
+	if problem != "" {
+		p.fail(problem)
+	}
+	return p.preview(), nil
+}
+
 // planSplit checks the request against the source table and works out what would be split off
 func (s tableManagementService) planSplit(ctx context.Context, schemaName, modelID string, req dto.SplitTableRequest) (*splitPlan, error) {
 	model, err := s.modelService.GetModelByID(ctx, schemaName, modelID)
@@ -180,7 +202,14 @@ func (s tableManagementService) planSplit(ctx context.Context, schemaName, model
 	if model.MM {
 		p.fail("a table that only links two other tables cannot be split")
 	}
-	p.checkTitle(s.otherTableTitles(ctx, schemaName, model))
+	title, problem, err := s.resolveNewTableTitle(ctx, schemaName, model, req.NewTableTitle, newTableWordSplit)
+	if err != nil {
+		return nil, err
+	}
+	p.title = title
+	if problem != "" {
+		p.fail(problem)
+	}
 
 	switch req.Kind {
 	case dto.SplitKindRows:
@@ -218,36 +247,6 @@ func orderOf(c dto.ColumnResponse) float64 {
 		return math.MaxFloat64
 	}
 	return *c.OrderIndex
-}
-
-func (s tableManagementService) otherTableTitles(ctx context.Context, schemaName string, model tenant.Model) []string {
-	tables, err := s.GetModelByBaseID(ctx, schemaName, model.BaseID.String())
-	if err != nil {
-		logger.Get().Warn().Err(err).Msg("Could not list the tables of the base to check the new table name")
-		return nil
-	}
-	titles := make([]string, 0, len(tables))
-	for _, t := range tables {
-		titles = append(titles, t.Model.Title)
-	}
-	return titles
-}
-
-func (p *splitPlan) checkTitle(existing []string) {
-	title := strings.TrimSpace(p.req.NewTableTitle)
-	switch {
-	case title == "":
-		p.fail("Enter a name for the new table.")
-	case len([]rune(title)) > splitMaxTitleLength:
-		p.fail(fmt.Sprintf("The name of the new table is longer than %d characters.", splitMaxTitleLength))
-	default:
-		for _, t := range existing {
-			if strings.EqualFold(strings.TrimSpace(t), title) {
-				p.fail("A table with this name already exists.")
-				return
-			}
-		}
-	}
 }
 
 // readSourceRows reads every row of the source table
@@ -437,7 +436,7 @@ func (p *splitPlan) preview() dto.SplitPreviewResponse {
 		Kind: p.req.Kind, TotalRows: p.totalRows, MatchedRows: p.matchedRows,
 		Errors: nonNil(p.errors), Warnings: nonNil(p.warnings),
 	}
-	t := dto.SplitPreviewTable{Title: strings.TrimSpace(p.req.NewTableTitle), ColumnCount: len(p.chosen), RowCount: p.expectedNewRows(), Columns: []dto.SplitPreviewColumn{}, SampleRows: []map[string]interface{}{}}
+	t := dto.SplitPreviewTable{Title: p.title, ColumnCount: len(p.chosen), RowCount: p.expectedNewRows(), Columns: []dto.SplitPreviewColumn{}, SampleRows: []map[string]interface{}{}}
 	for _, c := range p.chosen {
 		t.Columns = append(t.Columns, dto.SplitPreviewColumn{ID: c.ID.String(), Title: c.Title, UIDT: c.UIDT})
 	}
@@ -471,10 +470,18 @@ func (s tableManagementService) createSplitTable(ctx context.Context, schemaName
 	if p.model.OrderIndex != nil {
 		order = *p.model.OrderIndex + 0.5
 	}
+	// The rows were read since the name was checked, so the names in use are read again
+	title, problem, err := s.resolveNewTableTitle(ctx, schemaName, p.model, p.req.NewTableTitle, newTableWordSplit)
+	if err != nil {
+		return dto.TableResponse{}, nil, err
+	}
+	if problem != "" {
+		return dto.TableResponse{}, nil, &dto.SplitTableError{Problems: []string{problem}}
+	}
 	newTable, err := s.CreateTableWithDefaultsImport(ctx, dto.CreateTableRequest{
 		BaseID:      p.model.BaseID.String(),
 		WorkspaceID: p.model.WorkspaceID.String(),
-		Title:       strings.TrimSpace(p.req.NewTableTitle),
+		Title:       title,
 		Description: descriptionOf(p.model),
 		OrderIndex:  order,
 		CreatedBy:   userID,

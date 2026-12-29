@@ -8,31 +8,6 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestSplitCheckTitle(t *testing.T) {
-	cases := []struct {
-		name     string
-		title    string
-		existing []string
-		wantErr  string
-	}{
-		{"empty", "   ", nil, "Enter a name for the new table."},
-		{"taken, any case", " customers ", []string{"Orders", "Customers"}, "A table with this name already exists."},
-		{"free", "Churned", []string{"Customers"}, ""},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			p := &splitPlan{req: dto.SplitTableRequest{NewTableTitle: c.title}}
-			p.checkTitle(c.existing)
-			if c.wantErr == "" && len(p.errors) != 0 {
-				t.Fatalf("unexpected errors: %v", p.errors)
-			}
-			if c.wantErr != "" && (len(p.errors) != 1 || p.errors[0] != c.wantErr) {
-				t.Fatalf("errors = %v, want [%q]", p.errors, c.wantErr)
-			}
-		})
-	}
-}
-
 func TestSplitIDHelpers(t *testing.T) {
 	if got := joinIDs([]int64{1, 22, 333}); got != "1,22,333" {
 		t.Fatalf("joinIDs = %q", got)
@@ -55,7 +30,7 @@ func TestSplitPlanPreview(t *testing.T) {
 	rows := []map[string]interface{}{{"phone_1": "111"}, {"phone_1": "222"}, {"phone_1": "333"}, {"phone_1": "444"}, {"phone_1": "555"}}
 
 	withData := &splitPlan{
-		req:    dto.SplitTableRequest{Kind: dto.SplitKindColumns, NewTableTitle: " Contacts "},
+		req: dto.SplitTableRequest{Kind: dto.SplitKindColumns, NewTableTitle: "Contacts"}, title: "Contacts",
 		chosen: []dto.ColumnResponse{phone}, rows: rows, ids: []int64{1, 2, 3, 4, 5}, totalRows: 5, matchedRows: 5,
 	}
 	pv := withData.preview()

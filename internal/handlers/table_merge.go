@@ -15,7 +15,7 @@ import (
 )
 
 // @Summary      Preview a table merge
-// @Description  Dry run of a merge: what the target table would hold, with the errors that stop the merge and the warnings about it. Nothing is written.
+// @Description  Dry run of a merge: what the target table would hold, with the errors that stop the merge and the warnings about it. Nothing is written. Without new_table_title and target_table_id the next free name is generated and returned in result.title; with name_only only the name is given or checked.
 // @Tags         Admin Table Column
 // @Accept       json
 // @Produce      json

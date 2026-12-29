@@ -72,7 +72,9 @@ type mergePlan struct {
 	thisID   string
 	// newTable is true when the result is a new table
 	newTable bool
-	fields   []*mergeField
+	// title is the name of the new table: the one asked for, or a generated one
+	title  string
+	fields []*mergeField
 	// rowsMap (rows merge): for an incoming table, the result field of each of its fields, by field id
 	rowsMap map[*mergeTable]map[string]*mergeField
 	// brought (columns merge): for an incoming table, the new field of each field it brings, by field id
@@ -100,11 +102,32 @@ func mergeTypesFit(from, to string) bool {
 }
 
 func (s tableManagementService) PreviewMergeTables(ctx context.Context, schemaName, modelID string, req dto.MergeTablesRequest) (dto.MergePreviewResponse, error) {
+	if req.NameOnly {
+		return s.previewMergeName(ctx, schemaName, modelID, req)
+	}
 	plan, err := s.planMerge(ctx, schemaName, modelID, req)
 	if err != nil {
 		return dto.MergePreviewResponse{}, err
 	}
 	return plan.preview(), nil
+}
+
+// previewMergeName only works out or checks the name of the new table; the tables to merge are not looked at
+func (s tableManagementService) previewMergeName(ctx context.Context, schemaName, modelID string, req dto.MergeTablesRequest) (dto.MergePreviewResponse, error) {
+	model, err := s.modelService.GetModelByID(ctx, schemaName, modelID)
+	if err != nil {
+		return dto.MergePreviewResponse{}, app_errors.TableNotFound
+	}
+	p := &mergePlan{req: req, thisID: modelID, newTable: true}
+	title, problem, err := s.resolveNewTableTitle(ctx, schemaName, model, req.NewTableTitle, newTableWordMerge)
+	if err != nil {
+		return dto.MergePreviewResponse{}, err
+	}
+	p.title = title
+	if problem != "" {
+		p.fail(problem)
+	}
+	return p.preview(), nil
 }
 
 func (s tableManagementService) MergeTables(ctx context.Context, schemaName, modelID, userID string, req dto.MergeTablesRequest) (dto.MergeTablesResponse, error) {
@@ -160,7 +183,7 @@ func (s tableManagementService) MergeTables(ctx context.Context, schemaName, mod
 
 // planMerge checks the request against the tables and works out what the merge would do
 func (s tableManagementService) planMerge(ctx context.Context, schemaName, modelID string, req dto.MergeTablesRequest) (*mergePlan, error) {
-	p := &mergePlan{req: req, thisID: modelID, newTable: strings.TrimSpace(req.NewTableTitle) != "", rowsMap: map[*mergeTable]map[string]*mergeField{}, brought: map[*mergeTable]map[string]*mergeField{}}
+	p := &mergePlan{req: req, thisID: modelID, newTable: req.TargetTableID == "", rowsMap: map[*mergeTable]map[string]*mergeField{}, brought: map[*mergeTable]map[string]*mergeField{}}
 	if err := s.loadMergeTables(ctx, schemaName, p); err != nil {
 		return nil, err
 	}
@@ -195,7 +218,7 @@ func (s tableManagementService) loadMergeTables(ctx context.Context, schemaName 
 		p.fail("Merge works with exactly two tables.")
 		return nil
 	}
-	if p.newTable == (req.TargetTableID != "") {
+	if !p.newTable && strings.TrimSpace(req.NewTableTitle) != "" {
 		p.fail("Choose where to merge: into a new table or into one of the tables.")
 	}
 	if req.Kind == dto.MergeKindColumns && (req.Unmatched == dto.MergeUnmatchedDrop || req.Unmatched == dto.MergeUnmatchedAll) && !p.newTable {
@@ -257,13 +280,19 @@ func (s tableManagementService) loadMergeTables(ctx context.Context, schemaName 
 	return nil
 }
 
+// checkMergeTitle works out or checks the name of the new table
 func (s tableManagementService) checkMergeTitle(ctx context.Context, schemaName string, p *mergePlan) error {
 	if !p.newTable || p.baseTbl == nil {
 		return nil
 	}
-	sp := &splitPlan{req: dto.SplitTableRequest{NewTableTitle: p.req.NewTableTitle}}
-	sp.checkTitle(s.otherTableTitles(ctx, schemaName, p.baseTbl.model))
-	p.errors = append(p.errors, sp.errors...)
+	title, problem, err := s.resolveNewTableTitle(ctx, schemaName, p.baseTbl.model, p.req.NewTableTitle, newTableWordMerge)
+	if err != nil {
+		return err
+	}
+	p.title = title
+	if problem != "" {
+		p.fail(problem)
+	}
 	return nil
 }
 
@@ -765,7 +794,7 @@ func (p *mergePlan) deletableTables() []*mergeTable {
 }
 
 func (p *mergePlan) preview() dto.MergePreviewResponse {
-	title := strings.TrimSpace(p.req.NewTableTitle)
+	title := p.title
 	if !p.newTable && p.baseTbl != nil {
 		title = p.baseTbl.model.Title
 	}
@@ -858,8 +887,16 @@ func (s tableManagementService) prepareMergeTarget(ctx context.Context, schemaNa
 		if b.model.OrderIndex != nil {
 			o = *b.model.OrderIndex + 0.5
 		}
+		// The rows were read since the name was checked, so the names in use are read again
+		title, problem, err := s.resolveNewTableTitle(ctx, schemaName, b.model, p.req.NewTableTitle, newTableWordMerge)
+		if err != nil {
+			return dto.TableResponse{}, nil, err
+		}
+		if problem != "" {
+			return dto.TableResponse{}, nil, &dto.MergeTablesError{Problems: []string{problem}}
+		}
 		t, err := s.CreateTableWithDefaultsImport(ctx, dto.CreateTableRequest{
-			BaseID: b.model.BaseID.String(), WorkspaceID: b.model.WorkspaceID.String(), Title: strings.TrimSpace(p.req.NewTableTitle),
+			BaseID: b.model.BaseID.String(), WorkspaceID: b.model.WorkspaceID.String(), Title: title,
 			Description: descriptionOf(b.model), OrderIndex: o, CreatedBy: userID,
 		}, schemaName)
 		if err != nil {
