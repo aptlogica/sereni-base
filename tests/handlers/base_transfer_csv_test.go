@@ -106,12 +106,12 @@ func TestExportBaseWithBodyTakesTheFormatAndDelimiter(t *testing.T) {
 	}
 }
 
-// an xlsx export is one workbook, not a zip; links become text, and triggers and system columns are switched off
-func TestExportBaseXLSXIsADirectWorkbook(t *testing.T) {
+// an xlsx export is always a .xlsx.zip; links become text, and triggers and system columns are switched off
+func TestExportBaseXLSXIsAZip(t *testing.T) {
 	svc, w := exportAs(t, "format=xlsx&include_system_columns=true&include_automations=true", nil, true)
 	if w.Code != http.StatusOK ||
-		w.Header().Get("Content-Type") != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
-		!strings.Contains(w.Header().Get("Content-Disposition"), "CRM.xlsx") || strings.Contains(w.Header().Get("Content-Disposition"), ".zip") {
+		w.Header().Get("Content-Type") != "application/zip" ||
+		!strings.Contains(w.Header().Get("Content-Disposition"), "CRM.xlsx.zip") {
 		t.Fatalf("status %d, headers %v", w.Code, w.Header())
 	}
 	got := svc.exported
@@ -138,10 +138,10 @@ func TestExportBaseXLSXWithFilesIsAZip(t *testing.T) {
 	if got := svc.exported; got.Format != "xlsx" || !got.IncludeAttachments || !got.LinksAsText {
 		t.Fatalf("xlsx options: %+v", got)
 	}
-	// without the files it is the plain workbook
+	// without the files it is still a zip
 	_, w = exportAs(t, "format=xlsx&include_data=true&include_attachments=false", nil, true)
-	if w.Header().Get("Content-Type") != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
-		!strings.Contains(w.Header().Get("Content-Disposition"), "CRM.xlsx") || strings.Contains(w.Header().Get("Content-Disposition"), ".zip") {
+	if w.Header().Get("Content-Type") != "application/zip" ||
+		!strings.Contains(w.Header().Get("Content-Disposition"), "CRM.xlsx.zip") {
 		t.Fatalf("headers %v", w.Header())
 	}
 }

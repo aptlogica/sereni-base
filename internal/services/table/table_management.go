@@ -566,6 +566,9 @@ func (s tableManagementService) deleteViewsForModel(ctx context.Context, schemaN
 
 // slugBase is the part of a database name that comes from a title: spaces become underscores, other symbols are
 // dropped, and a name that is empty or starts with a digit gets "table_" in front.
+// maxSlugBaseLen leaves room for the suffix added by slugify within Postgres's 63-byte identifier limit.
+const maxSlugBaseLen = 40
+
 func slugBase(input string) string {
 	// Replace spaces with underscores
 	slug := strings.ReplaceAll(input, " ", "_")
@@ -580,6 +583,11 @@ func slugBase(input string) string {
 
 func (s tableManagementService) slugify(input string) string {
 	slug := slugBase(input)
+	// Postgres identifiers max out at 63 bytes; the "_<unix ts>_<4 hex>" suffix
+	// takes 16, so cap the base to stay safely under the limit.
+	if len(slug) > maxSlugBaseLen {
+		slug = slug[:maxSlugBaseLen]
+	}
 	timestamp := time.Now().Unix()
 	// Random suffix keeps names unique when two columns with the same title are
 	// created in the same second (e.g. both sides of a self-link).
@@ -2039,7 +2047,7 @@ func (s tableManagementService) deleteLookups(ctx context.Context, relationId, m
 			if err != nil {
 				return err
 			}
-
+			s.removeColumnFromViews(ctx, schemaName, columnData)
 		}
 	}
 
@@ -2118,6 +2126,11 @@ func (s tableManagementService) handleDeleteColumnForLink(ctx context.Context, s
 	err = s.removeColumnInTableDb(schemaName, model.Alias, targetColumnData.ColumnName)
 	if err != nil {
 		return err
+	}
+
+	var targetResponse dto.ColumnResponse
+	if err := helpers.StructToStruct(targetColumnData, &targetResponse); err == nil {
+		s.removeColumnFromViews(ctx, schemaName, targetResponse)
 	}
 
 	err = s.deleteLookups(ctx, relationId, targetColumnData.ModelID, schemaName)
@@ -2287,6 +2300,7 @@ func (s tableManagementService) HandleLinkedColumnDeletion(ctx context.Context, 
 func (s tableManagementService) DeleteLookupColumnAndReorder(ctx context.Context, schemaName string, linkedCol dto.ColumnResponse) {
 	_ = s.DeleteUsedLookupColumnForRelation(ctx, schemaName, linkedCol)
 	_ = s.reorderColumnsAfterDelete(ctx, schemaName, linkedCol.ModelID.String(), linkedCol)
+	s.removeColumnFromViews(ctx, schemaName, linkedCol)
 }
 
 func (s tableManagementService) DeleteUsedLookupColumnForRelation(ctx context.Context, schemaName string, columnData dto.ColumnResponse) error {
@@ -2316,6 +2330,21 @@ func (s tableManagementService) DeleteColumn(
 	if err != nil {
 		return err
 	}
+	if err := s.deleteColumnData(ctx, schemaName, id, columnData); err != nil {
+		return err
+	}
+	// Views must not keep filters, sorts or groups on a field that is gone
+	s.removeColumnFromViews(ctx, schemaName, columnData)
+	return nil
+}
+
+func (s tableManagementService) deleteColumnData(
+	ctx context.Context,
+	schemaName,
+	id string,
+	columnData dto.ColumnResponse,
+) error {
+	var err error
 	if columnData.UIDT == uidtLinks {
 		return s.handleDeleteColumnForLink(ctx, schemaName, columnData, id)
 	}

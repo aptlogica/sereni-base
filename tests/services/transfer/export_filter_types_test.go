@@ -100,11 +100,14 @@ func TestExportRowFilterByFieldType(t *testing.T) {
 		{"Due", "before", "2026-02-20", "one,two"},
 		{"Due", "after", "2026-02-20", "three"},
 		{"Due", "before", "nope", ""},
-		// time of day: the text order is the time order
+		// time of day: compared by the time it is, as in a table view; an empty time is neither before nor after
 		{"At", "is equal", "13:30", "two"},
+		{"At", "is equal", "1:30 PM", "two"},
+		{"At", "is equal", "13:30:00", "two"},
 		{"At", "is not equal", "13:30", "four,one,three"},
-		{"At", "before", "13:30", "four,one"},
+		{"At", "before", "13:30", "one"},
 		{"At", "after", "13:30", "three"},
+		{"At", "after", "9 o'clock", ""},
 		// select
 		{"Kind", "is equal", "B", "two"},
 		{"Kind", "is not equal", "B", "four,one,three"},

@@ -46,6 +46,8 @@ func newRelFixture() *relFixture {
 		view:   &MockViewService{},
 		rel:    &MockRelationshipService{},
 	}
+	// Deleting a column also cleans the views of its table; by default there are none
+	f.view.On("GetViewsByModelID", mock.Anything, mock.Anything, mock.Anything).Return([]tenant.View{}, nil).Maybe()
 	return withService(f)
 }
 

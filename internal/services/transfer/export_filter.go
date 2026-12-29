@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -52,7 +53,9 @@ var (
 	stringOps = []string{opIsEqual, opIsNotEqual, opContains, opNotContain, opIsEmpty, opIsNotEmpty}
 	numberOps = []string{opIsEqual, opIsNotEqual, opLess, opLessEqual, opGreater, opGreaterEqual, opIsEmpty, opIsNotEmpty}
 	// "range" is what a table view's filter builder offers for a date ("is within"): the value is {"from","to"}
-	dateOps   = []string{opRange, opIsEqual, opIsNotEqual, opBefore, opAfter, opIsEmpty, opIsNotEmpty}
+	dateOps = []string{opRange, opIsEqual, opIsNotEqual, opBefore, opAfter, opIsEmpty, opIsNotEmpty}
+	// timeOps are the operators of a time in the filter builder of a table view
+	timeOps   = []string{opIsEqual, opIsNotEqual, opBefore, opAfter, opIsEmpty, opIsNotEmpty}
 	choiceOps = []string{opIsEqual, opIsNotEqual, opContainsAny, opNotContainAny, opIsEmpty, opIsNotEmpty}
 	plainOps  = []string{opIsEqual, opIsNotEqual, opIsEmpty, opIsNotEmpty}
 	// linkOps are the operators of a multi-select field: a link is compared with a list of the names it shows (the
@@ -79,6 +82,68 @@ var (
 		"createdTime": true, "lastModifiedTime": true, "createdBy": true, "lastModifiedBy": true,
 	}
 )
+
+// How a lookup is filtered, by the type of the field it shows, the same as the filter of a table view
+// (useLookupFilterColumns): a lookup of one of these fields gets the operators of that field and matches a row when any
+// of its values matches. Any other lookup is compared as a list of texts, like a link.
+const (
+	lookupAsDate        = "date"
+	lookupAsPercent     = "percent"
+	lookupAsTime        = "time"
+	lookupAsMultiSelect = "multiSelect"
+	lookupAsUser        = "user"
+	lookupAsJSON        = "json"
+	// a lookup of an attachment or a date time cannot be filtered, as an attachment or a date time field cannot be
+	// filtered in a table view
+	lookupNotFilterable = "notFilterable"
+)
+
+// lookupTypeOperators are the operators of a typed lookup. A date lookup is filtered by a range of days, as a date is
+// in a table view; "is empty" and "is not empty" look at the values the lookup holds.
+var lookupTypeOperators = map[string][]string{
+	lookupAsDate:        {opRange, opIsEmpty, opIsNotEmpty},
+	lookupAsPercent:     numberOps,
+	lookupAsTime:        timeOps,
+	lookupAsMultiSelect: choiceOps,
+	lookupAsUser:        plainOps,
+	lookupAsJSON:        stringOps,
+}
+
+// lookupFilterType returns how a lookup that shows the field source is filtered: one of the lookupAs types, or "" for
+// a lookup compared as a list of texts.
+func lookupFilterType(source dto.ColumnResponse) string {
+	switch strings.ToLower(source.UIDT) {
+	case "date":
+		return lookupAsDate
+	case "percent":
+		return lookupAsPercent
+	case "time":
+		return lookupAsTime
+	case "multiselect", "dropdown":
+		return lookupAsMultiSelect
+	case "user", "createdby", "lastmodifiedby":
+		return lookupAsUser
+	case "json":
+		return lookupAsJSON
+	case "attachment", "file", "datetime":
+		return lookupNotFilterable
+	}
+	return ""
+}
+
+// lookupSourceOf returns the field a lookup shows, from sources (the fields by id).
+func lookupSourceOf(lookup dto.ColumnResponse, sources map[string]dto.ColumnResponse) (dto.ColumnResponse, bool) {
+	source, ok := sources[strings.TrimPrefix(idString(lookup.Meta["lookup_column_id"]), dto.BaseExportRefPrefix)]
+	return source, ok
+}
+
+// lookupTypeOf returns how a lookup is filtered ("" when the field it shows is not known)
+func lookupTypeOf(lookup dto.ColumnResponse, sources map[string]dto.ColumnResponse) string {
+	if source, ok := lookupSourceOf(lookup, sources); ok {
+		return lookupFilterType(source)
+	}
+	return ""
+}
 
 // isFilterableField reports whether a row filter can use the field
 func isFilterableField(c dto.ColumnResponse) bool {
@@ -216,9 +281,10 @@ func filterRecords(records []map[string]interface{}, columns []dto.ColumnRespons
 	for _, c := range columns {
 		byID[c.ID.String()] = c
 	}
+	zones := fltConditionZones(f.Conditions)
 	out := make([]map[string]interface{}, 0, len(records))
 	for _, rec := range records {
-		if recordMatches(rec, byID, f.Conditions, linkTexts, sources) {
+		if recordMatches(rec, byID, f.Conditions, zones, linkTexts, sources) {
 			out = append(out, rec)
 		}
 	}
@@ -226,8 +292,8 @@ func filterRecords(records []map[string]interface{}, columns []dto.ColumnRespons
 }
 
 // recordMatches combines the conditions from first to last: the first one starts the result, each next one is joined
-// to it with its own logic (AND unless it says OR).
-func recordMatches(rec map[string]interface{}, columns map[string]dto.ColumnResponse, conditions []dto.ExportFilterCondition, linkTexts map[string]map[string]string, sources map[string]dto.ColumnResponse) bool {
+// to it with its own logic (AND unless it says OR). zones holds the time zone of each condition.
+func recordMatches(rec map[string]interface{}, columns map[string]dto.ColumnResponse, conditions []dto.ExportFilterCondition, zones []*time.Location, linkTexts map[string]map[string]string, sources map[string]dto.ColumnResponse) bool {
 	result := true
 	for i, cond := range conditions {
 		col, ok := columns[cond.Column]
@@ -238,12 +304,7 @@ func recordMatches(rec map[string]interface{}, columns map[string]dto.ColumnResp
 			case uidtLinks:
 				matches = fltLinkMatches(rec[col.ColumnName], op, cond.Value, linkTexts[col.ID.String()])
 			case uidtLookup:
-				// A lookup of a decimal or currency field is compared as the lookup shows it
-				decimals := -1
-				if source, found := sources[strings.TrimPrefix(idString(col.Meta["lookup_column_id"]), dto.BaseExportRefPrefix)]; found {
-					decimals = fltDisplayDecimals(source)
-				}
-				matches = fltLookupMatches(rec[col.ColumnName], op, cond.Value, decimals)
+				matches = fltAnyLookupMatches(rec[col.ColumnName], col, op, cond.Value, zones[i], sources)
 			default:
 				matches = conditionMatches(rec[col.ColumnName], col.UIDT, op, cond.Value, fltDisplayDecimals(col))
 			}
@@ -528,18 +589,57 @@ func fltDateMatches(raw interface{}, op, val string) bool {
 	return true
 }
 
+// fltTimeOfDay is a time of day: H:mm or H:mm:ss, in 24 hours or with AM / PM
+var fltTimeOfDay = regexp.MustCompile(`^\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?\s*$`)
+
+// fltTimeSeconds is timeToSeconds of the view: the seconds since midnight of a time of day; not ok when the text is
+// not a time.
+func fltTimeSeconds(text string) (int, bool) {
+	m := fltTimeOfDay.FindStringSubmatch(text)
+	if m == nil {
+		return 0, false
+	}
+	hours, _ := strconv.Atoi(m[1])
+	minutes, _ := strconv.Atoi(m[2])
+	seconds := 0
+	if m[3] != "" {
+		seconds, _ = strconv.Atoi(m[3])
+	}
+	if m[4] != "" {
+		if hours < 1 || hours > 12 {
+			return 0, false
+		}
+		hours %= 12
+		if strings.EqualFold(m[4], "PM") {
+			hours += 12
+		}
+	}
+	if hours > 23 || minutes > 59 || seconds > 59 {
+		return 0, false
+	}
+	return hours*3600 + minutes*60 + seconds, true
+}
+
+// fltTimeMatches compares a time of day by the time it is, as the view does (09:00 equals 9:00:00 and 9:00 AM). A value
+// that is not a time is equal only to the same text, and is neither before nor after a time.
 func fltTimeMatches(raw interface{}, op, val string) bool {
-	// a time of day is written as HH:MM[:SS], so the text order is the time order
-	s, t := textValue(raw), val
+	text := textValue(raw)
+	have, okHave := fltTimeSeconds(text)
+	want, okWant := fltTimeSeconds(val)
+	known := okHave && okWant
+	same := text == val
+	if known {
+		same = have == want
+	}
 	switch op {
 	case opIsEqual:
-		return s == t
+		return same
 	case opIsNotEqual:
-		return s != t
+		return !same
 	case opBefore:
-		return s < t
+		return known && have < want
 	case opAfter:
-		return s > t
+		return known && have > want
 	}
 	return true
 }
@@ -762,7 +862,8 @@ func (s *baseTransferService) ValidateExportFilters(ctx context.Context, schemaN
 		if err != nil {
 			return err
 		}
-		problems = append(problems, validateTableFilter(table.Model.Title, fltLiveColumns(cols), f)...)
+		live := fltLiveColumns(cols)
+		problems = append(problems, validateTableFilter(table.Model.Title, live, f, s.filterLookupSources(ctx, schemaName, live, f))...)
 	}
 	if len(problems) > 0 {
 		return &dto.ExportFilterError{Problems: problems}
@@ -802,8 +903,20 @@ func fltLiveColumns(cols []dto.ColumnResponse) []dto.ColumnResponse {
 	return live
 }
 
-// validateTableFilter lists what is wrong with the conditions of one table's filter.
-func validateTableFilter(title string, columns []dto.ColumnResponse, f dto.ExportTableFilter) []string {
+// filterLookupSources returns, by id, the fields of a table and the fields its filtered lookups show (read from the
+// table each lookup reads), so a lookup is checked as the type of the field it shows.
+func (s *baseTransferService) filterLookupSources(ctx context.Context, schemaName string, columns []dto.ColumnResponse, f dto.ExportTableFilter) map[string]dto.ColumnResponse {
+	sources := map[string]dto.ColumnResponse{}
+	for _, c := range columns {
+		sources[c.ID.String()] = c
+	}
+	s.loadTableLookupSources(ctx, schemaName, &exportTable{columns: columns}, f, sources, map[string]bool{})
+	return sources
+}
+
+// validateTableFilter lists what is wrong with the conditions of one table's filter. sources holds the fields its
+// lookups show, by id.
+func validateTableFilter(title string, columns []dto.ColumnResponse, f dto.ExportTableFilter, sources map[string]dto.ColumnResponse) []string {
 	var problems []string
 	if len(f.Conditions) > maxFilterConditions {
 		return []string{fmt.Sprintf("the filter of %s has more than %d conditions", title, maxFilterConditions)}
@@ -819,21 +932,31 @@ func validateTableFilter(title string, columns []dto.ColumnResponse, f dto.Expor
 			problems = append(problems, fmt.Sprintf("%s: the field %q does not exist", where, cond.Column))
 			continue
 		}
-		if !isFilterableField(col) {
+		kind := ""
+		if col.UIDT == uidtLookup {
+			kind = lookupTypeOf(col, sources)
+		}
+		if !isFilterableField(col) || kind == lookupNotFilterable {
 			problems = append(problems, fmt.Sprintf("%s: the field %s (%s) cannot be filtered", where, col.Title, col.UIDT))
 			continue
 		}
-		problems = append(problems, fltConditionProblems(where, i, cond, col)...)
+		problems = append(problems, fltConditionProblems(where, i, cond, col, kind)...)
 	}
 	return problems
 }
 
 // fltConditionProblems lists what is wrong with one condition on a field that exists and can be filtered.
-func fltConditionProblems(where string, i int, cond dto.ExportFilterCondition, col dto.ColumnResponse) []string {
+// lookupType is how a lookup is filtered (see lookupFilterType); "" for any other field.
+func fltConditionProblems(where string, i int, cond dto.ExportFilterCondition, col dto.ColumnResponse, lookupType string) []string {
 	var problems []string
 	op := normalizeOperator(cond.Operator)
+	// a typed lookup has the operators and the values of the field it shows
+	filterType, operators := col.UIDT, operatorsOf(col.UIDT)
+	if lookupType != "" {
+		filterType, operators = lookupType, lookupTypeOperators[lookupType]
+	}
 	allowed := false
-	for _, a := range operatorsOf(col.UIDT) {
+	for _, a := range operators {
 		allowed = allowed || a == op
 	}
 	if !allowed {
@@ -841,6 +964,11 @@ func fltConditionProblems(where string, i int, cond dto.ExportFilterCondition, c
 	}
 	if i > 0 && cond.Logic != "" && !strings.EqualFold(cond.Logic, "AND") && !strings.EqualFold(cond.Logic, "OR") {
 		problems = append(problems, fmt.Sprintf("%s: the logic must be AND or OR", where))
+	}
+	if zone := strings.TrimSpace(cond.TimeZone); zone != "" {
+		if _, err := time.LoadLocation(zone); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: the time zone %q is not known", where, cond.TimeZone))
+		}
 	}
 	if !operatorRequiresValue(op) {
 		return problems
@@ -852,7 +980,7 @@ func fltConditionProblems(where string, i int, cond dto.ExportFilterCondition, c
 	case len(cond.Value) > maxFilterValueLen:
 		problems = append(problems, fmt.Sprintf("%s: the value is too long", where))
 	default:
-		problems = append(problems, fltValueProblems(where, col.UIDT, op, val, cond.Value)...)
+		problems = append(problems, fltValueProblems(where, filterType, op, val, cond.Value)...)
 	}
 	return problems
 }

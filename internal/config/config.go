@@ -194,6 +194,7 @@ func Load() (*Config, error) {
 
 	// Asset Config
 	viper.BindEnv("asset.max_size", "ASSET_MAX_SIZE")
+	viper.BindEnv("import.max_size", "IMPORT_MAX_SIZE")
 
 	// Temporary User Password Config
 	viper.BindEnv("temporary_added_user_password.value", "TEMPORARY_USER_PASSWORD")
@@ -264,6 +265,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("log.compress", true)
 
 	viper.SetDefault("asset.max_size", 5242880)
+	viper.SetDefault("import.max_size", 26214400)
 
 	viper.SetDefault("antivirus.driver", "clamav")
 	viper.SetDefault("antivirus.clamav.address", "192.170.1.77:3310")

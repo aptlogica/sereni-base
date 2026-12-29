@@ -7,9 +7,9 @@
 // row of a sheet holds the field titles. Numbers, booleans and dates are written as real Excel cells; everything else
 // is text. Links, lookups and rollups arrive as text (the core service turns them into text fields).
 //
-// Without attachment files an export is the workbook itself (.xlsx). With them it is a zip (.xlsx.zip) that holds the
-// workbook and the files in an attachments/ folder, the same layout as the csv export, and an attachment cell holds
-// the paths of its files. Import reads either.
+// An export is a zip (.xlsx.zip), like the csv and json exports. It holds the workbook and, with attachment files, the
+// files in an attachments/ folder, the same layout as the csv export; an attachment cell holds the paths of its files.
+// Import reads either a zip or a bare workbook.
 package xlsx
 
 import (
@@ -83,23 +83,17 @@ func safeName(title string) string {
 	return name
 }
 
-// Describe: a workbook, or a zip of the workbook and its attachment files when the export carries files
-func (xlsxAdapter) Describe(opt adapter.ExportOptions, title string) (string, string) {
-	if opt.IncludeFiles {
-		return safeName(title) + ZipExtension, "application/zip"
-	}
-	return safeName(title) + Extension, ContentType
+// Describe: always a zip, like the csv and json exports; it holds the workbook and, when asked, the attachment files
+func (xlsxAdapter) Describe(_ adapter.ExportOptions, title string) (string, string) {
+	return safeName(title) + ZipExtension, "application/zip"
 }
 
-// Export writes the model as a workbook with one sheet per table; with IncludeFiles the workbook goes into a zip
-// with the attachment files. A file that cannot be read or is too large is left out and added to m.Skipped, and no
+// Export writes the model as a workbook with one sheet per table, inside a zip; with IncludeFiles the zip also holds
+// the attachment files. A file that cannot be read or is too large is left out and added to m.Skipped, and no
 // cell points at it. A table that has more rows than a sheet can hold, or a cell with more text than a cell can hold,
 // is cut and added to m.Skipped.
 func (xlsxAdapter) Export(ctx context.Context, m *dto.BaseExportFile, opt adapter.ExportOptions, out io.Writer) error {
-	if !opt.IncludeFiles {
-		return writeWorkbook(ctx, m, nil, out)
-	}
-	hasFiles := m.Data != nil && len(m.Data.Attachments) > 0
+	hasFiles := opt.IncludeFiles && m.Data != nil && len(m.Data.Attachments) > 0
 	if hasFiles && opt.OpenFile == nil {
 		return errors.New("files cannot be exported: no storage provider is configured")
 	}

@@ -223,15 +223,11 @@ func TestImportRefusesNamesThatExceedTheDatabaseLimit(t *testing.T) {
 	read := readCSV(t, map[string]string{title + ".csv": "a," + strings.Repeat("c", 60) + "\n1,x\n", "Short.csv": "a\n1\n"}, "Shop.csv.zip")
 	_, err := newService(newFakeDB()).svc.ImportBase(context.Background(), "s", workspace, "user-1", read.File, dto.ImportBaseOptions{IncludeData: true, Format: "csv", SkipFailedRows: true, Source: read.Source, FileName: "Shop.csv.zip"})
 	var invalid *dto.ImportValidationError
-	if !errors.As(err, &invalid) || len(invalid.Problems) != 2 {
+	if !errors.As(err, &invalid) || len(invalid.Problems) != 1 {
 		t.Fatalf("err = %v", err)
 	}
-	wantTable := `schema.tables[0]: the table name "Getting Started - Quick Reference Links ..." exceeds the database limit of 63 characters: its database name would be 80 characters (the letters, digits and spaces of the name, plus 16 that the app adds). Shorten the name by at least 17 characters`
-	if invalid.Problems[0] != wantTable {
-		t.Fatalf("problem = %q\nwant      %q", invalid.Problems[0], wantTable)
-	}
-	if !strings.Contains(invalid.Problems[1], `schema.tables[0].fields[1]: the field name "`) || !strings.Contains(invalid.Problems[1], "exceeds the database limit of 63 characters") {
-		t.Fatalf("problem = %q", invalid.Problems[1])
+	if !strings.Contains(invalid.Problems[0], `schema.tables[0].fields[1]: the field name "`) || !strings.Contains(invalid.Problems[0], "exceeds the database limit of 63 characters") {
+		t.Fatalf("problem = %q", invalid.Problems[0])
 	}
 }
 
@@ -244,13 +240,11 @@ func TestImportAcceptsNamesUpToTheDatabaseLimit(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	for name, title := range map[string]string{"48 letters": strings.Repeat("a", 48), "41 letters after a digit": "1" + strings.Repeat("a", 41)} {
-		read := readCSV(t, map[string]string{title + ".csv": "a\n1\n"}, "Shop.csv.zip")
-		_, err := newService(newFakeDB()).svc.ImportBase(context.Background(), "s", workspace, "user-1", read.File, dto.ImportBaseOptions{IncludeData: true, Format: "csv", SkipFailedRows: true, Source: read.Source})
-		var invalid *dto.ImportValidationError
-		if !errors.As(err, &invalid) {
-			t.Fatalf("%s must be refused: %v", name, err)
-		}
+	// table names over 47 letters are accepted: slugify caps their database name
+	long := strings.Repeat("a", 50)
+	read := readCSV(t, map[string]string{long + ".csv": "a\n1\n"}, "Shop.csv.zip")
+	if _, err := newService(newFakeDB()).svc.ImportBase(context.Background(), "s", workspace, "user-1", read.File, dto.ImportBaseOptions{IncludeData: true, Format: "csv", SkipFailedRows: true, Source: read.Source}); err != nil {
+		t.Fatalf("50-letter table name: %v", err)
 	}
 }
 
