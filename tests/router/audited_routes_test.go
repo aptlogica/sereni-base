@@ -23,6 +23,7 @@ var notAudited = map[string]string{
 	"PUT /base/:id/records/owner":     "a record",
 	"POST /workspace/:id/import-base": "runs in the background; listed under imports",
 	"POST /workspace/:id/app-users":   "app users", "PATCH /workspace/:id/app-users/:uid": "app users",
+	"POST /workspace/:id/app-users/bulk":   "app users",
 	"DELETE /workspace/:id/app-users/:uid": "app users", "POST /workspace/:id/app-users/:uid/:action": "app users",
 	"POST /column/reorder": "order only", "POST /:bs/tables/:table/columns/reorder": "order only",
 	"POST /:bs/tables/:table/constraints/check": "changes nothing",

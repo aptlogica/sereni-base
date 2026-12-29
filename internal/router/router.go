@@ -446,6 +446,7 @@ func setupWorkspaceRoutes(private *gin.RouterGroup, handlers Handlers, middlewar
 		workspace.PATCH("/:id/app-auth/settings", wsOwnerOnly, dev.UpdateWorkspaceLoginSettings)
 		workspace.GET("/:id/app-users", wsOwnerOnly, dev.ListUsers)
 		workspace.POST("/:id/app-users", wsOwnerOnly, dev.CreateUser)
+		workspace.POST("/:id/app-users/bulk", wsOwnerOnly, dev.CreateUsers)
 		workspace.GET("/:id/app-users/:uid", wsOwnerOnly, dev.GetUser)
 		workspace.PATCH("/:id/app-users/:uid", wsOwnerOnly, dev.UpdateUser)
 		workspace.DELETE("/:id/app-users/:uid", wsOwnerOnly, dev.DeleteUser)

@@ -365,6 +365,41 @@ type CreateAppUserRequest struct {
 	LinkBaseID string `json:"link_base_id"`
 }
 
+// CreateAppUsersRequest adds or invites several app users, all with the same roles, apps, attributes and password
+type CreateAppUsersRequest struct {
+	Emails     []string            `json:"emails" binding:"required"` // 1 to 50; repeated ones count once
+	Attributes map[string][]string `json:"attributes"`
+	Password   string              `json:"password"`
+	Invite     bool                `json:"invite"`
+	BaseID     string              `json:"base_id"`
+	BaseIDs    []string            `json:"base_ids"`
+	Roles      []string            `json:"roles"`
+	LinkBaseID string              `json:"link_base_id"`
+}
+
+// What became of an email in CreateAppUsersResult
+const (
+	AppUserAdded     = "added"
+	AppUserExists    = "exists"
+	AppUserAddFailed = "failed"
+)
+
+// CreateAppUserResult is what became of one email
+type CreateAppUserResult struct {
+	Email       string `json:"email"`
+	Status      string `json:"status"` // added, exists or failed
+	ID          string `json:"id,omitempty"`
+	Code        string `json:"code,omitempty"` // why it was not added, e.g. user_exists, invalid_email or not_tried
+	Message     string `json:"message,omitempty"`
+	EmailFailed bool   `json:"email_failed,omitempty"` // added, but the invite or welcome email could not be queued
+}
+
+// CreateAppUsersResult has a result per email, in the order sent
+type CreateAppUsersResult struct {
+	Added   int                   `json:"added"`
+	Results []CreateAppUserResult `json:"results"`
+}
+
 // EmailLinkApp is an app whose page the emails to an app user can open
 type EmailLinkApp struct {
 	BaseID string `json:"base_id"`

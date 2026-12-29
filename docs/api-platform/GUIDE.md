@@ -1325,6 +1325,7 @@ The people who sign in to your apps. They are not SereniBase members: an app acc
 2. Choose **Invite by email** to let them choose their own password, or **Set a password** to choose it for them. They get a welcome email without the password, so give it to them yourself.
 3. Fill in their email address and choose their roles.
 4. Select **Send invite** or **Add user**.
+5. To add up to 50 people at once, choose **Several users** and paste their emails, separated by commas. They all get the same roles, and you see what happened to each email.
 
 ### Help someone who can’t sign in
 

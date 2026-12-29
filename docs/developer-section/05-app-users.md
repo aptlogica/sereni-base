@@ -13,6 +13,7 @@ All routes below are owner or co-owner only. Base routes (`/base/{id}/…`) use 
 |---|---|
 | `GET /api/v1/workspace/{id}/app-users?base_id&search&status&page&page_size` | `ListUsers` |
 | `POST /api/v1/workspace/{id}/app-users` | `CreateUser` |
+| `POST /api/v1/workspace/{id}/app-users/bulk` | `CreateUsers`: up to 50 emails, a result per email |
 | `GET /api/v1/workspace/{id}/app-users/{uid}?base_id` | `GetUser` (roles on the base, sessions, `last_email`) |
 | `PATCH /api/v1/workspace/{id}/app-users/{uid}` | `UpdateUser` |
 | `DELETE /api/v1/workspace/{id}/app-users/{uid}` | `DeleteUser` |
@@ -56,6 +57,20 @@ Actions that send email (password-reset, resend-invite, resend-verification) iss
 `email_not_sent`; a user without an address is 400 `no_email`. `last_email` is `{kind, status, at}` of the newest email to the
 user: `queued`, `sent` (email-service accepted it) or `failed`. Block disables and signs out;
 sign-out ends every session (`LogoutUser`).
+
+## Add several
+
+`POST /workspace/{id}/app-users/bulk {emails, password | invite, base_id | base_ids, roles, attributes, link_base_id}` →
+`CreateUsers` in `users_bulk.go`, which runs `CreateUser` per email, 5 at a time. Everything but the email is the same for all;
+there are no names, so a workspace that requires a first or last name can't use it.
+
+- The answer is 200 with `added` and a result per email, in the order sent: `added`, `exists` or `failed` with `code` and `message`.
+  `email_failed` means the user was added but the invite or welcome email could not be queued.
+- The whole call is refused only for what is wrong for everybody, such as no emails, more than 50 or no password.
+- Repeated emails count once, whatever their case.
+- After 12 seconds no new users are started, because the server and nginx end a request after 30. The emails left are `failed`
+  with `not_tried`. The dashboard sends 10 at a time.
+- Sending the list again is safe: users who were added answer `exists`.
 
 ## From a customer's server: /api/v1/{bs}/users
 

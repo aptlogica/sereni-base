@@ -1050,6 +1050,65 @@ definitions:
     required:
     - email
     type: object
+  github_com_aptlogica_sereni-base_internal_dto.CreateAppUserResult:
+    properties:
+      code:
+        description: why it was not added, e.g. user_exists, invalid_email or not_tried
+        type: string
+      email:
+        type: string
+      email_failed:
+        description: added, but the invite or welcome email could not be queued
+        type: boolean
+      id:
+        type: string
+      message:
+        type: string
+      status:
+        description: added, exists or failed
+        type: string
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.CreateAppUsersRequest:
+    properties:
+      attributes:
+        additionalProperties:
+          items:
+            type: string
+          type: array
+        type: object
+      base_id:
+        type: string
+      base_ids:
+        items:
+          type: string
+        type: array
+      emails:
+        description: 1 to 50; repeated ones count once
+        items:
+          type: string
+        type: array
+      invite:
+        type: boolean
+      link_base_id:
+        type: string
+      password:
+        type: string
+      roles:
+        items:
+          type: string
+        type: array
+    required:
+    - emails
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.CreateAppUsersResult:
+    properties:
+      added:
+        type: integer
+      results:
+        items:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAppUserResult'
+        type: array
+    type: object
   github_com_aptlogica_sereni-base_internal_dto.CreateAutomationRequest:
     properties:
       context:
@@ -3190,7 +3249,6 @@ definitions:
       header:
         $ref: '#/definitions/textproto.MIMEHeader'
       size:
-        format: int64
         type: integer
     type: object
   textproto.MIMEHeader:
@@ -10010,6 +10068,37 @@ paths:
       security:
       - BearerAuth: []
       summary: What an app user can do in each base
+      tags:
+      - Developer
+  /workspace/{id}/app-users/bulk:
+    post:
+      consumes:
+      - application/json
+      description: 'Up to 50 emails, all with the same roles, apps, attributes and,
+        without invite, password. The answer is 200 with a result per email (added,
+        exists or failed): one that can''t be added doesn''t stop the others.'
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Users
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAppUsersRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAppUsersResult'
+      security:
+      - BearerAuth: []
+      summary: Add or invite several app users
       tags:
       - Developer
   /workspace/{id}/bases:
