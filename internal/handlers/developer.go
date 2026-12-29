@@ -302,6 +302,26 @@ func (h *DeveloperHandler) CreateUser(c *gin.Context) {
 	respond(c, out, err)
 }
 
+// @Summary      Add or invite several app users
+// @Description  Up to 50 emails, all with the same roles, apps, attributes and, without invite, password. The answer is 200 with a result per email (added, exists or failed): one that can't be added doesn't stop the others.
+// @Tags         Developer
+// @Accept       json
+// @Produce      json
+// @Param        id       path  string                     true  "Workspace ID"
+// @Param        request  body  dto.CreateAppUsersRequest  true  "Users"
+// @Success      200  {object}  dto.CreateAppUsersResult
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-users/bulk [post]
+func (h *DeveloperHandler) CreateUsers(c *gin.Context) {
+	req, ok := bind[dto.CreateAppUsersRequest](c)
+	if !ok {
+		return
+	}
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.CreateUsers(c, schema, c.Param("id"), req)
+	respond(c, out, err)
+}
+
 // @Summary      Get an app user
 // @Tags         Developer
 // @Produce      json

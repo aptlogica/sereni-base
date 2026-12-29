@@ -54,6 +54,8 @@ type Developer interface {
 	ListUsers(ctx context.Context, schemaName, workspaceID, baseID, search, status string, page, pageSize int) (dto.AppUserPage, error)
 	GetUser(ctx context.Context, schemaName, workspaceID, baseID, userID string) (dto.AppUserDetail, error)
 	CreateUser(ctx context.Context, schemaName, workspaceID string, req dto.CreateAppUserRequest) (dto.AppUserDetail, error)
+	// CreateUsers adds or invites up to 50 users with the same roles and apps, with a result per email
+	CreateUsers(ctx context.Context, schemaName, workspaceID string, req dto.CreateAppUsersRequest) (dto.CreateAppUsersResult, error)
 	UpdateUser(ctx context.Context, schemaName, workspaceID, baseID, userID string, req dto.UpdateAppUserRequest) (dto.AppUserDetail, error)
 	DeleteUser(ctx context.Context, schemaName, workspaceID, userID string) error
 	// UserAction runs an action on a user. An email's link opens the app of linkBaseID, or of baseID; with neither, the

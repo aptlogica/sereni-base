@@ -10119,6 +10119,52 @@
                 }
             }
         },
+        "/workspace/{id}/app-users/bulk": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Up to 50 emails, all with the same roles, apps, attributes and, without invite, password. The answer is 200 with a result per email (added, exists or failed): one that can't be added doesn't stop the others.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Add or invite several app users",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Users",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAppUsersRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAppUsersResult"
+                        }
+                    }
+                }
+            }
+        },
         "/workspace/{id}/app-users/{uid}": {
             "get": {
                 "security": [
@@ -12440,6 +12486,94 @@
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.CreateAppUserResult": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "why it was not added, e.g. user_exists, invalid_email or not_tried",
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "email_failed": {
+                    "description": "added, but the invite or welcome email could not be queued",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "added, exists or failed",
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.CreateAppUsersRequest": {
+            "type": "object",
+            "required": [
+                "emails"
+            ],
+            "properties": {
+                "attributes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "base_id": {
+                    "type": "string"
+                },
+                "base_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "emails": {
+                    "description": "1 to 50; repeated ones count once",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "invite": {
+                    "type": "boolean"
+                },
+                "link_base_id": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.CreateAppUsersResult": {
+            "type": "object",
+            "properties": {
+                "added": {
+                    "type": "integer"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.CreateAppUserResult"
                     }
                 }
             }
@@ -15525,8 +15659,7 @@
                     "$ref": "#/definitions/textproto.MIMEHeader"
                 },
                 "size": {
-                    "type": "integer",
-                    "format": "int64"
+                    "type": "integer"
                 }
             }
         },
