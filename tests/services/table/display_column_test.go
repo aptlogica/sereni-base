@@ -376,6 +376,44 @@ func TestDeleteColumn_ClearsDisplayColumnOfLinks(t *testing.T) {
 		"links that showed the column, on either table, are cleared; the others are left alone")
 }
 
+func TestDeleteColumn_RemovesFilterOfDeletedColumnFromViews(t *testing.T) {
+	e := newDisplayEnv()
+	f := e.f
+	order := 2.0
+	shown := e.tgtName
+	shown.OrderIndex = &order
+
+	viewID := uuid.New()
+	view := tenant.View{ID: viewID, Meta: map[string]interface{}{
+		"filters": []interface{}{
+			map[string]interface{}{"column": shown.ColumnName, "operator": "is equal", "value": "6"},
+			map[string]interface{}{"column": "kept", "operator": "is equal", "value": "1"},
+		},
+	}}
+
+	f.column.ExpectedCalls = nil
+	f.column.On("GetColumnByID", mock.Anything, relSchema, shown.ID.String()).Return(shown, nil)
+	f.column.On("GetAllColumns", mock.Anything, relSchema).Return([]tenant.Column{shown}, nil)
+	f.column.On("GetColumnByModelID", mock.Anything, relSchema, e.tgt.String()).Return([]tenant.Column{}, nil)
+	f.column.On("DeleteColumn", mock.Anything, relSchema, shown.ID.String()).Return(nil)
+	f.table.On("AlterTable", mock.Anything, mock.Anything).Return(nil)
+	f.table.On("GetByFunction", mock.Anything, "public.reorder_columns_after_delete", mock.Anything).Return([]map[string]interface{}{}, nil)
+	f.table.On("GetTableData", mock.Anything, mock.Anything).Return([]map[string]interface{}{}, nil)
+	f.view.ExpectedCalls = nil
+	f.view.On("GetViewsByModelID", mock.Anything, relSchema, mock.Anything).Return([]tenant.View{view}, nil)
+	var saved map[string]interface{}
+	f.view.On("UpdateView", mock.Anything, relSchema, viewID.String(), mock.Anything).Run(func(a mock.Arguments) {
+		saved = *a.Get(3).(dto.ViewUpdate).Meta
+	}).Return(tenant.View{}, nil)
+
+	require.NoError(t, f.svc.DeleteColumn(context.Background(), relSchema, shown.ID.String()))
+
+	require.NotNil(t, saved, "the view is updated")
+	filters := saved["filters"].([]interface{})
+	require.Len(t, filters, 1)
+	assert.Equal(t, "kept", filters[0].(map[string]interface{})["column"])
+}
+
 func TestUpdateColumn_TypeOfDisplayColumn(t *testing.T) {
 	build := func(shownByLink bool) (*displayEnv, tenant.Column) {
 		e := newDisplayEnv()

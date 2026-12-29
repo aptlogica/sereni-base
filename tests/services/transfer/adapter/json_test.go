@@ -122,8 +122,8 @@ func TestJSONExportTableFileIsAnArrayOfRows(t *testing.T) {
 		last = i
 	}
 
-	// a table with no rows is an empty array
-	assert.Equal(t, "[]\n", zipEntry(t, data, "Products.json"))
+	// a table with no rows keeps its columns: one row with every field null
+	assert.Equal(t, "[\n  {\n    \"Sku\": null,\n    \"Price\": null\n  }\n]\n", zipEntry(t, data, "Products.json"))
 }
 
 func TestJSONExportNumbersTextAndNames(t *testing.T) {
@@ -200,10 +200,10 @@ func TestJSONRoundTrip(t *testing.T) {
 	require.NotNil(t, res.Attachments)
 	assert.True(t, res.Attachments.Has("attachments/a1_invoice-1.pdf"))
 
-	// a table with no rows has no fields in its file; it is made with the default field of an empty file
+	// a table with no rows comes back with its columns and no row (the null placeholder row is dropped)
 	products := byName["Products"]
 	assert.Empty(t, m.Data.Tables[products.Key].Rows)
-	require.Len(t, products.Fields, 1)
+	require.Len(t, products.Fields, 2)
 
 	// each row names its file and line, for the error log
 	require.NotNil(t, res.Source)

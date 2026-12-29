@@ -704,3 +704,43 @@ func triggerEventSQL(event string) string {
 	}
 	return timing + " " + strings.Join(operations, " OR ")
 }
+
+// A key may hold the system id (with another field), but not the other system columns: the new table already has an id
+func TestValidationAllowsTheSystemIDInAKey(t *testing.T) {
+	db, baseID := completeBase(t)
+	file, _ := exportComplete(t, db, baseID)
+
+	keyOf := func(f *dto.BaseExportFile, columnName string) string {
+		for _, tb := range f.Schema.Tables {
+			if tb.Title != "Orders" {
+				continue
+			}
+			for _, fl := range tb.Fields {
+				if fl.System && fl.ColumnName == columnName {
+					return fl.Key
+				}
+			}
+		}
+		t.Fatalf("no system field %s in Orders", columnName)
+		return ""
+	}
+	setKey := func(f *dto.BaseExportFile, keys ...string) {
+		for i := range f.Schema.Tables {
+			if f.Schema.Tables[i].Title == "Orders" {
+				f.Schema.Tables[i].PrimaryKey = keys
+			}
+		}
+	}
+
+	cp := roundTrip(t, file)
+	setKey(cp, keyOf(cp, "id"), strings.TrimPrefix(txFieldKey(t, cp, "Orders", "Amount"), "@"))
+	if problems := transfer.ValidateBaseFile(cp); len(problems) > 0 {
+		t.Fatalf("id + Amount as a key: problems = %v", problems)
+	}
+
+	cp = roundTrip(t, file)
+	setKey(cp, keyOf(cp, "created_time"))
+	if problems := strings.Join(transfer.ValidateBaseFile(cp), " | "); !strings.Contains(problems, "system field and cannot be a key") {
+		t.Fatalf("created_time as a key: problems = %q", problems)
+	}
+}

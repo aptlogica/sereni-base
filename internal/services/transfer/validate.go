@@ -12,7 +12,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/aptlogica/sereni-base/internal/constant"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/models/tenant"
 )
 
 const (
@@ -205,7 +207,8 @@ func validateTable(plan *importPlan, i int, t dto.BaseExportTable, checkKey func
 	if checkKey(t.Key, "table", where) {
 		plan.tableIndex[t.Key] = i
 	}
-	checkName(where, "table name", t.Title, true, true, problems)
+	// slugify caps a table's database name, so only fields need the database-length check
+	checkName(where, "table name", t.Title, true, false, problems)
 	for j, f := range t.Fields {
 		validateField(plan, t.Key, fmt.Sprintf("%s.fields[%d]", where, j), f, checkKey, problems)
 	}
@@ -613,6 +616,11 @@ func validateTableExtras(plan *importPlan, problems *problemList) {
 	}
 }
 
+// isKeySystemColumn reports whether a system column may be part of a primary key (as the primary key service allows)
+func isKeySystemColumn(columnName string) bool {
+	return columnName == constant.PrimaryKeyIDColumn || columnName == tenant.LegacyTitleColumnName
+}
+
 // validatePrimaryKey checks that the key of a table is made of its own plain fields, each listed once
 func validatePrimaryKey(plan *importPlan, t dto.BaseExportTable, where string, problems *problemList) {
 	seen := map[string]bool{}
@@ -621,7 +629,8 @@ func validatePrimaryKey(plan *importPlan, t dto.BaseExportTable, where string, p
 		switch {
 		case !ok || plan.fieldTable[key] != t.Key:
 			problems.add("%s.primary_key: %q is not a field of table %s", where, key, t.Key)
-		case f.System:
+		case f.System && !isKeySystemColumn(f.ColumnName):
+			// the id (and the old title column) can be part of a key: the new table already has them, and import maps to them
 			problems.add("%s.primary_key: %q is a system field and cannot be a key", where, key)
 		case f.UIDT == uidtLinks || f.UIDT == uidtLookup || f.UIDT == uidtAttachment:
 			problems.add("%s.primary_key: %q is a %s field and cannot be a key", where, key, f.UIDT)
