@@ -585,12 +585,30 @@ func buildCondition(fields []*field, c filterCondition, links linkResolver) (fil
 		if id == "" || strings.Contains(id, ",") {
 			return bad("the value must be one user ID.")
 		}
-		esc := likeEscaper.Replace(id)
-		nodes := []models.ComplexFilter{leaf(col, "eq", id, pgsql.CastText)}
-		for _, pattern := range []string{esc + ",%", "%," + esc, "%, " + esc, "%," + esc + ",%", "%, " + esc + ",%"} {
-			nodes = append(nodes, leaf(col, "ilike", pattern, pgsql.CastText))
+		var nodes []models.ComplexFilter
+		for _, form := range storedForms([]string{id}) {
+			esc := likeEscaper.Replace(form)
+			nodes = append(nodes, leaf(col, "eq", form, pgsql.CastText))
+			for _, pattern := range []string{esc + ",%", "%," + esc, "%, " + esc, "%," + esc + ",%", "%, " + esc + ",%"} {
+				nodes = append(nodes, leaf(col, "ilike", pattern, pgsql.CastText))
+			}
 		}
 		return filterTerm{key: key, node: anyOf(nodes...)}, nil
+
+	case f.Type == typeUser && (op == "eq" || op == "neq"):
+		// An app user is stored with a mark in front of their ID; the filter takes the ID as records show it
+		if op == "eq" {
+			return filterTerm{key: key, node: userEquals(col, value)}, nil
+		}
+		var nodes []models.ComplexFilter
+		for _, form := range storedForms([]string{value}) {
+			nodes = append(nodes, leaf(col, "neq", form, ""))
+		}
+		return filterTerm{key: key, node: models.ComplexFilter{Logic: "AND", Groups: nodes}}, nil
+
+	case f.Type == typeUser && op == "in":
+		return scalarFilter(key, col, "", op, value, func() []string { return storedForms(values()) }, 2*maxInValues,
+			func(s string) (interface{}, bool) { return s, true }, "", bad)
 
 	case textTypes[f.Type]:
 		if op == "contains" {

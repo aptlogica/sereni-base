@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -56,6 +57,26 @@ type messageCatalog struct {
 	locale   string
 	messages map[string]message
 	warned   sync.Map // keys already reported missing, so a bad key warns once
+}
+
+// loginCodes are the error codes of app login with a message of our own; sereni-auth answers with these codes
+var loginCodes = []string{"invalid_credentials", "invalid_token", "session_revoked", "token_revoked", "user_disabled",
+	"account_disabled", "account_setup_incomplete", "session_limit_exceeded", "signup_disabled", "user_exists",
+	"invalid_one_time_token", "invalid_email", "invalid_username", "authentication_failed", "no_redirect_address",
+	"redirect_not_allowed"}
+
+// loginDetailCodes are the codes whose message names a field or rule, so sereni-auth's own message is passed on
+var loginDetailCodes = []string{"password_policy_violation", "missing_required_field", "missing_required_attribute",
+	"invalid_attribute_value", "attribute_not_allowed", "attribute_too_large"}
+
+// LoginMessage is what an app may show its user for an error code of app login; false when the message of
+// sereni-auth says more, or for other codes
+func LoginMessage(code string) (string, bool) {
+	if !slices.Contains(loginCodes, code) {
+		return "", false
+	}
+	m, ok := defaultMessages.get(errorMessageKey(ErrorCode(code)))
+	return m.Message, ok
 }
 
 var placeholderPattern = regexp.MustCompile(`\{([a-z_][a-z0-9_]*)\}`)

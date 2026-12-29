@@ -10,6 +10,11 @@ import (
 type openAccess struct {
 	platform.AppLogin
 	platform.AppUsers
+	platform.People
+}
+
+func (openAccess) OriginAllowed(context.Context, string, string, string) (bool, error) {
+	return true, nil
 }
 
 func (openAccess) CheckKey(context.Context, string, string, string) (platform.KeyAccess, bool, error) {

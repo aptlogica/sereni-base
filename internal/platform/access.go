@@ -7,10 +7,14 @@ package platform
 
 import (
 	"context"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"github.com/aptlogica/sereni-base/internal/services/audit"
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,6 +28,7 @@ import (
 
 // KeyAccess is what a valid API key may do
 type KeyAccess struct {
+	ID          string // the key's ID, never the key itself
 	Secret      bool
 	SchemaWrite bool
 	UsersManage bool
@@ -34,6 +39,8 @@ type KeyAccess struct {
 type AccessService interface {
 	// CheckKey finds the key among the base's active keys; false when it isn't one
 	CheckKey(ctx context.Context, schemaName, baseID, key string) (KeyAccess, bool, error)
+	// OriginAllowed says whether a website may use the base's public keys. Without a saved list every one may.
+	OriginAllowed(ctx context.Context, schemaName, baseID, origin string) (bool, error)
 	// Authorize returns nil when the rules allow the call to the user of token, or to Anonymous when token is
 	// empty. route is relative to the base and names the table by its DB name. With RecordAccess.OwnOnly the
 	// rules allow the call on the user's own rows only, and the API narrows it to them.
@@ -43,6 +50,7 @@ type AccessService interface {
 	AuthorizeFile(ctx context.Context, schemaName, baseID, token, method, route string) (FileAccess, error)
 	AppLogin
 	AppUsers
+	People
 }
 
 // WithAccess sets the request check. Without it every route that needs a key answers 503.
@@ -52,7 +60,8 @@ func (a *API) WithAccess(s AccessService) *API {
 }
 
 // RecordAccess says which rows of a table the caller may use: all, or with OwnOnly those UserID owns (the
-// rows whose OwnerColumn holds UserID). UserID is set whenever OwnOnly is.
+// rows whose OwnerColumn holds UserID). UserID is the signed-in user when a rule of theirs decided, so it is
+// always set with OwnOnly; it is empty for Anonymous.
 type RecordAccess struct {
 	OwnOnly bool
 	UserID  string
@@ -63,13 +72,22 @@ type caller struct {
 	KeyAccess
 	token string       // the app user's access token; empty for Anonymous
 	rows  RecordAccess // what the rules allow of the table the request addresses
+	// userID is the signed-in app user, empty for Anonymous and until the rules were checked
+	userID string
 }
 
 // callerKey holds the caller in the request's context, which every query of the request is made with
 type callerKey struct{}
 
+// callerOf also takes the gin context itself, which doesn't look into its request's context: without this, code
+// given one would silently see no caller, and so no owner rule.
 func callerOf(ctx context.Context) (caller, bool) {
 	who, ok := ctx.Value(callerKey{}).(caller)
+	if !ok {
+		if c, isGin := ctx.Value(gin.ContextKey).(*gin.Context); isGin && c.Request != nil {
+			who, ok = c.Request.Context().Value(callerKey{}).(caller)
+		}
+	}
 	return who, ok
 }
 
@@ -112,18 +130,56 @@ func (a *API) requireKey() gin.HandlerFunc {
 			respondError(c, NewError(CodeUnauthorized, "This API key is not valid for this base. It may have been revoked or have expired."))
 			return
 		}
+		if access.Secret && !a.countSecretKey(c, key) {
+			return
+		}
+		if !access.Secret && !a.checkOrigin(c) {
+			return
+		}
 		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), callerKey{}, caller{KeyAccess: access, token: token}))
 		c.Next()
 	}
 }
 
+// checkOrigin refuses a public key on a website that isn't among the allowed ones. Only browsers name the website
+// (Origin); other programs send what they like, so this keeps other sites from using a key, not attackers out. The
+// server's own pages (/docs) always pass. The CORS headers stay as they are, so the site can read the reason.
+func (a *API) checkOrigin(c *gin.Context) bool {
+	origin := strings.TrimSpace(c.GetHeader("Origin"))
+	if origin == "" || strings.EqualFold(origin, requestOrigin(c)) {
+		return true
+	}
+	allowed, err := a.access.OriginAllowed(c.Request.Context(), a.schema, currentBase(c).ID, origin)
+	if err != nil {
+		respondError(c, err)
+		return false
+	}
+	if !allowed {
+		c.Set(ctxRefusal, fmt.Sprintf("The website %s is not an allowed origin. To allow it, add it in Login settings.", clip(origin, 200)))
+		respondError(c, NewError(CodeForbidden, "This website may not use this app's API. The app's owner can allow it in Login settings."))
+		return false
+	}
+	return true
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
 // requireSchemaKey guards base management: only a secret key that may change the schema passes
 func requireSchemaKey() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if who, ok := callerOf(c.Request.Context()); !ok || !who.Secret || !who.SchemaWrite {
+		who, ok := callerOf(c.Request.Context())
+		if !ok || !who.Secret || !who.SchemaWrite {
 			respondError(c, NewError(CodeForbidden, "Base management needs a secret key that is allowed to make schema changes."))
 			return
 		}
+		// Who makes the change, for the audit log
+		c.Set(audit.KeyID, who.ID)
+		c.Set(audit.BaseID, currentBase(c).ID)
 		c.Next()
 	}
 }
@@ -151,7 +207,11 @@ func (a *API) requireRules() gin.HandlerFunc {
 		}
 		rows, err := a.access.Authorize(c.Request.Context(), a.schema, currentBase(c).ID, who.token, method, route)
 		if err != nil {
+			noteRefusal(c, err, who.token, method, a.ruleSubject(c))
 			respondError(c, err)
+			return
+		}
+		if !a.countUser(c, rows.UserID) {
 			return
 		}
 		if rows.OwnOnly {
@@ -161,10 +221,66 @@ func (a *API) requireRules() gin.HandlerFunc {
 				return
 			}
 			who.rows = rows
-			c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), callerKey{}, who))
 		}
+		who.userID = rows.UserID
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), callerKey{}, who))
 		c.Next()
 	}
+}
+
+// noteRefusal tells the owner, in the access log, which rule was missing. The client only learns that the rules
+// refused: more would tell strangers how the base is protected.
+func noteRefusal(c *gin.Context, err error, token, method, what string) {
+	var apiErr *Error
+	if !errors.As(err, &apiErr) {
+		return
+	}
+	who, whose := "Visitors (Anonymous)", "Anonymous"
+	if token != "" {
+		who, whose = "This app user", "one of the user's roles"
+		if id := tokenSubject(token); id != "" {
+			who = "App user " + id
+		}
+	}
+	switch apiErr.Code {
+	case CodeAppAccessRequired:
+		c.Set(ctxRefusal, who+" has no access to this app. Give access in App users, or change App access in Login settings.")
+	case CodeForbidden:
+		action := "read"
+		if isWrite(method, c.FullPath()) {
+			action = "write"
+		}
+		c.Set(ctxRefusal, fmt.Sprintf("%s: no rule allows to %s %s. To allow it, give %s to %s in Roles & rules.", who, action, what, action, whose))
+	}
+}
+
+// isWrite tells calls that need a rule to write from those that need one to read; finding and counting records are POST
+func isWrite(method, fullPath string) bool {
+	return method != http.MethodGet && !strings.HasSuffix(fullPath, "/query") && !strings.HasSuffix(fullPath, "/aggregate")
+}
+
+// ruleSubject is the table of the request in words
+func (a *API) ruleSubject(c *gin.Context) string {
+	if name := c.Param("table"); name != "" {
+		if table, err := a.resolveTable(c, currentBase(c), name); err == nil {
+			name = table.Title
+		}
+		return "the table " + strconv.Quote(name)
+	}
+	return "the list of tables"
+}
+
+// tokenSubject reads the user ID of a token that was already checked; empty when it can't be read
+func tokenSubject(token string) string {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	return subjectOf(payload)
 }
 
 // ruleRoute is the request's path as the rules name it: from the base, with the table's DB name in place of

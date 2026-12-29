@@ -39,7 +39,24 @@ func (s *service) CheckKey(ctx context.Context, schemaName, baseID, key string) 
 		// Only the "last used" shown on API keys; the request goes on
 		app_errors.LogDatabaseError(err, "failed to count API key use")
 	}
-	return platform.KeyAccess{Secret: k.Kind == KeyKindSecret, SchemaWrite: k.SchemaWrite, UsersManage: k.UsersManage}, true, nil
+	return platform.KeyAccess{ID: k.KeyID, Secret: k.Kind == KeyKindSecret, SchemaWrite: k.SchemaWrite, UsersManage: k.UsersManage}, true, nil
+}
+
+// OriginAllowed checks a website against the allowed origins that apply to the base. An empty list allows all.
+func (s *service) OriginAllowed(ctx context.Context, schemaName, baseID, origin string) (bool, error) {
+	v, err := newStore(s.db, schemaName).effectiveBaseSettings(ctx, baseID)
+	if err != nil {
+		return false, err
+	}
+	if len(v.AllowedOrigins) == 0 {
+		return true, nil
+	}
+	for _, o := range v.AllowedOrigins {
+		if strings.EqualFold(o, origin) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // ruling is what the rules say about one call
@@ -62,7 +79,7 @@ func (s *service) Authorize(ctx context.Context, schemaName, baseID, token, meth
 	}
 	switch result {
 	case allowed:
-		return platform.RecordAccess{}, nil
+		return platform.RecordAccess{UserID: userID}, nil
 	case ownOnly:
 		if userID == "" {
 			// Nobody signed in owns rows
@@ -116,6 +133,10 @@ func (s *service) decide(ctx context.Context, schemaName, baseID, token, method,
 				return denied, "", requestError(err)
 			}
 			result = max(result, anonymous)
+			if userID == "" && result != denied {
+				// Refused as themselves, so verify-token named no user; it did check the token before the rules
+				userID, _ = tokenUser(token)
+			}
 		}
 	}
 	return result, userID, nil
@@ -167,6 +188,18 @@ func noRule(err error) bool {
 
 var errLoginUnavailable = platform.NewError(platform.CodeUnavailable, "App login is not available right now. Try again shortly.")
 
+// sentence writes sereni-auth's lower-case message as a sentence
+func sentence(message string) string {
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return "The login service refused this."
+	}
+	if !strings.HasSuffix(message, ".") {
+		message += "."
+	}
+	return strings.ToUpper(message[:1]) + message[1:]
+}
+
 // requestError is the base API's answer for a failure of app login. What sereni-auth says about the user or
 // their input is passed on; what it says about our setup (realm, application) is not.
 func requestError(err error) error {
@@ -192,7 +225,11 @@ func requestError(err error) error {
 		if apiErr.Code == sereniauth.CodeApplicationDisabled {
 			return platform.NewError(platform.CodeUnavailable, "App login of this base is turned off.")
 		}
-		out := platform.NewError(platform.ErrorCode(apiErr.Code), apiErr.Message)
+		message, ok := platform.LoginMessage(apiErr.Code)
+		if !ok {
+			message = sentence(apiErr.Message) // names the field, or the rule of the password policy
+		}
+		out := platform.NewError(platform.ErrorCode(apiErr.Code), message)
 		out.HTTPStatus = apiErr.Status
 		return out
 	case errors.Is(err, app_errors.AppAuthNotConfigured):

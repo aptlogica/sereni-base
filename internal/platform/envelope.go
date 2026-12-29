@@ -16,7 +16,7 @@ import (
 	"github.com/lib/pq"
 )
 
-// ErrorCode is a public API error code (section 4 of docs/API_PLATFORM_FOUNDATION.md)
+// ErrorCode is a public API error code; docs/api-platform/README.md lists them
 type ErrorCode string
 
 const (
@@ -30,6 +30,7 @@ const (
 	CodeInternalError    ErrorCode = "internal_error"
 	CodeQueryTimeout     ErrorCode = "query_timeout"
 	CodeSchemaChanged    ErrorCode = "schema_changed"
+	CodeRecordChanged    ErrorCode = "record_changed" // if_updated_at no longer matches
 
 	CodeUnauthorized ErrorCode = "unauthorized" // no API key, or one that isn't valid for the base
 	CodeForbidden    ErrorCode = "forbidden"    // the key or the access rules don't allow the call
@@ -42,7 +43,6 @@ const (
 	CodeConversionNotAllowed ErrorCode = "conversion_not_allowed"
 	CodeSystemColumn         ErrorCode = "system_column"
 	CodeTypeNotSupported     ErrorCode = "type_not_supported"
-	CodeConstraintViolation  ErrorCode = "constraint_violation"
 	CodeUnavailable          ErrorCode = "unavailable"
 )
 
@@ -57,6 +57,7 @@ var errorStatus = map[ErrorCode]int{
 	CodeInternalError:    http.StatusInternalServerError,
 	CodeQueryTimeout:     http.StatusServiceUnavailable,
 	CodeSchemaChanged:    http.StatusConflict,
+	CodeRecordChanged:    http.StatusConflict,
 	CodeUnauthorized:     http.StatusUnauthorized,
 
 	CodeInUse:                http.StatusConflict,
@@ -66,7 +67,6 @@ var errorStatus = map[ErrorCode]int{
 	CodeConversionNotAllowed: http.StatusConflict,
 	CodeSystemColumn:         http.StatusForbidden,
 	CodeTypeNotSupported:     http.StatusUnprocessableEntity,
-	CodeConstraintViolation:  http.StatusUnprocessableEntity,
 	CodeUnavailable:          http.StatusServiceUnavailable,
 }
 
@@ -95,6 +95,9 @@ type Error struct {
 	// code's own
 	HTTPStatus int
 }
+
+// Status is the HTTP status the error answers with
+func (e *Error) Status() int { return e.status() }
 
 func (e *Error) status() int {
 	if e.HTTPStatus != 0 {

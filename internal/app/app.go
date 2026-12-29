@@ -36,7 +36,10 @@ import (
 	"github.com/aptlogica/sereni-base/internal/scripts"
 	"github.com/aptlogica/sereni-base/internal/services"
 	"github.com/aptlogica/sereni-base/internal/services/appauth"
+	"github.com/aptlogica/sereni-base/internal/services/audit"
+	"github.com/aptlogica/sereni-base/internal/services/servicecheck"
 	rbac "github.com/aptlogica/sereni-base/internal/services/rbac"
+	tableServices "github.com/aptlogica/sereni-base/internal/services/table"
 
 	"github.com/aptlogica/sereni-base/internal/providers/antivirus"
 	"github.com/aptlogica/sereni-base/internal/providers/auth"
@@ -67,6 +70,8 @@ type App struct {
 	emails       email.EmailService
 	outboxDB     *pkg.DatabaseService // holds the email outbox: dbService, or EMAIL_OUTBOX_DATABASE_URL
 	logShipper   *logship.Client      // sends API platform logs to sereni-log; nil when LOG_SERVICE_URL is empty
+	auditLog     *audit.Log
+	serviceCheck *servicecheck.Checker
 }
 
 func New(cfg *config.Config) (*App, error) {
@@ -259,7 +264,8 @@ func New(cfg *config.Config) (*App, error) {
 	if !ok {
 		return nil, fmt.Errorf("table management service does not support public API writes")
 	}
-	publicAPI := platform.NewAPI(dbService.DB, appConstant.MasterDatabase, recordWriter, cfg.PublicAPI.RateLimitPerMinute).
+	publicAPI := platform.NewAPI(dbService.DB, appConstant.MasterDatabase, recordWriter, cfg.PublicAPI.LimitBase).
+		WithLimits(platform.Limits{Visitor: cfg.PublicAPI.LimitVisitor, User: cfg.PublicAPI.LimitUser, Key: cfg.PublicAPI.LimitKey}).
 		WithSchemaServices(platform.SchemaServices{
 			Tables:      tableManagementService,
 			Constraints: tableConstraintService,
@@ -301,9 +307,17 @@ func New(cfg *config.Config) (*App, error) {
 	baseHandler.WithAuthCleanup(developerService)
 	workspaceHandler.WithAuthCleanup(developerService)
 	publicAPI.WithAccess(developerService)
-	baseAPIHandler := handlers.NewBaseAPIHandler(baseAPIService).WithAppLogin(developerService)
-	appAuthHandler := handlers.NewAppAuthHandler(developerService)
-	developerHandler := handlers.NewDeveloperHandler(developerService)
+	baseAPIHandler := handlers.NewBaseAPIHandler(baseAPIService).WithAppLogin(developerService).WithDocsLinks(fileLinks)
+	serviceCheck := newServiceCheck(cfg)
+	appAuthHandler := handlers.NewAppAuthHandler(developerService).WithServiceChecks(serviceCheck)
+	auditLog := audit.New(dbService.DB, appConstant.MasterDatabase)
+	developerHandler := handlers.NewDeveloperHandler(developerService).WithRecordOwners(publicAPI)
+	// The app's own record writes check app users in user fields with the same service
+	if s, ok := tableManagementService.(interface {
+		SetPeopleChecker(tableServices.PeopleChecker)
+	}); ok {
+		s.SetPeopleChecker(developerService)
+	}
 	// Exports with data run in the background; the finished zip is kept for a while in the storage service (or a local
 	// folder) and emailed to the user
 	var exportFiles services.TransferFileStore = services.NewStorageTransferFileStore(storageProvider)
@@ -349,6 +363,7 @@ func New(cfg *config.Config) (*App, error) {
 	}
 
 	middlewareGroups := router.Middlewares{
+		Audit:                   auditLog,
 		CORS:                    middleware.CORS,
 		RequestLogger:           middleware.RequestLogger,
 		DatabaseQueryLogger:     middleware.DatabaseQueryLogger,
@@ -392,7 +407,7 @@ func New(cfg *config.Config) (*App, error) {
 	// Create server
 	server := &http.Server{
 		Addr:         fmt.Sprintf("%s:%s", cfg.Server.Host, cfg.Server.Port),
-		Handler:      r,
+		Handler:      router.TrimTrailingSlash(r),
 		ReadTimeout:  time.Duration(cfg.Server.ReadTimeout) * time.Second,
 		WriteTimeout: time.Duration(cfg.Server.WriteTimeout) * time.Second,
 		// MaxHeaderBytes: 100 << 20, // 100MB
@@ -409,6 +424,8 @@ func New(cfg *config.Config) (*App, error) {
 		emails:       emailProvider,
 		outboxDB:     outboxDB,
 		logShipper:   logShipper,
+		auditLog:     auditLog,
+		serviceCheck: serviceCheck,
 	}, nil
 }
 
@@ -516,6 +533,13 @@ func (a *App) Run() error {
 		go a.appLogin.ResumeAccessJobs(context.Background(), appConstant.MasterDatabase)
 		// Realms and applications of deleted workspaces and bases, also those a failed call left
 		go a.appLogin.RunCleanup(context.Background(), appConstant.MasterDatabase)
+	}
+
+	if a.auditLog != nil {
+		a.auditLog.StartCleanup(context.Background())
+	}
+	if a.serviceCheck != nil {
+		go a.serviceCheck.LogMissing(context.Background(), serviceCheckDelay)
 	}
 
 	fmt.Printf("🚀 Serenibase server starting on %s\n", a.server.Addr)

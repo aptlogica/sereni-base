@@ -6,12 +6,15 @@
 package handlers
 
 import (
+	"context"
+	"errors"
 	_ "github.com/aptlogica/sereni-base/internal/models" // swagger: models.ErrorResponse
 	"net/http"
 	"strconv"
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/platform"
 	"github.com/aptlogica/sereni-base/internal/services/appauth"
 	"github.com/aptlogica/sereni-base/internal/utils/response"
 	responseConst "github.com/aptlogica/sereni-base/internal/utils/response/constants"
@@ -22,6 +25,19 @@ import (
 // DeveloperHandler serves Developer screens 2 to 9. Owners and co-owners only (see the router).
 type DeveloperHandler struct {
 	service appauth.Developer
+	owners  RecordOwners
+}
+
+// RecordOwners changes who owns records (platform.API)
+type RecordOwners interface {
+	AssignOwner(ctx context.Context, baseID, tableID string, rowKeys []string, userID string) error
+	RecordOwner(ctx context.Context, baseID, tableID, rowKey string) (string, error)
+}
+
+// WithRecordOwners sets who assigns the owners of records
+func (h *DeveloperHandler) WithRecordOwners(o RecordOwners) *DeveloperHandler {
+	h.owners = o
+	return h
 }
 
 func NewDeveloperHandler(service appauth.Developer) *DeveloperHandler {
@@ -336,20 +352,37 @@ func (h *DeveloperHandler) DeleteUser(c *gin.Context) {
 	respond(c, gin.H{"deleted": true}, err)
 }
 
+// @Summary      List the apps an email can open
+// @Description  The apps of the workspace that have a redirect address, with the address an emailed link opens. With user_id the apps the user has access to come first; the first of the list is used when none is chosen.
+// @Tags         Developer
+// @Produce      json
+// @Param        id       path   string  true   "Workspace ID"
+// @Param        user_id  query  string  false  "User the email is for"
+// @Param        base_id  query  string  false  "Only this base"
+// @Success      200  {array}  dto.EmailLinkApp
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-auth/email-links [get]
+func (h *DeveloperHandler) EmailLinks(c *gin.Context) {
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.EmailLinks(c, schema, c.Param("id"), c.Query("base_id"), c.Query("user_id"))
+	respond(c, out, err)
+}
+
 // @Summary      Run an action on an app user
-// @Description  block, unblock, activate, sign-out (everywhere), password-reset, resend-invite or resend-verification. Emails link to the base's first redirect address.
+// @Description  block, unblock, activate, sign-out (everywhere), password-reset, resend-invite or resend-verification. An email's link opens the first redirect address of link_base_id, else of base_id, else of the first app of GET /workspace/{id}/app-auth/email-links.
 // @Tags         Developer
 // @Produce      json
 // @Param        id       path   string  true   "Workspace ID"
 // @Param        uid      path   string  true   "User ID"
 // @Param        action   path   string  true   "Action"
 // @Param        base_id  query  string  false  "Base (needed for emails and roles)"
+// @Param        link_base_id  query  string  false  "Base whose app the emailed link opens"
 // @Success      200  {object}  dto.AppUserDetail
 // @Security     BearerAuth
 // @Router       /workspace/{id}/app-users/{uid}/{action} [post]
 func (h *DeveloperHandler) UserAction(c *gin.Context) {
 	schema, _ := schemaAndUser(c)
-	out, err := h.service.UserAction(c, schema, c.Param("id"), c.Query("base_id"), c.Param("uid"), c.Param("action"))
+	out, err := h.service.UserAction(c, schema, c.Param("id"), c.Query("base_id"), c.Param("uid"), c.Param("action"), c.Query("link_base_id"))
 	respond(c, out, err)
 }
 
@@ -422,6 +455,20 @@ func (h *DeveloperHandler) AppAccessImpact(c *gin.Context) {
 func (h *DeveloperHandler) WorkspaceStatus(c *gin.Context) {
 	schema, _ := schemaAndUser(c)
 	out, err := h.service.WorkspaceStatus(c, schema, c.Param("id"))
+	respond(c, out, err)
+}
+
+// @Summary      Whether the workspace's app login is on
+// @Description  Decides whether the workspace's bases show their Developer. Owners, co-owners and maintainers.
+// @Tags         Developer
+// @Produce      json
+// @Param        id   path  string  true  "Workspace ID"
+// @Success      200  {object}  dto.WorkspaceAppState
+// @Security     BearerAuth
+// @Router       /workspace/{id}/app-auth/state [get]
+func (h *DeveloperHandler) WorkspaceState(c *gin.Context) {
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.WorkspaceState(c, schema, c.Param("id"))
 	respond(c, out, err)
 }
 
@@ -666,6 +713,28 @@ func (h *DeveloperHandler) CreateFolder(c *gin.Context) {
 	respond(c, out, err)
 }
 
+// @Summary      Make a storage folder public or private
+// @Description  Anyone with a file's address can load the files of a public folder, without a key or login. Owners and co-owners only.
+// @Tags         Developer
+// @Accept       json
+// @Produce      json
+// @Param        id       path  string                   true  "Base ID"
+// @Param        name     path  string                   true  "Folder"
+// @Param        request  body  dto.UpdateFolderRequest  true  "Public or not"
+// @Success      200  {object}  dto.StorageSettings
+// @Failure      404  {object}  models.ErrorResponse  "No such folder"
+// @Security     BearerAuth
+// @Router       /base/{id}/app-storage/folders/{name} [patch]
+func (h *DeveloperHandler) UpdateFolder(c *gin.Context) {
+	req, ok := bind[dto.UpdateFolderRequest](c)
+	if !ok {
+		return
+	}
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.UpdateFolder(c, schema, c.Param("id"), c.Param("name"), req)
+	respond(c, out, err)
+}
+
 // @Summary      Delete a storage folder
 // @Description  Its rules are taken from every role. A folder with files is refused (409 folder_not_empty) unless force is true, which deletes the files for good.
 // @Tags         Developer
@@ -691,4 +760,105 @@ func (h *DeveloperHandler) DeleteFolder(c *gin.Context) {
 	schema, _ := schemaAndUser(c)
 	out, err := h.service.DeleteFolder(c, schema, c.Param("id"), c.Param("name"), force)
 	respond(c, out, err)
+}
+
+// ---- People in records ----
+
+// @Summary      Look up the people in records
+// @Description  Names of SereniBase users, app users and API keys by the reference records store. Unknown ones are left out.
+// @Tags         Developer
+// @Accept       json
+// @Produce      json
+// @Param        id       path  string                   true  "Base ID"
+// @Param        request  body  dto.LookupPeopleRequest  true  "References"
+// @Success      200  {array}  dto.Person
+// @Security     BearerAuth
+// @Router       /base/{id}/people/lookup [post]
+func (h *DeveloperHandler) LookupPeople(c *gin.Context) {
+	req, ok := bind[dto.LookupPeopleRequest](c)
+	if !ok {
+		return
+	}
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.LookupPeople(c, schema, c.Param("id"), req.Refs)
+	respond(c, out, err)
+}
+
+// @Summary      Search the app users who can be picked for a record
+// @Description  Active app users with access to this base's app. Empty while app login is off.
+// @Tags         Developer
+// @Produce      json
+// @Param        id      path   string  true   "Base ID"
+// @Param        search  query  string  false  "Name or email"
+// @Param        page    query  int     false  "Page, from 1"
+// @Success      200  {object}  dto.PeoplePage
+// @Security     BearerAuth
+// @Router       /base/{id}/people [get]
+func (h *DeveloperHandler) SearchPeople(c *gin.Context) {
+	page, _ := strconv.Atoi(c.Query("page"))
+	schema, _ := schemaAndUser(c)
+	out, err := h.service.SearchPeople(c, schema, c.Param("id"), c.Query("search"), page)
+	respond(c, out, err)
+}
+
+// @Summary      Get the owner of a record
+// @Tags         Developer
+// @Produce      json
+// @Param        id        path   string  true  "Base ID"
+// @Param        table_id  query  string  true  "Table ID"
+// @Param        row_key   query  string  true  "Row key of the record"
+// @Success      200  {object}  dto.RecordOwner
+// @Security     BearerAuth
+// @Router       /base/{id}/records/owner [get]
+func (h *DeveloperHandler) GetRecordOwner(c *gin.Context) {
+	userID, err := h.owners.RecordOwner(c, c.Param("id"), c.Query("table_id"), c.Query("row_key"))
+	if err != nil || userID == "" {
+		respond(c, dto.RecordOwner{}, ownerError(err))
+		return
+	}
+	schema, _ := schemaAndUser(c)
+	ref := platform.AppUserRef(userID)
+	people, err := h.service.LookupPeople(c, schema, c.Param("id"), []string{ref})
+	// A deleted user still owns the record until someone else does
+	out := dto.RecordOwner{Owner: &dto.Person{Ref: ref, ID: userID, Type: platform.PersonApp}}
+	if len(people) > 0 {
+		out.Owner = &people[0]
+	}
+	respond(c, out, err)
+}
+
+// @Summary      Set the owner of records
+// @Description  The owner is the app user who sees a record under an "own rows" rule. null takes the owner away. All records or none are changed.
+// @Tags         Developer
+// @Accept       json
+// @Produce      json
+// @Param        id       path  string                  true  "Base ID"
+// @Param        request  body  dto.AssignOwnerRequest  true  "Records and owner"
+// @Success      200  {object}  dto.AssignOwnerRequest
+// @Security     BearerAuth
+// @Router       /base/{id}/records/owner [put]
+func (h *DeveloperHandler) AssignOwner(c *gin.Context) {
+	req, ok := bind[dto.AssignOwnerRequest](c)
+	if !ok {
+		return
+	}
+	userID := ""
+	if req.UserID != nil {
+		userID = *req.UserID
+	}
+	err := h.owners.AssignOwner(c, c.Param("id"), req.TableID, req.RowKeys, userID)
+	respond(c, req, ownerError(err))
+}
+
+// ownerError is an error of the base API as the dashboard answers it
+func ownerError(err error) error {
+	var apiErr *platform.Error
+	if errors.As(err, &apiErr) {
+		message := apiErr.Message
+		if len(apiErr.Details) > 0 {
+			message += " " + apiErr.Details[0].Issue + "."
+		}
+		return &app_errors.APIError{StatusCode: apiErr.Status(), Code: string(apiErr.Code), Message: message}
+	}
+	return err
 }

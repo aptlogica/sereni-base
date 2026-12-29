@@ -24,7 +24,21 @@ const (
 	// The names requireFeature takes, which are also the keys in settings
 	featureBaseManagement = "base_management"
 	featureUserManagement = "user_management"
+	// settingDocs is the key of docsSettings
+	settingDocs = "docs"
 )
+
+// docsSettings says who may open the base's API docs. They show table and field names. A base from before this
+// setting has no key: its docs stay public, as they were. New ones start private (newBaseSettings).
+type docsSettings struct {
+	Private bool `json:"private"`
+}
+
+// newBaseSettings is JSON text: the repository passes values to the driver as they are, which takes no maps
+func newBaseSettings() string {
+	out, _ := json.Marshal(map[string]any{settingDocs: docsSettings{Private: true}})
+	return string(out)
+}
 
 // featureSettings is one feature's key of base_api.settings
 type featureSettings struct {
@@ -37,13 +51,16 @@ type featureSettings struct {
 type baseSettings struct {
 	BaseManagement featureSettings `json:"base_management"`
 	UserManagement featureSettings `json:"user_management"`
+	Docs           docsSettings    `json:"docs"`
 }
 
-// parseBaseSettings reads base_api.settings. Unreadable settings count as "everything off".
+// parseBaseSettings reads base_api.settings. Unreadable settings count as "everything off" and private docs.
 func parseBaseSettings(raw []byte) baseSettings {
 	var s baseSettings
 	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &s)
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return baseSettings{Docs: docsSettings{Private: true}}
+		}
 	}
 	return s
 }
@@ -78,6 +95,11 @@ func (s *baseAPIService) UpdateSettings(ctx context.Context, schemaName, baseID,
 			return dto.BaseAPIResponse{}, err
 		}
 	}
+	if req.Docs != nil && req.Docs.Private != nil {
+		if err := s.saveSetting(ctx, schemaName, baseID, settingDocs, docsSettings{Private: *req.Docs.Private}); err != nil {
+			return dto.BaseAPIResponse{}, err
+		}
+	}
 	return s.Get(ctx, schemaName, baseID)
 }
 
@@ -88,6 +110,11 @@ func (s *baseAPIService) setFeature(ctx context.Context, schemaName, baseID, use
 		now := time.Now().UTC()
 		value.EnabledBy, value.EnabledAt = userID, &now
 	}
+	return s.saveSetting(ctx, schemaName, baseID, feature, value)
+}
+
+// saveSetting replaces one key of base_api.settings
+func (s *baseAPIService) saveSetting(ctx context.Context, schemaName, baseID, feature string, value any) error {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return err
@@ -159,7 +186,7 @@ func toSettingsResponse(s baseSettings) *dto.BaseAPISettings {
 		Enabled: s.BaseManagement.Enabled, EnabledBy: s.BaseManagement.EnabledBy, EnabledAt: s.BaseManagement.EnabledAt,
 	}, UserManagement: dto.UserManagementSettings{
 		Enabled: s.UserManagement.Enabled, EnabledBy: s.UserManagement.EnabledBy, EnabledAt: s.UserManagement.EnabledAt,
-	}}
+	}, Docs: dto.BaseDocsSettings{Private: s.Docs.Private}}
 }
 
 // errBaseAPINotEnabled: settings exist only once the base's API has been turned on

@@ -25,11 +25,6 @@ import (
 // fileTransferTimeout is how long one file may take to send
 const fileTransferTimeout = 10 * time.Minute
 
-// inlineTypes are the types a browser may show itself; any other file is downloaded
-var inlineTypes = map[string]bool{
-	"image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true, "application/pdf": true,
-}
-
 // FilesHandler serves stored files to whoever has a signed link (see package filelink)
 type FilesHandler struct {
 	assets  interfaces.AssetService
@@ -110,7 +105,7 @@ func (h *FilesHandler) serve(c *gin.Context, thumb bool) {
 
 	contentType = strings.ToLower(strings.TrimSpace(contentType))
 	disposition := "attachment"
-	if inlineTypes[contentType] {
+	if filelink.Inline(contentType) {
 		disposition = "inline"
 	} else {
 		contentType = "application/octet-stream"

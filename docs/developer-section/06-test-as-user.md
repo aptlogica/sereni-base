@@ -22,4 +22,7 @@ TestAccess
    created_by_app_user; without it the answer carries sample_note instead of rows
 ```
 
+A denied request shows the same reason in the request log: the logged entry says which role and rule would have allowed it.
+The app itself only gets a general message and the request ID.
+
 The check is the one a real request goes through, so the answer stays right as rules change.

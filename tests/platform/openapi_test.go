@@ -67,20 +67,22 @@ func TestOpenAPISpecDescribesTheTables(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, doc.Validate(context.Background()))
 
-	assert.Equal(t, []interface{}{map[string]interface{}{"url": "/api/v1/" + mockBS}}, spec["servers"])
+	assert.Equal(t, []interface{}{map[string]interface{}{"url": "http://example.com/api/v1/" + mockBS}}, spec["servers"])
 	paths := obj(t, spec, "paths")
 	for _, p := range []string{ordersAt + "/records", ordersAt + "/records/{record}", ordersAt + "/records/delete"} {
 		assert.Contains(t, paths, p)
 	}
 	assert.NotContains(t, paths, "/tables/{table}/records", "the generic records paths give way to the tables'")
 
-	// Reading tables and columns is listed under Base management, which is off here
+	// Reading tables and columns needs no base management, so it is listed; changing them is not
 	for _, p := range []string{"/tables", "/tables/{table}", "/tables/{table}/columns"} {
-		assert.NotContains(t, paths, p)
+		require.Contains(t, paths, p)
+		assert.Contains(t, obj(t, paths, p), "get", p)
+		assert.NotContains(t, obj(t, paths, p), "post", p)
 	}
 	// App login is in every base's docs
 	for _, p := range []string{"/auth/signup", "/auth/login", "/auth/refresh", "/auth/logout", "/auth/userinfo", "/auth/user-profile",
-		"/auth/forgot-password", "/auth/resend-verification", "/auth/password", "/auth/verify-email"} {
+		"/auth/forgot-password", "/auth/resend-verification", "/auth/password", "/auth/verify-email", "/auth/profile", "/auth/change-password", "/auth/permissions"} {
 		assert.Contains(t, paths, p)
 	}
 	assert.Equal(t, []interface{}{"App login"}, obj(t, paths, "/auth/login", "post")["tags"])
@@ -98,7 +100,7 @@ func TestOpenAPISpecDescribesTheTables(t *testing.T) {
 		"description": "single_select field, fld_aaaaaaaa000000000000000000000005."}, fields["Status"])
 	assert.Equal(t, []interface{}{"red", "blue"}, obj(t, fields, "Tags", "items")["enum"])
 	assert.Equal(t, "number", obj(t, fields, "Price")["type"])
-	assert.Equal(t, true, obj(t, fields, "Files")["readOnly"])
+	assert.NotContains(t, obj(t, fields, "Files"), "readOnly")
 	assert.Contains(t, fields, "fld_aaaaaaaa00000000000000000000000d", "fields sharing a name are keyed by ID")
 	assert.NotContains(t, fields, "Customer email", "lookups live in the link objects")
 	assert.NotContains(t, fields, "Go", "buttons are not data")
@@ -108,9 +110,9 @@ func TestOpenAPISpecDescribesTheTables(t *testing.T) {
 	assert.Equal(t, "email", obj(t, schemas, linkRef, "properties", "Email")["format"])
 
 	write := obj(t, schemas, "FieldsWrite_"+mockTID, "properties")
-	assert.NotContains(t, write, "Files", "read-only fields can't be written")
+	assert.Contains(t, obj(t, write, "Files", "items"), "oneOf")
 	assert.Contains(t, obj(t, write, "Customer", "items"), "oneOf")
-	assert.NotContains(t, obj(t, schemas, "FieldsBulkWrite_"+mockTID, "properties"), "Customer", "no links in bulk writes")
+	assert.Contains(t, obj(t, schemas, "FieldsUpdate_"+mockTID, "properties"), "Customer", "links can be written in bulk")
 
 	// Reading it again is cached: only the base lookup every request makes, and the ETag answers 304
 	etag := w.Header().Get("ETag")
@@ -136,6 +138,7 @@ func TestDocsPagesLoadTheSpec(t *testing.T) {
 	w, _ = m.do("GET", "/api/v1/"+mockBS+"/redoc", nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `<redoc spec-url="openapi.json">`)
-	assert.Contains(t, w.Body.String(), `redoc@2.1.5/bundles/redoc.standalone.js`)
+	assert.Contains(t, w.Body.String(), `<script src="redoc/redoc-2.1.5.js">`)
+	assert.NotContains(t, w.Body.String(), "https://", "works without internet")
 	require.NoError(t, m.mock.ExpectationsWereMet())
 }

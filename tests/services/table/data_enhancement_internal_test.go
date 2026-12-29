@@ -995,6 +995,10 @@ func (c *enhancementFakeConn) Begin() (driver.Tx, error) {
 }
 
 func (c *enhancementFakeConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	if strings.Contains(query, "count(*) FROM") && strings.Contains(query, "SELECT title FROM") {
+		// The check of the column limit
+		return &enhancementFakeRows{cols: []string{"title", "count"}, data: [][]driver.Value{{"Table", int64(3)}}, idx: -1}, nil
+	}
 	if c.hooks == nil || c.hooks.queryFn == nil {
 		return nil, errors.New("query hook not configured")
 	}

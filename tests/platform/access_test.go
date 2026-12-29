@@ -49,7 +49,8 @@ func TestRequestsNeedAKey(t *testing.T) {
 	m := accessAPI(t, &fakeAccess{})
 	for _, route := range m.r.Routes() {
 		path := strings.TrimPrefix(route.Path, "/api/v1/:bs")
-		if path == "/openapi.json" || path == "/postman.json" || path == "/docs" || path == "/redoc" {
+		if path == "/openapi.json" || path == "/postman.json" || path == "/docs" || path == "/redoc" || strings.HasPrefix(path, "/redoc/") ||
+			path == "/files/:folder/*path" { // needs a public folder or a signed link instead
 			continue
 		}
 		path = strings.NewReplacer(":table", "Orders", ":record", "r", ":column", "c", ":constraint", "k", ":user", "u").Replace(path)

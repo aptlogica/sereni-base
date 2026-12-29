@@ -139,6 +139,18 @@ ifeq ($(PLATFORM_TEST_PG_PASSWORD),)
 endif
 	go test -v -count=1 -timeout=5m ./tests/platform/ -run TestPublicAPIAgainstPostgres
 
+# Every endpoint of the base API as every kind of caller, over HTTP against a stack of its own (tests/e2e). The stack
+# runs next to a normal installation and stays up for the next run; test-e2e-down removes it with its data.
+E2E_COMPOSE := docker compose -f tests/e2e/docker-compose.yaml
+
+.PHONY: test-e2e test-e2e-down
+test-e2e: ## Run the end-to-end tests of the base API in their own Docker stack
+	$(E2E_COMPOSE) up -d --build --wait serenibase sereni-auth mailpit email-service storage antivirus-service jwt-provider
+	go test -tags=e2e -count=1 -timeout=15m ./tests/e2e/
+
+test-e2e-down: ## Remove the end-to-end test stack
+	$(E2E_COMPOSE) down -v
+
 # Admin API docs (served at /swagger/index.html): regenerates docs/docs.go, swagger.json and swagger.yaml from the
 # handler annotations. services/ and tests/ are left out: their own "models" packages make type names ambiguous.
 # swag must be built with the Go toolchain in use (go install github.com/swaggo/swag/cmd/swag@v1.16.4), or it

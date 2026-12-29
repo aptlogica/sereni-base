@@ -61,9 +61,9 @@ func TestOpenAPIBaseManagementPaths(t *testing.T) {
 	require.NoError(t, err)
 	paths := child(doc, "paths")
 	want := map[string][]string{
-		"/tables":                                  {"get", "post"},
-		"/tables/{table}":                          {"get", "patch", "delete"},
-		"/tables/{table}/columns":                  {"get", "post"},
+		"/tables":                                  {"post"},
+		"/tables/{table}":                          {"patch", "delete"},
+		"/tables/{table}/columns":                  {"post"},
 		"/tables/{table}/columns/{column}":         {"patch", "delete"},
 		"/tables/{table}/columns/reorder":          {"post"},
 		"/tables/{table}/constraints":              {"get", "post"},
@@ -81,8 +81,14 @@ func TestOpenAPIBaseManagementPaths(t *testing.T) {
 
 	stripFeature(doc, "x-base-management", baseManagementTag)
 	paths = child(doc, "paths")
-	for path := range want {
-		assert.NotContains(t, paths, path)
+	for path, methods := range want {
+		for _, m := range methods {
+			assert.NotContains(t, child(paths, path), m, path)
+		}
+	}
+	// Reading tables and columns isn't base management, so it stays
+	for _, path := range []string{"/tables", "/tables/{table}", "/tables/{table}/columns"} {
+		assert.Contains(t, child(paths, path), "get", path)
 	}
 	assert.Contains(t, paths, "/tables/{table}/records")
 	for _, tag := range doc["tags"].([]any) {

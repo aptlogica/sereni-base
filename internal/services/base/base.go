@@ -7,6 +7,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/aptlogica/go-postgres-rest/pkg"
@@ -20,6 +21,7 @@ import (
 	"github.com/aptlogica/sereni-base/internal/utils/helpers"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 type baseService struct {
@@ -195,11 +197,28 @@ func (s *baseService) DeleteBase(ctx context.Context, schemaName string, id stri
 	if err != nil {
 		return err
 	}
-	// Perform deletion
-	if err := s.repo.TableService.DeleteRecord(tableName, id); err != nil {
+	if err := s.repo.SchemaService.ApplySQL(ctx, deleteBaseSQL(schemaName, tableName, id)...); err != nil {
 		return app_errors.LogDatabaseError(err, "failed to delete base")
 	}
 	return nil
+}
+
+// deleteBaseSQL deletes a base and its records, in one transaction: everything goes, or nothing. Deleting only the
+// base's row would leave the tables that hold the records behind, where nobody can see or remove them.
+// The row is locked first, so no table can be added to the base in the meantime.
+func deleteBaseSQL(schemaName, basesTable, id string) []string {
+	return []string{
+		"SET LOCAL lock_timeout = '10s'",
+		fmt.Sprintf(`DO $delete_base$
+DECLARE records_table text;
+BEGIN
+	PERFORM 1 FROM %[1]s WHERE id = %[2]s FOR UPDATE;
+	FOR records_table IN SELECT alias FROM %[3]s WHERE base_id = %[2]s LOOP
+		EXECUTE format('DROP TABLE IF EXISTS %%I.%%I CASCADE', %[4]s, records_table);
+	END LOOP;
+	DELETE FROM %[1]s WHERE id = %[2]s;
+END $delete_base$`, basesTable, pq.QuoteLiteral(id), tenant.Model{}.TableName(schemaName), pq.QuoteLiteral(schemaName)),
+	}
 }
 
 func (s *baseService) GetBasesByWorkspace(ctx context.Context, schemaName, workspaceID string) ([]tenant.Base, error) {

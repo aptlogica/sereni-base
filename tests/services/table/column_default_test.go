@@ -73,6 +73,7 @@ func TestAddColumn_AppliesMetaDefaultValue(t *testing.T) {
 			mockTable.On("AddColumn", mock.Anything, mock.Anything).Return(nil)
 			mockTable.On("AlterTable", mock.Anything, mock.Anything).Return(nil)
 
+			expectColumnCount(sqlMock, 3)
 			if !tc.wantErr {
 				// A new column also gives its default to the records that already exist
 				sqlMock.ExpectExec(`UPDATE "schema"."tbl" SET "col" = ` + regexp.QuoteMeta(tc.want) + ` WHERE "col" IS NULL`).
@@ -210,6 +211,48 @@ func TestUpdateColumn_AppliesMetaDefaultValue(t *testing.T) {
 	})
 }
 
+// expectColumnCount is the check of the column limit, before a column is added
+func expectColumnCount(sqlMock sqlmock.Sqlmock, n int) {
+	sqlMock.ExpectQuery(`count\(\*\) FROM`).WillReturnRows(sqlmock.NewRows([]string{"title", "count"}).AddRow("Orders", n))
+}
+
+func TestAddColumn_RefusedWhenTheTableIsFull(t *testing.T) {
+	db, sqlMock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Close() })
+	mockColumn := &MockColumnService{}
+	repo := &pkg.DatabaseService{TableService: &MockTableService{}, BulkService: &MockBulkService{}, DB: db}
+	svc := services.NewTableManagementService("postgres", repo, &MockModelService{}, mockColumn, &MockViewService{}, &MockRelationshipService{}, &MockAssetManagementService{})
+	req := dto.AddColumnRequest{ModelID: uuid.New(), BaseID: uuid.New(), Title: "T", UIDT: "text"}
+
+	expectColumnCount(sqlMock, 200)
+	_, err = svc.AddColumn(context.Background(), "schema", req)
+	assert.ErrorIs(t, err, app_errors.ColumnLimitReached)
+	assert.Equal(t, `The table "Orders" has 200 columns. A table can have at most 200.`, detailedMessage(t, err))
+
+	// A link needs room in the linked table too
+	expectColumnCount(sqlMock, 5)
+	expectColumnCount(sqlMock, 200)
+	req.UIDT, req.Meta = "links", map[string]interface{}{"relation": map[string]interface{}{"with": uuid.NewString(), "type": "many-to-many"}}
+	_, err = svc.AddColumn(context.Background(), "schema", req)
+	assert.ErrorIs(t, err, app_errors.ColumnLimitReached)
+	mockColumn.AssertNotCalled(t, "Create", mock.Anything, mock.Anything, mock.Anything)
+	assert.NoError(t, sqlMock.ExpectationsWereMet())
+}
+
+func TestCreateTable_RefusedWhenTheBaseIsFull(t *testing.T) {
+	db, sqlMock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Close() })
+	mockModel := &MockModelService{}
+	repo := &pkg.DatabaseService{TableService: &MockTableService{}, BulkService: &MockBulkService{}, DB: db}
+	svc := services.NewTableManagementService("postgres", repo, mockModel, &MockColumnService{}, &MockViewService{}, &MockRelationshipService{}, &MockAssetManagementService{})
+	sqlMock.ExpectQuery(`count\(\*\) FROM`).WithArgs("base-1").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(230))
+	_, err = svc.CreateTableWithDefaults(context.Background(), dto.CreateTableRequest{BaseID: "base-1", Title: "One more"}, "schema")
+	assert.ErrorIs(t, err, app_errors.TableLimitReached)
+	mockModel.AssertNotCalled(t, "Create", mock.Anything, mock.Anything, mock.Anything)
+}
+
 func TestAddColumn_FillFailureRollsBack(t *testing.T) {
 	db, sqlMock, err := sqlmock.New()
 	require.NoError(t, err)
@@ -224,6 +267,7 @@ func TestAddColumn_FillFailureRollsBack(t *testing.T) {
 	mockModel.On("GetModelByID", mock.Anything, "schema", modelID.String()).Return(tenant.Model{ID: modelID, Alias: "tbl"}, nil)
 	mockTable.On("AddColumn", mock.Anything, mock.Anything).Return(nil)
 	mockTable.On("AlterTable", mock.Anything, mock.Anything).Return(nil)
+	expectColumnCount(sqlMock, 3)
 	sqlMock.ExpectExec(`UPDATE "schema"."tbl" SET "col" = 'a' WHERE "col" IS NULL`).WillReturnError(errors.New("boom"))
 
 	_, err = svc.AddColumn(context.Background(), "schema", dto.AddColumnRequest{

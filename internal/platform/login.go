@@ -11,9 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/aptlogica/sereni-base/internal/middleware"
@@ -42,6 +40,40 @@ type SignupRequest struct {
 	FirstName  string              `json:"first_name"`
 	LastName   string              `json:"last_name"`
 	Attributes map[string][]string `json:"attributes"`
+	// RedirectURL is where the link of the confirmation email goes: one of the base's redirect addresses, exactly
+	// as saved. Without it the first one is used. The other calls that send an email take it too.
+	RedirectURL string `json:"redirect_url"`
+}
+
+// ProfileUpdate is the body of PATCH /auth/profile. Only the fields sent change.
+type ProfileUpdate struct {
+	FirstName  *string             `json:"first_name,omitempty"`
+	LastName   *string             `json:"last_name,omitempty"`
+	Attributes map[string][]string `json:"attributes,omitempty"`
+}
+
+// Permissions is what the caller may do on the base: with their roles, or as a visitor. Tables and folders the
+// caller can't use are left out.
+type Permissions struct {
+	UserID  *string            `json:"user_id"` // null for a visitor
+	Roles   []string           `json:"roles"`
+	Tables  []TablePermission  `json:"tables"`
+	Folders []FolderPermission `json:"folders"`
+}
+
+// TablePermission says which records of a table the caller may read, and create, change and delete: all, own or none
+type TablePermission struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Read  string `json:"read"`
+	Write string `json:"write"`
+}
+
+// FolderPermission is TablePermission for the files of a storage folder
+type FolderPermission struct {
+	Name  string `json:"name"`
+	Read  string `json:"read"`
+	Write string `json:"write"`
 }
 
 // AppLogin signs the users of a base's app in. Answers are sereni-auth's JSON.
@@ -53,10 +85,18 @@ type AppLogin interface {
 	UserInfo(ctx context.Context, from LoginClient, token string) (json.RawMessage, error)
 	UserProfile(ctx context.Context, from LoginClient) (json.RawMessage, error)
 	// ForgotPassword and ResendVerification never tell whether the email has an account
-	ForgotPassword(ctx context.Context, from LoginClient, email string) error
-	ResendVerification(ctx context.Context, from LoginClient, email string) error
+	ForgotPassword(ctx context.Context, from LoginClient, email, redirectURL string) error
+	ResendVerification(ctx context.Context, from LoginClient, email, redirectURL string) error
 	SetPassword(ctx context.Context, from LoginClient, oneTimeToken, password string) error
 	VerifyEmail(ctx context.Context, from LoginClient, oneTimeToken string) (json.RawMessage, error)
+
+	// The signed-in user's own account; token is their access token
+	UpdateProfile(ctx context.Context, from LoginClient, token string, req ProfileUpdate) (json.RawMessage, error)
+	// ChangePassword ends all sessions of the user and answers with the tokens of a new one; empty when the
+	// password changed but the user has to log in again
+	ChangePassword(ctx context.Context, from LoginClient, token, current, next string) (json.RawMessage, error)
+	// Permissions takes an empty token for a visitor
+	Permissions(ctx context.Context, from LoginClient, token string) (Permissions, error)
 }
 
 // loginDone is the data of calls that return nothing else
@@ -67,11 +107,10 @@ type loginDone struct {
 func (a *API) registerLogin(keyed *gin.RouterGroup) {
 	auth := keyed.Group("/auth", noStore())
 	limited := auth.Group("", middleware.RateLimiterBy(
-		func(c *gin.Context) string { return currentBase(c).ID + " " + c.ClientIP() },
+		func(c *gin.Context) string { return currentBase(c).ID + " " + middleware.ClientAddress(c) },
 		loginAttemptsPerMinute,
 		func(c *gin.Context, retryAfter time.Duration) {
-			c.Header("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
-			respondError(c, NewError(CodeRateLimited, "Too many attempts. Try again after the time in Retry-After."))
+			respondLimited(c, retryAfter, "Too many attempts. Try again after the time in Retry-After.")
 		}))
 
 	limited.POST("/signup", a.signup)
@@ -80,10 +119,13 @@ func (a *API) registerLogin(keyed *gin.RouterGroup) {
 	limited.POST("/resend-verification", a.resendVerification)
 	limited.POST("/password", a.setPassword)
 	limited.POST("/verify-email", a.verifyEmail)
+	limited.PATCH("/profile", a.updateProfile)
+	limited.POST("/change-password", a.changePassword)
 	auth.POST("/refresh", a.refreshLogin)
 	auth.POST("/logout", a.signOut)
 	auth.GET("/userinfo", a.userInfo)
 	auth.GET("/user-profile", a.userProfile)
+	auth.GET("/permissions", a.permissions)
 }
 
 // noStore keeps tokens out of caches
@@ -191,15 +233,86 @@ func (a *API) signOut(c *gin.Context) {
 	respondDone(c, a.access.SignOut(c.Request.Context(), a.loginClient(c), req.RefreshToken))
 }
 
-// GET /auth/userinfo
-func (a *API) userInfo(c *gin.Context) {
+// userToken returns the signed-in user's access token; false when there is none and the error was answered
+func userToken(c *gin.Context) (string, bool) {
 	who, _ := callerOf(c.Request.Context())
 	if who.token == "" {
 		respondError(c, NewError(CodeUnauthorized, "Send the signed-in user's access token in Authorization: Bearer, and the API key in X-Api-Key."))
+		return "", false
+	}
+	return who.token, true
+}
+
+// PATCH /auth/profile: the signed-in user's own names and attributes
+func (a *API) updateProfile(c *gin.Context) {
+	var req ProfileUpdate
+	token, ok := userToken(c)
+	if !ok || !readLogin(c, &req) {
 		return
 	}
-	out, err := a.access.UserInfo(c.Request.Context(), a.loginClient(c), who.token)
+	if req.FirstName == nil && req.LastName == nil && len(req.Attributes) == 0 {
+		respondError(c, badRequest("Send first_name, last_name or attributes."))
+		return
+	}
+	out, err := a.access.UpdateProfile(c.Request.Context(), a.loginClient(c), token, req)
 	respondLogin(c, http.StatusOK, out, err)
+}
+
+// POST /auth/change-password
+func (a *API) changePassword(c *gin.Context) {
+	var req struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	token, ok := userToken(c)
+	if !ok || !readLogin(c, &req) || !required(c, "current_password", req.CurrentPassword, "new_password", req.NewPassword) {
+		return
+	}
+	out, err := a.access.ChangePassword(c.Request.Context(), a.loginClient(c), token, req.CurrentPassword, req.NewPassword)
+	if err == nil && len(out) == 0 {
+		out = json.RawMessage(`{"access_token":null,"refresh_token":null}`) // changed; the user logs in again
+	}
+	respondLogin(c, http.StatusOK, out, err)
+}
+
+// GET /auth/permissions: what the signed-in user, or a visitor, may do
+func (a *API) permissions(c *gin.Context) {
+	who, _ := callerOf(c.Request.Context())
+	if who.Secret {
+		respondError(c, badRequest("A secret key may read and write everything. Send a public key, with or without a user's access token."))
+		return
+	}
+	out, err := a.access.Permissions(c.Request.Context(), a.loginClient(c), who.token)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	if out.UserID != nil && !a.countUser(c, *out.UserID) {
+		return
+	}
+	respond(c, http.StatusOK, out)
+}
+
+// GET /auth/userinfo
+func (a *API) userInfo(c *gin.Context) {
+	token, ok := userToken(c)
+	if !ok {
+		return
+	}
+	out, err := a.access.UserInfo(c.Request.Context(), a.loginClient(c), token)
+	if err == nil && !a.countUser(c, subjectOf(out)) {
+		return
+	}
+	respondLogin(c, http.StatusOK, out, err)
+}
+
+// subjectOf is the user ID in a userinfo answer, or empty
+func subjectOf(userInfo json.RawMessage) string {
+	var claims struct {
+		Subject string `json:"sub"`
+	}
+	_ = json.Unmarshal(userInfo, &claims)
+	return claims.Subject
 }
 
 // GET /auth/user-profile: the fields a sign-up form needs
@@ -209,7 +322,8 @@ func (a *API) userProfile(c *gin.Context) {
 }
 
 type emailRequest struct {
-	Email string `json:"email"`
+	Email       string `json:"email"`
+	RedirectURL string `json:"redirect_url"`
 }
 
 // POST /auth/forgot-password
@@ -218,7 +332,7 @@ func (a *API) forgotPassword(c *gin.Context) {
 	if !readLogin(c, &req) || !required(c, "email", req.Email) {
 		return
 	}
-	respondDone(c, a.access.ForgotPassword(c.Request.Context(), a.loginClient(c), req.Email))
+	respondDone(c, a.access.ForgotPassword(c.Request.Context(), a.loginClient(c), req.Email, req.RedirectURL))
 }
 
 // POST /auth/resend-verification
@@ -227,7 +341,7 @@ func (a *API) resendVerification(c *gin.Context) {
 	if !readLogin(c, &req) || !required(c, "email", req.Email) {
 		return
 	}
-	respondDone(c, a.access.ResendVerification(c.Request.Context(), a.loginClient(c), req.Email))
+	respondDone(c, a.access.ResendVerification(c.Request.Context(), a.loginClient(c), req.Email, req.RedirectURL))
 }
 
 // POST /auth/password: a new password with the token of a reset or invite email

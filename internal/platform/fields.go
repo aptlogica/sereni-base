@@ -68,9 +68,9 @@ var apiTypeNames = map[string]string{
 	typeCreatedBy: "created_by", typeLastModifiedBy: "last_modified_by",
 }
 
-// Types the API never writes: computed, set by the system, or (attachments) not supported yet
+// Types the API never writes: computed, or set by the system
 var readOnlyTypes = map[string]bool{
-	typeLookup: true, typeFormula: true, typeAttachment: true,
+	typeLookup: true, typeFormula: true,
 	typeCreatedTime: true, typeLastModifiedTime: true, typeCreatedBy: true, typeLastModifiedBy: true,
 }
 
@@ -91,6 +91,8 @@ type field struct {
 	Options    []string // select and multi-select option names
 	RatingMax  int
 	Multiple   bool // user fields with meta.allowMultiple
+	// UserSource is who a user field accepts: SereniBase users, app users or both
+	UserSource string
 	// Rules are the value rules the field's settings define (option names, format checks, decimals)
 	Rules fieldrules.Rules
 
@@ -178,6 +180,7 @@ func newField(id, title, columnName, uidt, dt string, system, idIsKey bool, orde
 		f.RatingMax = f.Rules.RatingMax
 	case typeUser:
 		f.Multiple, _ = meta["allowMultiple"].(bool)
+		f.UserSource = UserSourceOf(meta)
 	case typeUUID:
 		if cfg, ok := dto.IDGenerationFromMeta(meta); ok && cfg.Mode == constant.IDModeAuto {
 			f.ReadOnly = true
@@ -255,12 +258,15 @@ func apiValue(f *field, v interface{}) interface{} {
 	case typeUser:
 		s := fmt.Sprint(v)
 		if !f.Multiple {
-			return s
+			if s = strings.TrimSpace(s); s == "" {
+				return nil
+			}
+			return personOut(s)
 		}
 		ids := []interface{}{}
 		for _, id := range strings.Split(s, ",") {
 			if id = strings.TrimSpace(id); id != "" {
-				ids = append(ids, id)
+				ids = append(ids, personOut(id))
 			}
 		}
 		return ids
@@ -338,7 +344,8 @@ func apiAttachments(v interface{}) []interface{} {
 var timePattern = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 
 // dbValue converts a value from a request body (decoded with UseNumber) to what the field's column stores.
-// issue is a short reason when the value is not valid for the field. Links are handled by the caller.
+// issue is a short reason when the value is not valid for the field. Links, users and
+// attachments are handled by the caller.
 func dbValue(f *field, v interface{}) (value interface{}, issue string) {
 	if f.ReadOnly {
 		return nil, "is read-only"
@@ -454,24 +461,8 @@ func dbValue(f *field, v interface{}) (value interface{}, issue string) {
 			return nil, "must be a valid UUID"
 		}
 		return value, ""
-	case typeUser:
-		return userValue(f, v)
 	}
 	return nil, "can't be written through the API"
-}
-
-// userValue stores a user field's value as it is given, without any check: a string is kept as sent, and a
-// list is joined with commas, the way the app stores several users.
-func userValue(_ *field, v interface{}) (interface{}, string) {
-	list, ok := v.([]interface{})
-	if !ok {
-		return fmt.Sprint(v), ""
-	}
-	ids := make([]string, len(list))
-	for i, item := range list {
-		ids[i] = fmt.Sprint(item)
-	}
-	return strings.Join(ids, ","), ""
 }
 
 // timeIssue says what a time value must look like

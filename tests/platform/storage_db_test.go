@@ -65,6 +65,9 @@ func storageDB(t *testing.T, schema string) (db *pkg.DatabaseService, exec func(
 	require.NoError(t, db.TableService.CreateTable(tenant.BaseStorageDeletion{}.TableSchema(schema)))
 	require.NoError(t, db.TableService.CreateTable(tenant.BaseStorageFile{}.TableSchema(schema)))
 	for range 2 { // they run at every start
+		for _, stmt := range (tenant.BaseStorageFolder{}).Statements(schema) {
+			exec(stmt)
+		}
 		for _, stmt := range (tenant.BaseStorageFile{}).Statements(schema) {
 			exec(stmt)
 		}

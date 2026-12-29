@@ -35,7 +35,7 @@ type keyWriter struct {
 	created []map[string]interface{}
 }
 
-func (w *keyWriter) CreateRecordsForAPI(_ context.Context, _ string, _ tenant.Model, records []map[string]interface{}) ([]map[string]interface{}, error) {
+func (w *keyWriter) CreateRecordsForAPI(_ context.Context, _ string, _ tenant.Model, records []map[string]interface{}, _ [][]dto.APILinkWrite) ([]map[string]interface{}, error) {
 	out := make([]map[string]interface{}, len(records))
 	for i, r := range records {
 		w.created = append(w.created, r)
@@ -62,10 +62,6 @@ func (w *keyWriter) UpdateRecordsForAPI(_ context.Context, _ string, _ tenant.Mo
 func (w *keyWriter) DeleteRecordsForAPI(_ context.Context, _ string, _ tenant.Model, ids []string) ([]string, error) {
 	w.deleted = append(w.deleted, ids)
 	return nil, nil
-}
-
-func (w *keyWriter) UpdateRawDataForLinks(context.Context, string, dto.UpdateRowDataLinksRequest) (dto.RecordResponse, error) {
-	return dto.RecordResponse{}, nil
 }
 
 func newPartsAPI(t *testing.T) (*mockAPI, *keyWriter) {

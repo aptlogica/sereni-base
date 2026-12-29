@@ -119,6 +119,9 @@ func (s *baseTransferService) ImportBase(ctx context.Context, schemaName, worksp
 	if len(problems) > 0 {
 		return dto.ImportBaseResult{}, &dto.ImportValidationError{Problems: problems}
 	}
+	if problems := overLimits(file); len(problems) > 0 {
+		return dto.ImportBaseResult{}, &dto.ImportValidationError{Problems: problems}
+	}
 	// without IncludeAttachments the files of the zip are never read
 	if !opts.IncludeAttachments {
 		opts.Attachments = nil

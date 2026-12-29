@@ -300,6 +300,8 @@ func (tbl BaseStorageFolder) TableSchema(prefix string) models.CreateTableReques
 		Columns: []models.ColumnDefinition{
 			{Name: "base_id", DataType: "varchar", NotNull: true},
 			{Name: "name", DataType: "varchar(48)", NotNull: true},
+			// Anyone may load the folder's files, without a key
+			{Name: "public", DataType: "boolean", NotNull: true, DefaultValue: StrPtr("false")},
 			{Name: "created_by", DataType: "varchar"},
 			CreateTimestampColumn("created_time", true, false),
 		},
@@ -309,6 +311,11 @@ func (tbl BaseStorageFolder) TableSchema(prefix string) models.CreateTableReques
 			ReferencedTable: fmt.Sprintf("\"%s\".bases", prefix), ReferencedColumns: []string{"id"}, OnDelete: "CASCADE",
 		}},
 	}
+}
+
+// Statements add the columns newer than the table. They can run on every start.
+func (tbl BaseStorageFolder) Statements(prefix string) []string {
+	return []string{fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS public boolean NOT NULL DEFAULT false`, tbl.TableName(prefix))}
 }
 
 // BaseStorageFile is a file an app stored in a folder through the base API. The file itself is in the storage

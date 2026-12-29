@@ -96,6 +96,7 @@ type service struct {
 	baseAPI interfaces.BaseAPIService
 	mailer  Mailer
 	cleanup cleanupState
+	persons peopleCache // names of people in records (people.go)
 }
 
 // Mailer sends the emails of app users (invite, password reset) and says what became of them; nil sends none

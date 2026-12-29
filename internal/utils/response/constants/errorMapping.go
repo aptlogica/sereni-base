@@ -179,6 +179,8 @@ var errorMappings = []ErrorMappingEntry{
 	{app_errors.CheckConditionInvalid, TableConstraintError.CheckConditionInvalid},
 	{app_errors.CheckCategoryUnknown, TableConstraintError.CheckCategoryUnknown},
 	{app_errors.CheckExistingRows, TableConstraintError.CheckExistingRows},
+	{app_errors.TableLimitReached, TableConstraintError.TableLimitReached},
+	{app_errors.ColumnLimitReached, TableConstraintError.ColumnLimitReached},
 	{app_errors.CheckConstraintViolation, TableConstraintError.CheckViolation},
 
 	// New mappings

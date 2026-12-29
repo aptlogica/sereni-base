@@ -180,6 +180,12 @@ var DefaultAccessRoles = []dto.AccessRoleDTO{
 
 // IDColumn is the primary key every new table starts with: an auto-generated, read-only uuid. It is not a
 // system column; it is an ordinary field whose values the application generates (see meta.idGeneration).
+// The limits of a base. System columns don't count.
+const (
+	MaxTablesPerBase   = 200
+	MaxColumnsPerTable = 200
+)
+
 var IDColumn = dto.AddColumnRequest{
 	Title:       "Id",
 	Description: "",

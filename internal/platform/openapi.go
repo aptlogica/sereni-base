@@ -6,6 +6,7 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -51,6 +52,7 @@ const (
 	genericTablePath = "/tables/{table}"
 	schemasPrefix    = "#/components/schemas/"
 	loginTag         = "App login"
+	tablesTag        = "Tables"
 )
 
 // The generic records paths, by what follows the table in the path
@@ -70,13 +72,36 @@ func (a *API) openAPISpec(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	c.Header("ETag", spec.etag)
+	// The full address, so that a client made from a downloaded file knows the server. It depends on the request, so
+	// it isn't part of the cached spec.
+	body, err := withServer(spec.body, "/api/v1/"+currentBase(c).PublicID, requestOrigin(c))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	sum := sha256.Sum256([]byte(spec.etag + requestOrigin(c)))
+	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
+	c.Header("ETag", etag)
 	c.Header("Cache-Control", "no-cache")
-	if c.GetHeader("If-None-Match") == spec.etag {
+	c.Header("Vary", "Host, X-Forwarded-Host, X-Forwarded-Proto")
+	if c.GetHeader("If-None-Match") == etag {
 		c.Status(http.StatusNotModified)
 		return
 	}
-	c.Data(http.StatusOK, "application/json; charset=utf-8", spec.body)
+	c.Data(http.StatusOK, "application/json; charset=utf-8", body)
+}
+
+// withServer puts origin before the path of the spec's only server
+func withServer(spec []byte, path, origin string) ([]byte, error) {
+	from, err := json.Marshal(schemaObject{"url": path})
+	if err != nil {
+		return nil, err
+	}
+	to, err := json.Marshal(schemaObject{"url": origin + path})
+	if err != nil {
+		return nil, err
+	}
+	return bytes.Replace(spec, from, to, 1), nil
 }
 
 // spec returns the built spec, cached with the rest of the schema until schema_version changes
@@ -133,10 +158,10 @@ func (a *API) buildSpec(ctx context.Context, base baseRef) ([]byte, error) {
 		b.templates[suffix] = child(b.paths, genericTablePath+suffix)
 		delete(b.paths, genericTablePath+suffix)
 	}
-	// Keep the App login, User management and Storage tags; the generic Records tag gives way to one tag per table
+	// Keep the App login, User management, Storage and Tables tags; the generic Records tag gives way to one tag per table
 	if tags, ok := doc["tags"].([]any); ok {
 		for _, t := range tags {
-			if tag, ok := t.(schemaObject); ok && (tag["name"] == loginTag || tag["name"] == userManagementTag || tag["name"] == storageTag) {
+			if tag, ok := t.(schemaObject); ok && (tag["name"] == loginTag || tag["name"] == userManagementTag || tag["name"] == storageTag || tag["name"] == tablesTag) {
 				b.tags = append(b.tags, tag)
 			}
 		}
@@ -189,7 +214,7 @@ func (b *specBuilder) addTable(ctx context.Context, table *tableInfo, tablePath 
 	tid := EncodeUUID(PrefixTable, table.ID)
 	keys := fieldKeys(fields, false)
 
-	read, write, bulkWrite := schemaObject{}, schemaObject{}, schemaObject{}
+	read, write, update := schemaObject{}, schemaObject{}, schemaObject{}
 	// id, created_at and updated_at are always returned; select accepts them too
 	selectable := []string{refID, refCreatedAt, refUpdatedAt}
 	var sortable, filterable, aggregatable []string
@@ -221,11 +246,20 @@ func (b *specBuilder) addTable(ctx context.Context, table *tableInfo, tablePath 
 			s["readOnly"] = true
 		} else if f.Type == typeLinks {
 			ls := linkWriteSchema(f)
-			ls["description"] = about + " Record IDs, or objects with an id. Only when writing one record."
-			write[key] = ls
+			ls["description"] = about + " Record IDs, or objects with an id."
+			write[key], update[key] = ls, ls
+		} else if f.Type == typeUser {
+			us := userWriteSchema(f)
+			write[key], update[key] = us, us
+		} else if f.Type == typeAttachment {
+			as := attachmentWriteSchema()
+			as["description"] = about + " The whole list of the field's files. Files left out are taken off the record."
+			write[key], update[key] = as, as
 		} else {
-			write[key] = s
-			bulkWrite[key] = s
+			write[key], update[key] = s, s
+			if addTypes[f.Type] {
+				update[key] = numberUpdateSchema(s)
+			}
 		}
 		read[key] = s
 
@@ -244,10 +278,11 @@ func (b *specBuilder) addTable(ctx context.Context, table *tableInfo, tablePath 
 	b.schemas["Fields_"+tid] = schemaObject{"type": "object", "title": title + " fields", "properties": read,
 		"description": "Values of " + title + " by field name. Fields that share a name are keyed by their ID."}
 	b.schemas["FieldsWrite_"+tid] = schemaObject{"type": "object", "title": title + " fields (write)", "properties": write}
-	b.schemas["FieldsBulkWrite_"+tid] = schemaObject{"type": "object", "title": title + " fields (bulk write)", "properties": bulkWrite,
-		"description": "Link fields can't be set in bulk writes."}
+	b.schemas["FieldsUpdate_"+tid] = schemaObject{"type": "object", "title": title + " fields (update)", "properties": update}
 	b.schemas["FieldsInput_"+tid] = fieldsInput("FieldsWrite_" + tid)
-	b.schemas["FieldsBulkInput_"+tid] = fieldsInput("FieldsBulkWrite_" + tid)
+	updateInput := fieldsInput("FieldsUpdate_" + tid)
+	child(updateInput, "properties")[ifUpdatedAt] = schemaRef(schemasPrefix + "IfUpdatedAt")
+	b.schemas["UpdateInput_"+tid] = updateInput
 	b.schemas["Record_"+tid] = schemaObject{
 		"type": "object", "title": title + " record",
 		"required": []string{"id", "fields", "created_at", "updated_at"},
@@ -257,6 +292,9 @@ func (b *specBuilder) addTable(ctx context.Context, table *tableInfo, tablePath 
 			"fields":     schemaRef(schemasPrefix + "Fields_" + tid),
 			"created_at": schemaObject{"type": "string", "format": "date-time"},
 			"updated_at": schemaObject{"type": "string", "format": "date-time"},
+			"created_by": schemaRef(schemasPrefix + "Actor"),
+			"updated_by": schemaRef(schemasPrefix + "Actor"),
+			"owner":      schemaRef(schemasPrefix + "Owner"),
 		},
 	}
 
@@ -270,7 +308,8 @@ func (b *specBuilder) addTable(ctx context.Context, table *tableInfo, tablePath 
 	refs := map[string]string{
 		schemasPrefix + "Record":      schemasPrefix + "Record_" + tid,
 		schemasPrefix + "FieldsInput": schemasPrefix + "FieldsInput_" + tid,
-		schemasPrefix + "Fields":      schemasPrefix + "FieldsBulkWrite_" + tid, // only the bulk update uses it
+		schemasPrefix + "UpdateInput": schemasPrefix + "UpdateInput_" + tid,
+		schemasPrefix + "Fields":      schemasPrefix + "FieldsUpdate_" + tid, // only the bulk update uses it
 	}
 	for _, suffix := range recordsPathSuffixes {
 		item := copyObject(b.templates[suffix])
@@ -288,10 +327,6 @@ func (b *specBuilder) addTable(ctx context.Context, table *tableInfo, tablePath 
 			}
 		}
 		if suffix == "/records" {
-			// Bulk creates can't set links
-			if oneOf, ok := child(child(child(child(child(item, "post"), "requestBody"), "content"), "application/json"), "schema")["oneOf"].([]any); ok && len(oneOf) == 2 {
-				child(child(oneOf[1].(schemaObject), "properties"), "records")["items"] = schemaRef(schemasPrefix + "FieldsBulkInput_" + tid)
-			}
 			describeListParams(child(item, "get"), selectable, sortable, filterable)
 		}
 		if suffix == "/records/query" {
@@ -322,10 +357,22 @@ func (b *specBuilder) addLinkRef(ctx context.Context, tid string, fields []*fiel
 	return schemasPrefix + name, nil
 }
 
+// numberUpdateSchema is a number field's value in an update: the new value, or an amount to add to the current one
+func numberUpdateSchema(value schemaObject) schemaObject {
+	return schemaObject{
+		"description": value["description"],
+		"anyOf": []any{value, schemaObject{
+			"type": "object", "title": "Change by an amount", "additionalProperties": false, "required": []string{"add"},
+			"properties":  schemaObject{"add": schemaObject{"type": "number"}},
+			"description": "Adds to the value the record has now (a negative amount takes off). An empty field counts as 0.",
+		}},
+	}
+}
+
 func fieldsInput(fieldsSchema string) schemaObject {
 	return schemaObject{
 		"type": "object", "additionalProperties": false, "required": []string{"fields"},
-		"properties": schemaObject{"fields": schemaRef(schemasPrefix + fieldsSchema)},
+		"properties": schemaObject{"fields": schemaRef(schemasPrefix + fieldsSchema), "owner": schemaRef(schemasPrefix + "Owner")},
 	}
 }
 

@@ -149,7 +149,7 @@ func expectTables(m sqlmock.Sqlmock, rows ...[3]string) {
 
 func expectFolders(m sqlmock.Sqlmock) {
 	m.ExpectQuery(q(`FROM "public".base_storage_folder`)).WithArgs(baseID).
-		WillReturnRows(sqlmock.NewRows([]string{"name", "created_time"}))
+		WillReturnRows(sqlmock.NewRows([]string{"name", "created_time", "public"}))
 }
 
 func expectKeyCounts(m sqlmock.Sqlmock, publicKey bool) {

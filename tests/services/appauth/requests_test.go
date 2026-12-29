@@ -87,7 +87,7 @@ func (f *requestAuth) VerifyUserToken(_ context.Context, _ string, req sereniaut
 		return sereniauth.Verified{}, errAccess
 	}
 	if req.Author == nil {
-		return sereniauth.Verified{Valid: true}, nil
+		return sereniauth.Verified{Valid: true, UserID: "user-" + req.Token}, nil
 	}
 	return f.check(req.Token, req)
 }
@@ -258,7 +258,11 @@ func TestCheckKeyIsForItsOwnBaseOnly(t *testing.T) {
 		access, found, err := svc.CheckKey(context.Background(), schema, base, "sk_live_1")
 		require.NoError(t, err)
 		assert.Equal(t, want, found)
-		assert.Equal(t, platform.KeyAccess{Secret: want, SchemaWrite: want}, access)
+		expected := platform.KeyAccess{}
+		if want {
+			expected = platform.KeyAccess{ID: "k1", Secret: true, SchemaWrite: true}
+		}
+		assert.Equal(t, expected, access)
 		assert.NoError(t, m.ExpectationsWereMet())
 	}
 }
@@ -342,7 +346,7 @@ func TestForgotPasswordDoesNotTellWhoHasAnAccount(t *testing.T) {
 		expectLoginOn(m)
 		expectLoginSettings(m, `["https://app.example.com/cb"]`, "[]", true)
 		expectWorkspaceSettings(m, "", true, 7, 7, 1)
-		assert.NoError(t, svc.ForgotPassword(context.Background(), from, "a@b.co"))
+		assert.NoError(t, svc.ForgotPassword(context.Background(), from, "a@b.co", ""))
 	}
 	sent := func(wait time.Duration) bool {
 		select {

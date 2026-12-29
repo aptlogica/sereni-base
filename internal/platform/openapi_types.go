@@ -83,9 +83,9 @@ func fieldSchema(f *field) schemaObject {
 		}}
 	case typeUser:
 		if f.Multiple {
-			s = schemaObject{"type": "array", "items": schemaObject{"type": "string"}}
+			s = schemaObject{"type": "array", "items": personSchema()}
 		} else {
-			s = schemaObject{"type": "string"}
+			s = personSchema()
 		}
 	default:
 		// json is any JSON value; unknown types are returned as stored
@@ -95,6 +95,40 @@ func fieldSchema(f *field) schemaObject {
 		s["nullable"] = true
 	}
 	return s
+}
+
+// attachmentWriteSchema is an attachment field's value in a request
+func attachmentWriteSchema() schemaObject {
+	return schemaObject{"type": "array", "nullable": true, "maxItems": maxAttachments, "items": schemaObject{"oneOf": []any{
+		schemaObject{"type": "string", "description": "Folder and path of a file uploaded with the Storage API, like photos/cat.png"},
+		schemaObject{"type": "object", "required": []string{"folder", "path"}, "title": "Uploaded file",
+			"properties": schemaObject{"folder": schemaObject{"type": "string"}, "path": schemaObject{"type": "string"}}},
+		schemaObject{"type": "object", "required": []string{"id"}, "title": "File the record has",
+			"properties": schemaObject{"id": schemaObject{"type": "string"}}},
+	}}}
+}
+
+// personSchema is a user in a user field, as the API returns them
+func personSchema() schemaObject {
+	return schemaObject{
+		"type": "object",
+		"properties": schemaObject{
+			"id":   schemaObject{"type": "string"},
+			"type": schemaObject{"type": "string", "enum": []string{PersonSereniBase, PersonApp}},
+			"name": schemaObject{"type": "string", "nullable": true, "description": "null when the user was deleted"},
+		},
+	}
+}
+
+// userWriteSchema is a user field's value in a request: user IDs, or the objects the API returns
+func userWriteSchema(f *field) schemaObject {
+	one := schemaObject{"oneOf": []any{schemaObject{"type": "string"}, personSchema()},
+		"description": "A user ID, or the object the API returns. The user must exist and be allowed by the field's userSource setting."}
+	if f.Multiple {
+		return schemaObject{"type": "array", "items": one}
+	}
+	one["nullable"] = true
+	return one
 }
 
 // linkWriteSchema is a link field's value in a request: record IDs, or objects with an id

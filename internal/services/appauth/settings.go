@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"regexp"
 	"strconv"
 	"strings"
@@ -568,9 +569,14 @@ func (s *service) UpdateBaseLoginSettings(ctx context.Context, schemaName, baseI
 		return dto.BaseLoginSettings{}, err
 	}
 	if req.RedirectURLs != nil {
-		if v.RedirectURLs, err = cleanURLs(req.RedirectURLs, false); err != nil {
+		urls, err := cleanURLs(req.RedirectURLs, false)
+		if err != nil {
 			return dto.BaseLoginSettings{}, err
 		}
+		if err := checkRedirects(urls, v.RedirectURLs); err != nil {
+			return dto.BaseLoginSettings{}, err
+		}
+		v.RedirectURLs = urls
 	}
 	if req.AllowedOrigins != nil {
 		if v.AllowedOrigins, err = cleanURLs(req.AllowedOrigins, true); err != nil {
@@ -637,4 +643,23 @@ func cleanURLs(in []string, origins bool) ([]string, error) {
 		out = appendOnce(out, raw)
 	}
 	return out, nil
+}
+
+// checkRedirects refuses new http addresses except on this computer: the link carries a one-time token, which
+// anyone on the way could read. Addresses saved before this rule stay.
+func checkRedirects(urls, saved []string) error {
+	for _, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme != "http" || isLocalHost(u.Hostname()) || slices.Contains(saved, raw) {
+			continue
+		}
+		return refused(http.StatusBadRequest, "insecure_address",
+			fmt.Sprintf("%q must start with https://. Only addresses on localhost may use http://.", raw))
+	}
+	return nil
+}
+
+func isLocalHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "127.0.0.1" || host == "::1"
 }

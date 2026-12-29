@@ -310,6 +310,9 @@ services:
       SERVER_PORT: "8081"
       GIN_MODE: release
       LOG_LEVEL: info
+      # SereniBase passes on the visitors' addresses; without this all app users share one limit on password and
+      # email calls. Safe because the port below is open to this machine only.
+      TRUSTED_PROXIES: ${SERENI_AUTH_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       SERVICE_CREDENTIALS: primary:${SERENI_AUTH_SERVICE_CREDENTIAL:?run setup or build/scripts/sereni-auth-secrets}
       AUTH_MODE: keycloak
       KEYCLOAK_URL: http://sereni-auth-keycloak:8080
@@ -321,7 +324,7 @@ services:
       AUTH_INTERNAL_REALM: sereni-internal
       DATABASE_URL: postgres://sereni_auth:${SERENI_AUTH_DB_PASSWORD}@sereni-auth-postgres:5432/sereni_auth?sslmode=disable
     ports:
-      - "${SERENI_AUTH_PORT:-8091}:8081"
+      - "127.0.0.1:${SERENI_AUTH_PORT:-8091}:8081"
     depends_on:
       sereni-auth-postgres:
         condition: service_healthy

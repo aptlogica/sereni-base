@@ -234,6 +234,15 @@ func (s *service) GetWorkspaceLoginSettings(ctx context.Context, schemaName, wor
 
 // ---- Status ----
 
+// WorkspaceState tells whether the workspace's app login is on
+func (s *service) WorkspaceState(ctx context.Context, schemaName, workspaceID string) (dto.WorkspaceAppState, error) {
+	realm, _, err := newStore(s.db, schemaName).realm(ctx, workspaceID)
+	if err != nil {
+		return dto.WorkspaceAppState{}, err
+	}
+	return dto.WorkspaceAppState{Configured: s.auth != nil && s.auth.Configured(), State: orOff(realm.Status)}, nil
+}
+
 // WorkspaceStatus returns the workspace's app login and each base's API and app login
 func (s *service) WorkspaceStatus(ctx context.Context, schemaName, workspaceID string) (dto.WorkspaceAppAuth, error) {
 	st := newStore(s.db, schemaName)

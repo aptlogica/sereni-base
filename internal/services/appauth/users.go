@@ -273,7 +273,7 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 		LastName: strings.TrimSpace(req.LastName), Attributes: req.Attributes, Password: req.Password, Invite: req.Invite,
 	}
 	if req.Invite {
-		if link, err = s.linkBase(ctx, st, scope, req.BaseIDs...); err != nil {
+		if link, err = s.inviteLinkBase(ctx, st, scope, req); err != nil {
 			return dto.AppUserDetail{}, err
 		}
 		if s.mailer == nil {
@@ -327,7 +327,7 @@ func (s *service) CreateUser(ctx context.Context, schemaName, workspaceID string
 		emailErr = s.sendLink(ctx, st, workspaceID, inviteLink, settings, created.User, link, *created.SetPasswordToken)
 	} else if !req.Invite && s.mailer != nil {
 		emailKind = welcomeKind
-		if link, err = s.linkBase(ctx, st, scope, req.BaseIDs...); err != nil { // only a custom text links to the app
+		if link, err = s.inviteLinkBase(ctx, st, scope, req); err != nil { // only a custom text links to the app
 			link = ""
 		}
 		emailErr = s.sendEmail(ctx, st, workspaceID, welcomeKind, settings, created.User, link, time.Time{})
@@ -382,7 +382,7 @@ func (s *service) DeleteUser(ctx context.Context, schemaName, workspaceID, userI
 }
 
 // UserAction runs block, unblock, activate, password-reset, resend-invite, resend-verification or sign-out
-func (s *service) UserAction(ctx context.Context, schemaName, workspaceID, baseID, userID, action string) (dto.AppUserDetail, error) {
+func (s *service) UserAction(ctx context.Context, schemaName, workspaceID, baseID, userID, action, linkBaseID string) (dto.AppUserDetail, error) {
 	st := newStore(s.db, schemaName)
 	scope, err := s.usersScope(ctx, st, workspaceID, baseID)
 	if err != nil {
@@ -400,7 +400,7 @@ func (s *service) UserAction(ctx context.Context, schemaName, workspaceID, baseI
 		}
 	case "password-reset", "resend-invite", "resend-verification":
 		kind := map[string]linkKind{"password-reset": resetLink, "resend-invite": inviteLink, "resend-verification": verifyLink}[action]
-		link, err := s.linkBase(ctx, st, scope)
+		link, err := s.linkFor(ctx, st, scope, userID, linkBaseID)
 		if err != nil {
 			return dto.AppUserDetail{}, err
 		}

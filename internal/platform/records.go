@@ -13,12 +13,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
@@ -78,6 +80,11 @@ type recordOut struct {
 	Fields    orderedFields `json:"fields"`
 	CreatedAt interface{}   `json:"created_at"`
 	UpdatedAt interface{}   `json:"updated_at"`
+	// CreatedBy and UpdatedBy are null for records from before they were saved
+	CreatedBy *actorOut `json:"created_by"`
+	UpdatedBy *actorOut `json:"updated_by"`
+	// Owner is shown to secret keys only: the app user "own rows" gives the record to
+	Owner *ownerOut `json:"owner,omitempty"`
 
 	rowKey string // the record's row key, its identity inside the platform
 }
@@ -186,6 +193,8 @@ func (a *API) buildRecords(ctx context.Context, tc *tableContext, rows []map[str
 		}
 	}
 
+	who, _ := callerOf(ctx)
+	showOwner := who.Secret
 	out := make([]recordOut, len(rows))
 	for i, row := range rows {
 		values := make(orderedFields, 0, len(returned))
@@ -224,8 +233,15 @@ func (a *API) buildRecords(ctx context.Context, tc *tableContext, rows []map[str
 			Fields:    values,
 			CreatedAt: apiTime(row["created_time"]),
 			UpdatedAt: apiTime(row["last_modified_time"]),
+			CreatedBy: actorOf(row["created_by"]),
+			UpdatedBy: actorOf(row["last_modified_by"]),
+		}
+		if showOwner {
+			owner, _ := row[OwnerColumn].(string)
+			out[i].Owner = &ownerOut{owner}
 		}
 	}
+	a.namePeople(ctx, tc.base, out)
 	return out, nil
 }
 
@@ -1104,24 +1120,71 @@ func recordsArray(body map[string]interface{}) ([]map[string]interface{}, error)
 	return out, nil
 }
 
+// maxBulkLinks is how many linked records a request for several records may name
+const maxBulkLinks = 1000
+
 type writeInput struct {
+	index  int                    // of the record in a bulk request, or -1
 	values map[string]interface{} // by column name
 	links  map[*field][]string
+	users  []userFieldWrite               // user fields: their values wait for checkUsers
+	add    map[string]dto.APINumberChange // number fields to add to, by column name
+	files  []attachmentWrite              // attachment fields: their values wait for attachFiles
+}
+
+// detail is a problem with a field of this record
+func (w writeInput) detail(field, id, issue string) ErrorDetail {
+	d := ErrorDetail{Field: field, ID: id, Issue: issue}
+	if w.index >= 0 {
+		i := w.index
+		d.Index = &i
+	}
+	return d
+}
+
+// changes tells whether the write changes anything in the record
+func (w writeInput) changes() bool {
+	return len(w.values) > 0 || len(w.links) > 0 || len(w.files) > 0 || len(w.add) > 0
+}
+
+// addTypes are the fields a number can be added to
+var addTypes = map[string]bool{typeNumber: true, typeDecimal: true, typeCurrency: true, typePercent: true}
+
+// numberChange reads {"add": -1}, which changes a number by an amount instead of setting it. ok is false for
+// any other value.
+func numberChange(f *field, v interface{}) (change dto.APINumberChange, issue string, ok bool) {
+	obj, isObject := v.(map[string]interface{})
+	if !isObject || !addTypes[f.Type] {
+		return change, "", false
+	}
+	by, given := obj["add"]
+	if !given || len(obj) != 1 {
+		return change, `must be a number, or {"add": number} to change it by an amount`, true
+	}
+	n, isNumber := by.(json.Number)
+	if !isNumber {
+		return change, "add must be a number", true
+	}
+	if _, err := n.Float64(); err != nil {
+		return change, "add must be a number", true
+	}
+	change = dto.APINumberChange{By: n.String(), Places: -1}
+	if f.Type == typeNumber {
+		if _, issue := wholeNumber(by, math.MinInt32, math.MaxInt32); issue != "" {
+			return change, "add " + issue, true
+		}
+	} else if f.Rules.Places >= 0 {
+		change.Places = f.Rules.Places
+	}
+	return change, "", true
 }
 
 // convertFields validates a record's "fields" and converts them for storage. index is the record's position
-// in a bulk request, or -1. Link fields are only accepted when allowLinks is set (single-record writes).
-func convertFields(fields []*field, input map[string]interface{}, index int, allowLinks bool) (writeInput, []ErrorDetail) {
-	in := writeInput{values: map[string]interface{}{}, links: map[*field][]string{}}
+// in a bulk request, or -1. update is set for records that exist, whose numbers can be changed by an amount.
+func convertFields(fields []*field, input map[string]interface{}, index int, update bool) (writeInput, []ErrorDetail) {
+	in := writeInput{index: index, values: map[string]interface{}{}, links: map[*field][]string{}, add: map[string]dto.APINumberChange{}}
 	var details []ErrorDetail
-	issue := func(key, msg string) {
-		d := ErrorDetail{Field: key, Issue: msg}
-		if index >= 0 {
-			i := index
-			d.Index = &i
-		}
-		details = append(details, d)
-	}
+	issue := func(key, msg string) { details = append(details, in.detail(key, "", msg)) }
 
 	keys := make([]string, 0, len(input))
 	for k := range input {
@@ -1149,16 +1212,49 @@ func convertFields(fields []*field, input map[string]interface{}, index int, all
 		seen[f] = true
 
 		if f.Type == typeLinks {
-			if !allowLinks {
-				issue(key, "link fields can only be set when writing one record")
-				continue
-			}
 			ids, msg := linkInput(f, input[key])
 			if msg != "" {
 				issue(key, msg)
 				continue
 			}
 			in.links[f] = ids
+			continue
+		}
+		if f.Type == typeUser && input[key] != nil && !f.ReadOnly {
+			ids, ok := userIDsOf(input[key])
+			switch {
+			case !ok:
+				issue(key, "must be a user ID, or a list of user IDs")
+			case !f.Multiple && len(ids) > 1:
+				issue(key, "takes one user")
+			case len(ids) == 0:
+				in.values[f.ColumnName] = nil
+			default:
+				in.users = append(in.users, userFieldWrite{field: f, ids: ids, index: index})
+			}
+			continue
+		}
+		if f.Type == typeAttachment && input[key] != nil {
+			items, msg := attachmentInput(input[key])
+			switch {
+			case msg != "":
+				issue(key, msg)
+			case len(items) == 0:
+				in.values[f.ColumnName] = nil
+			default:
+				in.files = append(in.files, attachmentWrite{field: f, index: index, items: items})
+			}
+			continue
+		}
+		if change, msg, ok := numberChange(f, input[key]); ok && !f.ReadOnly {
+			switch {
+			case msg != "":
+				issue(key, msg)
+			case !update:
+				issue(key, "add changes the number of a record that exists; send the number itself for a new one")
+			default:
+				in.add[f.ColumnName] = change
+			}
 			continue
 		}
 		value, msg := dbValue(f, input[key])
@@ -1210,45 +1306,69 @@ func linkInput(f *field, v interface{}) ([]string, string) {
 	return ids, ""
 }
 
-// checkLinkTargets reads the link values as row keys of the linked tables (links is changed in place) and
-// reports the ones that point to records that don't exist
-func (a *API) checkLinkTargets(ctx context.Context, tc *tableContext, links map[*field][]string) ([]ErrorDetail, error) {
+// checkLinkTargets reads the link values of the writes as row keys of the linked tables (links is changed in
+// place) and reports the ones that point to records that don't exist. A caller may link only to records they may
+// read, so a link can't be used to find out which records a table has. Records that are linked already may stay:
+// rowKeys are the records being changed, nil for new ones.
+func (a *API) checkLinkTargets(ctx context.Context, tc *tableContext, rowKeys []string, writes []writeInput) ([]ErrorDetail, error) {
+	total := 0
+	for _, w := range writes {
+		for _, ids := range w.links {
+			total += len(ids)
+		}
+	}
+	if len(writes) > 1 && total > maxBulkLinks {
+		return nil, NewError(CodePayloadTooLarge, fmt.Sprintf("At most %d links per bulk request; this one has %d.", maxBulkLinks, total))
+	}
 	var details []ErrorDetail
 	for _, f := range tc.fields {
-		ids, ok := links[f]
-		if !ok || len(ids) == 0 {
-			continue
-		}
-		targetTC, err := a.linkedTable(ctx, tc.base, f)
-		if err != nil {
-			return nil, err
-		}
-		if targetTC == nil {
-			details = append(details, ErrorDetail{Field: f.Name, Issue: "the linked table no longer exists"})
-			continue
-		}
-		tk, err := a.recordKeyOf(ctx, targetTC)
-		if err != nil {
-			return nil, err
-		}
-		// Each ID as the row key of the linked record
-		rowKeys := make([]string, 0, len(ids))
-		given := map[string]string{} // row key -> the ID as sent
-		for _, id := range ids {
-			rk, ok := tk.rowKeyFromID(id)
-			if !ok {
-				details = append(details, ErrorDetail{Field: f.Name, ID: id, Issue: "not a record ID of the linked table"})
+		bad := func(w writeInput, id, issue string) { details = append(details, w.detail(f.Name, id, issue)) }
+		var targetTC *tableContext
+		var tk *recordKey
+		wanted := make([][]string, len(writes)) // row keys, by record
+		given := map[string]string{}            // row key -> the ID as sent
+		var all []string
+		for i, w := range writes {
+			ids := w.links[f]
+			if len(ids) == 0 {
 				continue
 			}
-			if _, dup := given[rk]; !dup {
-				given[rk] = id
-				rowKeys = append(rowKeys, rk)
+			if targetTC == nil {
+				var err error
+				if targetTC, err = a.linkedTable(ctx, tc.base, f); err != nil {
+					return nil, err
+				}
+				if targetTC == nil {
+					bad(w, "", "the linked table no longer exists")
+					break
+				}
+				if tk, err = a.recordKeyOf(ctx, targetTC); err != nil {
+					return nil, err
+				}
+			}
+			for _, id := range ids {
+				rk, ok := tk.rowKeyFromID(id)
+				if !ok {
+					bad(w, id, "not a record ID of the linked table")
+					continue
+				}
+				if _, seen := given[rk]; !seen {
+					given[rk] = id
+					all = append(all, rk)
+				}
+				if !slices.Contains(wanted[i], rk) {
+					wanted[i] = append(wanted[i], rk)
+				}
 			}
 		}
-		if len(rowKeys) == 0 {
+		if len(all) == 0 {
 			continue
 		}
-		where, args, err := tk.cols.InPredicate("x", rowKeys, 1)
+		linkable, err := a.linkableRows(ctx, tc, rowKeys, f, targetTC, wanted)
+		if err != nil {
+			return nil, err
+		}
+		where, args, err := tk.cols.InPredicate("x", all, 1)
 		if err != nil {
 			return nil, err
 		}
@@ -1260,14 +1380,75 @@ func (a *API) checkLinkTargets(ctx context.Context, tc *tableContext, links map[
 		for _, row := range rows {
 			exists[tk.rowKey(row)] = true
 		}
-		for _, rk := range rowKeys {
-			if !exists[rk] {
-				details = append(details, ErrorDetail{Field: f.Name, ID: given[rk], Issue: "no record with this ID in the linked table"})
+		for i, w := range writes {
+			if len(w.links[f]) == 0 {
+				continue
 			}
+			for _, rk := range wanted[i] {
+				if !exists[rk] || !linkable(i, rk) {
+					bad(w, given[rk], "no record with this ID in the linked table")
+				}
+			}
+			w.links[f] = wanted[i]
 		}
-		links[f] = rowKeys
 	}
 	return details, nil
+}
+
+// linkableRows tells which of the wanted records of the linked table (row keys, by record of the request) the
+// caller may link to: with a rule for own rows only theirs. It is an error when they need a record of a table
+// they can't read.
+func (a *API) linkableRows(ctx context.Context, tc *tableContext, rowKeys []string, f *field, target *tableContext, wanted [][]string) (func(i int, rk string) bool, error) {
+	who, ok := callerOf(ctx)
+	if !ok || a.access == nil {
+		return nil, errAccessUnavailable
+	}
+	any := func(int, string) bool { return true }
+	if who.Secret {
+		return any, nil
+	}
+	rows, refused := a.access.Authorize(ctx, a.schema, tc.base.ID, who.token, http.MethodGet, "/tables/"+target.table.Alias+"/records")
+	if refused == nil && !rows.OwnOnly {
+		return any, nil
+	}
+	linked := make([]map[string]bool, len(wanted))
+	var added []string
+	for i, want := range wanted {
+		linked[i] = map[string]bool{}
+		if len(want) > 0 && rowKeys != nil {
+			row, err := a.readRecord(ctx, tc, rowKeys[i])
+			if err != nil {
+				return nil, err
+			}
+			current, err := a.resolveLinks(ctx, tc, f, []interface{}{row[f.ColumnName]})
+			if err != nil {
+				return nil, err
+			}
+			for _, rk := range current[0] {
+				linked[i][rk] = true
+			}
+		}
+		for _, rk := range want {
+			if !linked[i][rk] {
+				added = append(added, rk)
+			}
+		}
+	}
+	if len(added) == 0 {
+		return any, nil
+	}
+	if refused != nil {
+		var e *Error
+		if errors.As(refused, &e) && e.Code == CodeForbidden {
+			return nil, NewError(CodeForbidden, fmt.Sprintf("The access rules don't let you read %q, so you can't link to its records.", target.table.Title))
+		}
+		return nil, refused
+	}
+	owned, err := a.ownedRows(ctx, target, rows.UserID, added)
+	if err != nil {
+		return nil, err
+	}
+	return func(i int, rk string) bool { return linked[i][rk] || owned[rk] }, nil
 }
 
 // rowKeyFromID reads the ID a request gives for a record of the table as the record's row key: a record ID for
@@ -1282,63 +1463,36 @@ func (k *recordKey) rowKeyFromID(id string) (string, bool) {
 	return id, true
 }
 
-// applyLinks makes each given link field hold exactly the given records (row keys of the linked table), linking
-// and unlinking one pair at a time so both sides stay in sync. It runs after the record is saved, outside its
-// transaction.
-func (a *API) applyLinks(ctx context.Context, tc *tableContext, row map[string]interface{}, links map[*field][]string) error {
-	pk, err := a.recordKeyOf(ctx, tc)
-	if err != nil {
-		return err
-	}
-	id := pk.rowKey(row)
+// linkWrites are the link fields of a write, in field order
+func linkWrites(ctx context.Context, tc *tableContext, w writeInput) []dto.APILinkWrite {
+	var out []dto.APILinkWrite
 	for _, f := range tc.fields {
-		want, ok := links[f]
-		if !ok {
+		if targets, ok := w.links[f]; ok {
+			out = append(out, dto.APILinkWrite{ColumnID: f.ID, Targets: targets, UpdatedBy: actorRef(ctx)})
+		}
+	}
+	return out
+}
+
+// linkError names the field and the record of a link that couldn't be saved; nil for other errors
+func (a *API) linkError(ctx context.Context, tc *tableContext, err error) error {
+	var rec *app_errors.RecordWriteError
+	var link *app_errors.LinkWriteError
+	if !errors.As(err, &rec) || !errors.As(rec.Err, &link) {
+		return nil
+	}
+	index := rec.Index
+	d := ErrorDetail{Index: &index, ID: link.Target, Issue: userMessage(link.Err)}
+	for _, f := range tc.fields {
+		if f.ID != link.ColumnID {
 			continue
 		}
-		current, err := a.resolveLinks(ctx, tc, f, []interface{}{row[f.ColumnName]})
-		if err != nil {
-			return err
-		}
-		targetKey, err := a.linkTargetKey(ctx, tc, f)
-		if err != nil {
-			return err
-		}
-		have := map[string]bool{}
-		for _, t := range current[0] {
-			have[t] = true
-		}
-		keep := map[string]bool{}
-		for _, t := range want {
-			keep[t] = true
-		}
-		change := func(target string, action string) error {
-			_, err := a.records.UpdateRawDataForLinks(ctx, a.schema, dto.UpdateRowDataLinksRequest{
-				ModelID: tc.table.ID, ColumnId: f.ID, SourceRowId: id, TargetRowId: target, Action: action,
-			})
-			if err != nil {
-				return NewError(CodeValidationFailed,
-					"The record was saved, but its link fields could not be updated.",
-					ErrorDetail{Field: f.Name, ID: targetKey.publicID(target), Issue: userMessage(err)})
-			}
-			return nil
-		}
-		for _, t := range current[0] {
-			if !keep[t] {
-				if err := change(t, "unlink"); err != nil {
-					return err
-				}
-			}
-		}
-		for _, t := range want {
-			if !have[t] {
-				if err := change(t, "link"); err != nil {
-					return err
-				}
-			}
+		d.Field = f.Name
+		if key, err := a.linkTargetKey(ctx, tc, f); err == nil && key != nil {
+			d.ID = key.publicID(link.Target)
 		}
 	}
-	return nil
+	return NewError(CodeValidationFailed, "Some records can't be saved. Nothing was changed.", d)
 }
 
 func modelOf(t *tableInfo) (tenant.Model, error) {
@@ -1365,6 +1519,10 @@ func writeError(err error, recordIDs func(int) string) error {
 		return NewError(CodeNotFound, "Some records don't exist. Nothing was changed.",
 			ErrorDetail{Index: &index, ID: recordIDs(index), Issue: "no record with this ID"})
 	}
+	if errors.Is(recErr.Err, app_errors.ErrRecordChanged) {
+		return NewError(CodeRecordChanged, "Someone else changed this record after you read it. Nothing was saved. Read it again and repeat your change.",
+			ErrorDetail{Index: &index, ID: recordIDs(index), Issue: "updated_at is no longer the one in " + ifUpdatedAt})
+	}
 	if errors.Is(recErr.Err, app_errors.DatabaseError) {
 		return recErr.Err
 	}
@@ -1374,8 +1532,16 @@ func writeError(err error, recordIDs func(int) string) error {
 			return stopped
 		}
 	}
-	return NewError(CodeValidationFailed, "Some records can't be saved. Nothing was changed.",
-		ErrorDetail{Index: &index, Issue: userMessage(recErr.Err)})
+	issue := userMessage(recErr.Err)
+	fields := app_errors.ErrorFields(recErr.Err)
+	if len(fields) == 0 {
+		fields = []string{""}
+	}
+	details := make([]ErrorDetail, len(fields))
+	for i, f := range fields {
+		details[i] = at(index, f, issue)
+	}
+	return NewError(CodeValidationFailed, "Some records can't be saved. Nothing was changed.", details...)
 }
 
 // stoppedWriteError is the API error for a write stopped by the table's automations or by a busy database,
@@ -1419,6 +1585,24 @@ func validationFailed(details []ErrorDetail) error {
 	return NewError(CodeValidationFailed, "Some fields have invalid values. Nothing was saved.", details...)
 }
 
+// attachOrRefuse runs attachFiles for a request. It answers the request itself, and returns false, when the files
+// can't be attached.
+func (a *API) attachOrRefuse(c *gin.Context, tc *tableContext, writes []writeInput, rowKeys []string) (undo func(), ok bool) {
+	if !slices.ContainsFunc(writes, func(w writeInput) bool { return len(w.files) > 0 }) {
+		return func() {}, true
+	}
+	_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(fileTransferTimeout))
+	details, undo, err := a.attachFiles(c.Request.Context(), tc, writes, rowKeys)
+	if err == nil && len(details) > 0 {
+		err = validationFailed(details)
+	}
+	if err != nil {
+		respondError(c, err)
+		return nil, false
+	}
+	return undo, true
+}
+
 // POST /records: {"fields": {...}} creates one record; {"records": [{"fields": {...}}]} creates many
 func (a *API) createRecords(c *gin.Context) {
 	body, err := readBody(c)
@@ -1433,15 +1617,15 @@ func (a *API) createRecords(c *gin.Context) {
 			inputs, err = recordsArray(body)
 		}
 	} else {
-		if err = onlyKeys(body, "body", "fields"); err == nil {
+		if err = onlyKeys(body, "body", "fields", "owner"); err == nil {
 			var obj map[string]interface{}
 			obj, err = objectOf(body["fields"], "fields")
-			inputs = []map[string]interface{}{{"fields": obj}}
+			inputs = []map[string]interface{}{withOwnerOf(body, obj)}
 		}
 	}
 	if err == nil && many {
 		for i, in := range inputs {
-			if err = onlyKeys(in, fmt.Sprintf("records[%d]", i), "fields"); err != nil {
+			if err = onlyKeys(in, fmt.Sprintf("records[%d]", i), "fields", "owner"); err != nil {
 				break
 			}
 		}
@@ -1469,20 +1653,28 @@ func (a *API) createRecords(c *gin.Context) {
 		if !many {
 			index = -1
 		}
-		w, d := convertFields(tc.fields, fields, index, !many)
+		w, d := convertFields(tc.fields, fields, index, false)
 		writes[i], values[i] = w, w.values
 		details = append(details, d...)
 	}
-	if !many && len(details) == 0 {
-		d, err := a.checkLinkTargets(c, tc, writes[0].links)
-		if err != nil {
+	if len(details) == 0 {
+		if details, err = a.checkLinkTargets(c, tc, nil, writes); err != nil {
 			respondError(c, err)
 			return
 		}
-		details = append(details, d...)
+	}
+	if len(details) == 0 {
+		if details, err = a.checkUsers(c.Request.Context(), tc.base, writes); err != nil {
+			respondError(c, err)
+			return
+		}
 	}
 	if len(details) > 0 {
 		respondError(c, validationFailed(details))
+		return
+	}
+	if err := a.setOwners(c.Request.Context(), tc, inputs, values, many); err != nil {
+		respondError(c, err)
 		return
 	}
 
@@ -1491,8 +1683,12 @@ func (a *API) createRecords(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	// The records of a caller limited to own rows are theirs
-	if userID, own := ownerOf(c.Request.Context()); own {
+	for _, v := range values {
+		signChange(c.Request.Context(), v, true)
+	}
+	// A record is owned by the app user who creates it, whatever their rule
+	if who, ok := callerOf(c.Request.Context()); ok && who.userID != "" {
+		userID := who.userID
 		if err := a.ensureOwnerColumn(c.Request.Context(), tc.table); err != nil {
 			respondError(c, err)
 			return
@@ -1501,39 +1697,81 @@ func (a *API) createRecords(c *gin.Context) {
 			v[OwnerColumn] = userID
 		}
 	}
-	rows, err := a.records.CreateRecordsForAPI(c.Request.Context(), a.schema, model, values)
+	undoFiles, ok := a.attachOrRefuse(c, tc, writes, nil)
+	if !ok {
+		return
+	}
+	links := make([][]dto.APILinkWrite, len(writes))
+	for i, w := range writes {
+		links[i] = linkWrites(c.Request.Context(), tc, w)
+	}
+	rows, err := a.records.CreateRecordsForAPI(c.Request.Context(), a.schema, model, values, links)
 	if err != nil {
+		undoFiles()
+		if linkErr := a.linkError(c.Request.Context(), tc, err); linkErr != nil {
+			respondError(c, linkErr)
+			return
+		}
 		respondError(c, writeError(err, func(int) string { return "" }))
 		return
 	}
-	if !many && len(writes[0].links) > 0 {
-		if err := a.applyLinks(c, tc, rows[0], writes[0].links); err != nil {
-			respondError(c, err)
-			return
-		}
-		pk, err := a.recordKeyOf(c, tc)
-		if err != nil {
-			respondError(c, err)
-			return
-		}
-		if rows[0], err = a.readRecord(c, tc, pk.rowKey(rows[0])); err != nil {
-			respondError(c, err)
-			return
+	a.respondRecords(c, tc, rows, !many, c.Query("keys") == "id", http.StatusCreated)
+}
+
+// ifUpdatedAt is the optional key of an update that holds the updated_at the client read. When the record was
+// changed since, nothing is saved, so the client doesn't overwrite what someone else entered.
+const ifUpdatedAt = "if_updated_at"
+
+func unchangedSince(body map[string]interface{}, where string) (*time.Time, error) {
+	v, given := body[ifUpdatedAt]
+	if !given || v == nil {
+		return nil, nil
+	}
+	s, _ := v.(string)
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return nil, badRequest(where + ifUpdatedAt + " must be the record's updated_at, exactly as you read it.")
+	}
+	return &t, nil
+}
+
+// checkAdds refuses to change a primary key field by an amount: keys are checked as a whole, by their new value
+func (a *API) checkAdds(ctx context.Context, tc *tableContext, writes []writeInput) ([]ErrorDetail, error) {
+	if !slices.ContainsFunc(writes, func(w writeInput) bool { return len(w.add) > 0 }) {
+		return nil, nil
+	}
+	key, err := a.recordKeyOf(ctx, tc)
+	if err != nil {
+		return nil, err
+	}
+	var details []ErrorDetail
+	for _, w := range writes {
+		for _, f := range tc.fields {
+			if _, adds := w.add[f.ColumnName]; adds && slices.Contains(key.cols, f.ColumnName) {
+				details = append(details, w.detail(f.Name, "", "is part of the primary key; send the number itself"))
+			}
 		}
 	}
-	a.respondRecords(c, tc, rows, !many, c.Query("keys") == "id", http.StatusCreated)
+	return details, nil
 }
 
 // PATCH /records/{id}: {"fields": {...}} changes only the fields sent
 func (a *API) updateRecord(c *gin.Context) {
 	body, err := readBody(c)
 	if err == nil {
-		err = onlyKeys(body, "body", "fields")
+		err = onlyKeys(body, "body", "fields", "owner", ifUpdatedAt)
 	}
 	var fields map[string]interface{}
 	if err == nil {
-		fields, err = objectOf(body["fields"], "fields")
+		if _, ownerOnly := body["owner"]; !ownerOnly || body["fields"] != nil {
+			fields, err = objectOf(body["fields"], "fields")
+		}
 	}
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	since, err := unchangedSince(body, "")
 	if err != nil {
 		respondError(c, err)
 		return
@@ -1550,16 +1788,35 @@ func (a *API) updateRecord(c *gin.Context) {
 	}
 	w, details := convertFields(tc.fields, fields, -1, true)
 	if len(details) == 0 {
-		d, err := a.checkLinkTargets(c, tc, w.links)
+		d, err := a.checkLinkTargets(c, tc, []string{id}, []writeInput{w})
 		if err != nil {
 			respondError(c, err)
 			return
 		}
 		details = d
 	}
+	if len(details) == 0 {
+		if details, err = a.checkAdds(c.Request.Context(), tc, []writeInput{w}); err != nil {
+			respondError(c, err)
+			return
+		}
+	}
+	if len(details) == 0 {
+		if details, err = a.checkUsers(c.Request.Context(), tc.base, []writeInput{w}); err != nil {
+			respondError(c, err)
+			return
+		}
+	}
 	if len(details) > 0 {
 		respondError(c, validationFailed(details))
 		return
+	}
+	if err := a.setOwners(c.Request.Context(), tc, []map[string]interface{}{body}, []map[string]interface{}{w.values}, false); err != nil {
+		respondError(c, err)
+		return
+	}
+	if w.changes() {
+		signChange(c.Request.Context(), w.values, false)
 	}
 
 	model, err := modelOf(tc.table)
@@ -1574,25 +1831,25 @@ func (a *API) updateRecord(c *gin.Context) {
 		respondError(c, notFound(fmt.Sprintf("No record %s.", pathRef(c).label())))
 		return
 	}
-	rows, err := a.records.UpdateRecordsForAPI(c.Request.Context(), a.schema, model, []dto.APIRecordUpdate{{RowID: id, Values: w.values}})
+	undoFiles, ok := a.attachOrRefuse(c, tc, []writeInput{w}, []string{id})
+	if !ok {
+		return
+	}
+	rows, err := a.records.UpdateRecordsForAPI(c.Request.Context(), a.schema, model, []dto.APIRecordUpdate{{
+		RowID: id, Values: w.values, Add: w.add, Links: linkWrites(c.Request.Context(), tc, w), UnchangedSince: since}})
 	if err != nil {
+		undoFiles()
 		var recErr *app_errors.RecordWriteError
 		if errors.As(err, &recErr) && errors.Is(recErr.Err, app_errors.ErrRecordNotFound) {
 			respondError(c, notFound(fmt.Sprintf("No record %s.", pathRef(c).label())))
 			return
 		}
+		if linkErr := a.linkError(c.Request.Context(), tc, err); linkErr != nil {
+			respondError(c, linkErr)
+			return
+		}
 		respondError(c, writeError(err, func(int) string { return pathRef(c).label() }))
 		return
-	}
-	if len(w.links) > 0 {
-		if err := a.applyLinks(c, tc, rows[0], w.links); err != nil {
-			respondError(c, err)
-			return
-		}
-		if rows[0], err = a.readRecord(c, tc, id); err != nil {
-			respondError(c, err)
-			return
-		}
 	}
 	a.respondRecords(c, tc, rows, true, c.Query("keys") == "id", http.StatusOK)
 }
@@ -1615,7 +1872,7 @@ func (a *API) updateRecords(c *gin.Context) {
 	refs := make([]recordRef, len(inputs))
 	for i, in := range inputs {
 		where := fmt.Sprintf("records[%d]", i)
-		if err := onlyKeys(in, where, "id", "key", "fields"); err != nil {
+		if err := onlyKeys(in, where, "id", "key", "fields", "owner", ifUpdatedAt); err != nil {
 			respondError(c, err)
 			return
 		}
@@ -1637,20 +1894,56 @@ func (a *API) updateRecords(c *gin.Context) {
 		return
 	}
 	updates := make([]dto.APIRecordUpdate, len(inputs))
+	writes := make([]writeInput, len(inputs))
+	values := make([]map[string]interface{}, len(inputs))
 	var details []ErrorDetail
 	for i, in := range inputs {
-		fields, err := objectOf(in["fields"], fmt.Sprintf("records[%d].fields", i))
-		if err != nil {
+		var fields map[string]interface{}
+		if _, hasOwner := in["owner"]; !hasOwner || in["fields"] != nil {
+			if fields, err = objectOf(in["fields"], fmt.Sprintf("records[%d].fields", i)); err != nil {
+				respondError(c, err)
+				return
+			}
+		}
+		w, d := convertFields(tc.fields, fields, i, true)
+		writes[i], values[i] = w, w.values
+		updates[i] = dto.APIRecordUpdate{RowID: ids[i], Values: w.values, Add: w.add}
+		if updates[i].UnchangedSince, err = unchangedSince(in, fmt.Sprintf("records[%d].", i)); err != nil {
 			respondError(c, err)
 			return
 		}
-		w, d := convertFields(tc.fields, fields, i, false)
-		updates[i] = dto.APIRecordUpdate{RowID: ids[i], Values: w.values}
 		details = append(details, d...)
+	}
+	if len(details) == 0 {
+		if details, err = a.checkLinkTargets(c, tc, ids, writes); err != nil {
+			respondError(c, err)
+			return
+		}
+	}
+	if len(details) == 0 {
+		if details, err = a.checkAdds(c.Request.Context(), tc, writes); err != nil {
+			respondError(c, err)
+			return
+		}
+	}
+	if len(details) == 0 {
+		if details, err = a.checkUsers(c.Request.Context(), tc.base, writes); err != nil {
+			respondError(c, err)
+			return
+		}
 	}
 	if len(details) > 0 {
 		respondError(c, validationFailed(details))
 		return
+	}
+	if err := a.setOwners(c.Request.Context(), tc, inputs, values, true); err != nil {
+		respondError(c, err)
+		return
+	}
+	for i, v := range values {
+		if len(v) > 0 || writes[i].changes() {
+			signChange(c.Request.Context(), v, false)
+		}
 	}
 
 	model, err := modelOf(tc.table)
@@ -1669,8 +1962,20 @@ func (a *API) updateRecords(c *gin.Context) {
 		respondError(c, NewError(CodeNotFound, "Some records don't exist. Nothing was changed.", details...))
 		return
 	}
+	undoFiles, ok := a.attachOrRefuse(c, tc, writes, ids)
+	if !ok {
+		return
+	}
+	for i, w := range writes {
+		updates[i].Links = linkWrites(c.Request.Context(), tc, w)
+	}
 	rows, err := a.records.UpdateRecordsForAPI(c.Request.Context(), a.schema, model, updates)
 	if err != nil {
+		undoFiles()
+		if linkErr := a.linkError(c.Request.Context(), tc, err); linkErr != nil {
+			respondError(c, linkErr)
+			return
+		}
 		respondError(c, writeError(err, func(i int) string { return refs[i].label() }))
 		return
 	}

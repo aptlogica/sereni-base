@@ -69,6 +69,12 @@ definitions:
         type: string
       allowed:
         type: boolean
+      allowed_roles:
+        description: 'AllowedRoles are the roles of the base that hold one of these
+          rules: giving the user one of them is enough'
+        items:
+          type: string
+        type: array
       decided_by:
         $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AccessRule'
       no_app_access:
@@ -221,6 +227,11 @@ definitions:
         description: PublicKey is an active pk_ key of the base, for the "Connect
           your app" snippet
         type: string
+      services:
+        description: Services are the services this server works with, as last checked
+        items:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.ServiceStatus'
+        type: array
       state:
         description: 'State of the Overview switch: off, enabling, on or failed'
         type: string
@@ -504,6 +515,22 @@ definitions:
       title:
         type: string
     type: object
+  github_com_aptlogica_sereni-base_internal_dto.AssignOwnerRequest:
+    properties:
+      row_keys:
+        items:
+          type: string
+        maxItems: 1000
+        minItems: 1
+        type: array
+      table_id:
+        type: string
+      user_id:
+        type: string
+    required:
+    - row_keys
+    - table_id
+    type: object
   github_com_aptlogica_sereni-base_internal_dto.AutomationValidationResult:
     properties:
       message:
@@ -536,6 +563,8 @@ definitions:
     properties:
       base_management:
         $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseManagementSettings'
+      docs:
+        $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseDocsSettings'
       user_management:
         $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserManagementSettings'
     type: object
@@ -545,6 +574,14 @@ definitions:
         type: string
       title:
         type: string
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.BaseDocsSettings:
+    properties:
+      private:
+        description: |-
+          Private docs open with a link from the app, which expires, or with a secret key. Public: for everyone with
+          the address.
+        type: boolean
     type: object
   github_com_aptlogica_sereni-base_internal_dto.BaseLoginSettings:
     properties:
@@ -1000,6 +1037,10 @@ definitions:
         type: boolean
       last_name:
         type: string
+      link_base_id:
+        description: 'LinkBaseID is the base whose app the emailed link opens; empty:
+          the first of the user''s apps with an address'
+        type: string
       password:
         type: string
       roles:
@@ -1239,6 +1280,29 @@ definitions:
     - model_id
     - row_id
     type: object
+  github_com_aptlogica_sereni-base_internal_dto.DocsLinkRequest:
+    properties:
+      days:
+        description: Days the link works, 1 to 30
+        maximum: 30
+        minimum: 1
+        type: integer
+    required:
+    - days
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.DocsLinkResponse:
+    properties:
+      docs:
+        type: string
+      expires_at:
+        type: string
+      openapi:
+        type: string
+      postman:
+        type: string
+      redoc:
+        type: string
+    type: object
   github_com_aptlogica_sereni-base_internal_dto.EditUserRequest:
     properties:
       firstname:
@@ -1257,6 +1321,19 @@ definitions:
         type: string
     required:
     - user_id
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.EmailLinkApp:
+    properties:
+      access:
+        description: the user may use the app
+        type: boolean
+      base_id:
+        type: string
+      title:
+        type: string
+      url:
+        description: its first redirect address
+        type: string
     type: object
   github_com_aptlogica_sereni-base_internal_dto.EmailTemplate:
     properties:
@@ -1489,6 +1566,16 @@ definitions:
     required:
     - token
     type: object
+  github_com_aptlogica_sereni-base_internal_dto.LookupPeopleRequest:
+    properties:
+      refs:
+        items:
+          type: string
+        maxItems: 500
+        type: array
+    required:
+    - refs
+    type: object
   github_com_aptlogica_sereni-base_internal_dto.MemberAddFailure:
     properties:
       error:
@@ -1616,6 +1703,33 @@ definitions:
       zip_code:
         type: string
     type: object
+  github_com_aptlogica_sereni-base_internal_dto.PeoplePage:
+    properties:
+      has_more:
+        type: boolean
+      items:
+        items:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.Person'
+        type: array
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.Person:
+    properties:
+      avatar:
+        type: string
+      email:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      ref:
+        description: 'Ref is how records store the person: a SereniBase user''s ID,
+          app_user:<id> or api_key:<id>'
+        type: string
+      type:
+        description: serenibase_user, app_user or api_key
+        type: string
+    type: object
   github_com_aptlogica_sereni-base_internal_dto.PrimaryKeyColumn:
     properties:
       column_name:
@@ -1660,6 +1774,11 @@ definitions:
         type: boolean
       model_id:
         type: string
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.RecordOwner:
+    properties:
+      owner:
+        $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.Person'
     type: object
   github_com_aptlogica_sereni-base_internal_dto.RecordResponse:
     properties:
@@ -1911,6 +2030,17 @@ definitions:
       title:
         type: string
     type: object
+  github_com_aptlogica_sereni-base_internal_dto.ServiceStatus:
+    properties:
+      key:
+        type: string
+      message:
+        type: string
+      name:
+        type: string
+      state:
+        type: string
+    type: object
   github_com_aptlogica_sereni-base_internal_dto.SplitByRequest:
     properties:
       config:
@@ -1936,6 +2066,9 @@ definitions:
       name:
         type: string
       pending:
+        type: boolean
+      public:
+        description: 'Public: anyone can load the folder''s files, without a key'
         type: boolean
     type: object
   github_com_aptlogica_sereni-base_internal_dto.StorageSettings:
@@ -2128,6 +2261,13 @@ definitions:
         required:
         - enabled
         type: object
+      docs:
+        properties:
+          private:
+            type: boolean
+        required:
+        - private
+        type: object
       user_management:
         properties:
           enabled:
@@ -2152,6 +2292,13 @@ definitions:
         items:
           type: string
         type: array
+    type: object
+  github_com_aptlogica_sereni-base_internal_dto.UpdateFolderRequest:
+    properties:
+      public:
+        type: boolean
+    required:
+    - public
     type: object
   github_com_aptlogica_sereni-base_internal_dto.UpdateOrganizationRequest:
     properties:
@@ -2731,6 +2878,15 @@ definitions:
       workspace_title:
         type: string
     type: object
+  github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppState:
+    properties:
+      configured:
+        description: the server has a login service
+        type: boolean
+      state:
+        description: on, off, enabling or failed
+        type: string
+    type: object
   github_com_aptlogica_sereni-base_internal_dto.WorkspaceBase:
     properties:
       api_on:
@@ -3034,6 +3190,7 @@ definitions:
       header:
         $ref: '#/definitions/textproto.MIMEHeader'
       size:
+        format: int64
         type: integer
     type: object
   textproto.MIMEHeader:
@@ -4095,6 +4252,74 @@ paths:
       summary: Revoke an API key
       tags:
       - Developer
+  /base/{id}/api/docs-link:
+    get:
+      description: Links that open the base's API docs for one hour, also when the
+        docs are private. Owners, co-owners and workspace maintainers.
+      parameters:
+      - description: Optional client-generated request trace ID
+        in: header
+        name: X-Request-ID
+        type: string
+      - description: Base ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.DocsLinkResponse'
+        "400":
+          description: The base API is off
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get links to the base's API docs
+      tags:
+      - Admin Base
+    post:
+      consumes:
+      - application/json
+      description: Links that open the base's API docs for 1 to 30 days without a
+        SereniBase account, e.g. for an outside developer. A link can't be taken back;
+        it ends by itself. Owner and co-owner only.
+      parameters:
+      - description: Optional client-generated request trace ID
+        in: header
+        name: X-Request-ID
+        type: string
+      - description: Base ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: How long the link works
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.DocsLinkRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.DocsLinkResponse'
+        "400":
+          description: Invalid payload, or the base API is off
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Make a link to the base's API docs for someone else
+      tags:
+      - Admin Base
   /base/{id}/api/enable:
     post:
       description: Gives the base its permanent public ID (bs_ + 10 characters) the
@@ -4140,7 +4365,8 @@ paths:
         newest first. The answer is the one of the log service, as it is: {success,
         code, message, data:{query, count, entries, next_cursor}}. A base whose API
         was never turned on has no logs and gets an empty list. Logs appear a couple
-        of seconds after the request. Owners, co-owners and workspace maintainers only.'
+        of seconds after the request. Owners, co-owners and workspace maintainers
+        only.'
       parameters:
       - description: Optional client-generated request trace ID
         in: header
@@ -4316,7 +4542,8 @@ paths:
       description: Turns base management (the schema write APIs) on or off for the
         base. The user who turns it on becomes the actor of every schema write made
         through the API. user_management turns the app user routes of the base API
-        on or off. Only the settings sent change. Owner and co-owner only.
+        on or off. docs makes the base's API docs private or public. Only the settings
+        sent change. Owner and co-owner only.
       parameters:
       - description: Optional client-generated request trace ID
         in: header
@@ -4824,6 +5051,44 @@ paths:
       summary: Delete a storage folder
       tags:
       - Developer
+    patch:
+      consumes:
+      - application/json
+      description: Anyone with a file's address can load the files of a public folder,
+        without a key or login. Owners and co-owners only.
+      parameters:
+      - description: Base ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Folder
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Public or not
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateFolderRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.StorageSettings'
+        "404":
+          description: No such folder
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Make a storage folder public or private
+      tags:
+      - Developer
   /base/{id}/app-users/{uid}/roles:
     put:
       consumes:
@@ -5106,6 +5371,127 @@ paths:
       summary: List base members with roles
       tags:
       - Admin
+  /base/{id}/people:
+    get:
+      description: Active app users with access to this base's app. Empty while app
+        login is off.
+      parameters:
+      - description: Base ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Name or email
+        in: query
+        name: search
+        type: string
+      - description: Page, from 1
+        in: query
+        name: page
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.PeoplePage'
+      security:
+      - BearerAuth: []
+      summary: Search the app users who can be picked for a record
+      tags:
+      - Developer
+  /base/{id}/people/lookup:
+    post:
+      consumes:
+      - application/json
+      description: Names of SereniBase users, app users and API keys by the reference
+        records store. Unknown ones are left out.
+      parameters:
+      - description: Base ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: References
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.LookupPeopleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.Person'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: Look up the people in records
+      tags:
+      - Developer
+  /base/{id}/records/owner:
+    get:
+      parameters:
+      - description: Base ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Table ID
+        in: query
+        name: table_id
+        required: true
+        type: string
+      - description: Row key of the record
+        in: query
+        name: row_key
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.RecordOwner'
+      security:
+      - BearerAuth: []
+      summary: Get the owner of a record
+      tags:
+      - Developer
+    put:
+      consumes:
+      - application/json
+      description: The owner is the app user who sees a record under an "own rows"
+        rule. null takes the owner away. All records or none are changed.
+      parameters:
+      - description: Base ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Records and owner
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AssignOwnerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.AssignOwnerRequest'
+      security:
+      - BearerAuth: []
+      summary: Set the owner of records
+      tags:
+      - Developer
   /base/{id}/remove:
     post:
       consumes:
@@ -9082,6 +9468,39 @@ paths:
       summary: Who a stricter App access would lock out
       tags:
       - Developer
+  /workspace/{id}/app-auth/email-links:
+    get:
+      description: The apps of the workspace that have a redirect address, with the
+        address an emailed link opens. With user_id the apps the user has access to
+        come first; the first of the list is used when none is chosen.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User the email is for
+        in: query
+        name: user_id
+        type: string
+      - description: Only this base
+        in: query
+        name: base_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.EmailLinkApp'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: List the apps an email can open
+      tags:
+      - Developer
   /workspace/{id}/app-auth/settings:
     get:
       description: Sign-in, password, session, email and profile settings of every
@@ -9135,6 +9554,28 @@ paths:
       security:
       - BearerAuth: []
       summary: Change the workspace's login settings
+      tags:
+      - Developer
+  /workspace/{id}/app-auth/state:
+    get:
+      description: Decides whether the workspace's bases show their Developer. Owners,
+        co-owners and maintainers.
+      parameters:
+      - description: Workspace ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppState'
+      security:
+      - BearerAuth: []
+      summary: Whether the workspace's app login is on
       tags:
       - Developer
   /workspace/{id}/app-roles:
@@ -9432,8 +9873,8 @@ paths:
   /workspace/{id}/app-users/{uid}/{action}:
     post:
       description: block, unblock, activate, sign-out (everywhere), password-reset,
-        resend-invite or resend-verification. Emails link to the base's first redirect
-        address.
+        resend-invite or resend-verification. An email's link opens the first redirect
+        address of link_base_id, else of base_id, else of the first app of GET /workspace/{id}/app-auth/email-links.
       parameters:
       - description: Workspace ID
         in: path
@@ -9453,6 +9894,10 @@ paths:
       - description: Base (needed for emails and roles)
         in: query
         name: base_id
+        type: string
+      - description: Base whose app the emailed link opens
+        in: query
+        name: link_base_id
         type: string
       produces:
       - application/json

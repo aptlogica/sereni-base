@@ -1687,6 +1687,108 @@ const docTemplate = `{
                 }
             }
         },
+        "/base/{id}/api/docs-link": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Links that open the base's API docs for one hour, also when the docs are private. Owners, co-owners and workspace maintainers.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Base"
+                ],
+                "summary": "Get links to the base's API docs",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.DocsLinkResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "The base API is off",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Links that open the base's API docs for 1 to 30 days without a SereniBase account, e.g. for an outside developer. A link can't be taken back; it ends by itself. Owner and co-owner only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Base"
+                ],
+                "summary": "Make a link to the base's API docs for someone else",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional client-generated request trace ID",
+                        "name": "X-Request-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "How long the link works",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.DocsLinkRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.DocsLinkResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid payload, or the base API is off",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/base/{id}/api/enable": {
             "post": {
                 "security": [
@@ -2008,7 +2110,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Turns base management (the schema write APIs) on or off for the base. The user who turns it on becomes the actor of every schema write made through the API. user_management turns the app user routes of the base API on or off. Only the settings sent change. Owner and co-owner only.",
+                "description": "Turns base management (the schema write APIs) on or off for the base. The user who turns it on becomes the actor of every schema write made through the API. user_management turns the app user routes of the base API on or off. docs makes the base's API docs private or public. Only the settings sent change. Owner and co-owner only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2774,6 +2876,63 @@ const docTemplate = `{
                         }
                     }
                 }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Anyone with a file's address can load the files of a public folder, without a key or login. Owners and co-owners only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Make a storage folder public or private",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Folder",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Public or not",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UpdateFolderRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.StorageSettings"
+                        }
+                    },
+                    "404": {
+                        "description": "No such folder",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
             }
         },
         "/base/{id}/app-users/{uid}/roles": {
@@ -3202,6 +3361,192 @@ const docTemplate = `{
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/people": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Active app users with access to this base's app. Empty while app login is off.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Search the app users who can be picked for a record",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Name or email",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page, from 1",
+                        "name": "page",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.PeoplePage"
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/people/lookup": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Names of SereniBase users, app users and API keys by the reference records store. Unknown ones are left out.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Look up the people in records",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "References",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.LookupPeopleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.Person"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/base/{id}/records/owner": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Get the owner of a record",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table ID",
+                        "name": "table_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Row key of the record",
+                        "name": "row_key",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RecordOwner"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The owner is the app user who sees a record under an \"own rows\" rule. null takes the owner away. All records or none are changed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Set the owner of records",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Records and owner",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AssignOwnerRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AssignOwnerRequest"
                         }
                     }
                 }
@@ -9307,6 +9652,55 @@ const docTemplate = `{
                 }
             }
         },
+        "/workspace/{id}/app-auth/email-links": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The apps of the workspace that have a redirect address, with the address an emailed link opens. With user_id the apps the user has access to come first; the first of the list is used when none is chosen.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "List the apps an email can open",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "User the email is for",
+                        "name": "user_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only this base",
+                        "name": "base_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.EmailLinkApp"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/workspace/{id}/app-auth/settings": {
             "get": {
                 "security": [
@@ -9380,6 +9774,40 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceLoginSettings"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/app-auth/state": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Decides whether the workspace's bases show their Developer. Owners, co-owners and maintainers.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Developer"
+                ],
+                "summary": "Whether the workspace's app login is on",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppState"
                         }
                     }
                 }
@@ -9989,7 +10417,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "block, unblock, activate, sign-out (everywhere), password-reset, resend-invite or resend-verification. Emails link to the base's first redirect address.",
+                "description": "block, unblock, activate, sign-out (everywhere), password-reset, resend-invite or resend-verification. An email's link opens the first redirect address of link_base_id, else of base_id, else of the first app of GET /workspace/{id}/app-auth/email-links.",
                 "produces": [
                     "application/json"
                 ],
@@ -10023,6 +10451,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Base (needed for emails and roles)",
                         "name": "base_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base whose app the emailed link opens",
+                        "name": "link_base_id",
                         "in": "query"
                     }
                 ],
@@ -10600,6 +11034,13 @@ const docTemplate = `{
                 "allowed": {
                     "type": "boolean"
                 },
+                "allowed_roles": {
+                    "description": "AllowedRoles are the roles of the base that hold one of these rules: giving the user one of them is enough",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "decided_by": {
                     "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.AccessRule"
                 },
@@ -10819,6 +11260,13 @@ const docTemplate = `{
                 "public_key": {
                     "description": "PublicKey is an active pk_ key of the base, for the \"Connect your app\" snippet",
                     "type": "string"
+                },
+                "services": {
+                    "description": "Services are the services this server works with, as last checked",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.ServiceStatus"
+                    }
                 },
                 "state": {
                     "description": "State of the Overview switch: off, enabling, on or failed",
@@ -11232,6 +11680,29 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.AssignOwnerRequest": {
+            "type": "object",
+            "required": [
+                "row_keys",
+                "table_id"
+            ],
+            "properties": {
+                "row_keys": {
+                    "type": "array",
+                    "maxItems": 1000,
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "table_id": {
+                    "type": "string"
+                },
+                "user_id": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.AutomationValidationResult": {
             "type": "object",
             "properties": {
@@ -11280,6 +11751,9 @@ const docTemplate = `{
                 "base_management": {
                     "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseManagementSettings"
                 },
+                "docs": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.BaseDocsSettings"
+                },
                 "user_management": {
                     "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.UserManagementSettings"
                 }
@@ -11293,6 +11767,15 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.BaseDocsSettings": {
+            "type": "object",
+            "properties": {
+                "private": {
+                    "description": "Private docs open with a link from the app, which expires, or with a secret key. Public: for everyone with\nthe address.",
+                    "type": "boolean"
                 }
             }
         },
@@ -11952,6 +12435,10 @@ const docTemplate = `{
                 "last_name": {
                     "type": "string"
                 },
+                "link_base_id": {
+                    "description": "LinkBaseID is the base whose app the emailed link opens; empty: the first of the user's apps with an address",
+                    "type": "string"
+                },
                 "password": {
                     "type": "string"
                 },
@@ -12287,6 +12774,40 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.DocsLinkRequest": {
+            "type": "object",
+            "required": [
+                "days"
+            ],
+            "properties": {
+                "days": {
+                    "description": "Days the link works, 1 to 30",
+                    "type": "integer",
+                    "maximum": 30,
+                    "minimum": 1
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.DocsLinkResponse": {
+            "type": "object",
+            "properties": {
+                "docs": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "openapi": {
+                    "type": "string"
+                },
+                "postman": {
+                    "type": "string"
+                },
+                "redoc": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.EditUserRequest": {
             "type": "object",
             "required": [
@@ -12312,6 +12833,25 @@ const docTemplate = `{
                     "$ref": "#/definitions/multipart.FileHeader"
                 },
                 "user_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.EmailLinkApp": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "description": "the user may use the app",
+                    "type": "boolean"
+                },
+                "base_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "description": "its first redirect address",
                     "type": "string"
                 }
             }
@@ -12639,6 +13179,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.LookupPeopleRequest": {
+            "type": "object",
+            "required": [
+                "refs"
+            ],
+            "properties": {
+                "refs": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.MemberAddFailure": {
             "type": "object",
             "properties": {
@@ -12824,6 +13379,45 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.PeoplePage": {
+            "type": "object",
+            "properties": {
+                "has_more": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.Person"
+                    }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.Person": {
+            "type": "object",
+            "properties": {
+                "avatar": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "ref": {
+                    "description": "Ref is how records store the person: a SereniBase user's ID, app_user:\u003cid\u003e or api_key:\u003cid\u003e",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "serenibase_user, app_user or api_key",
+                    "type": "string"
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.PrimaryKeyColumn": {
             "type": "object",
             "properties": {
@@ -12888,6 +13482,14 @@ const docTemplate = `{
                 },
                 "model_id": {
                     "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.RecordOwner": {
+            "type": "object",
+            "properties": {
+                "owner": {
+                    "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.Person"
                 }
             }
         },
@@ -13246,6 +13848,23 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.ServiceStatus": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.SplitByRequest": {
             "type": "object",
             "required": [
@@ -13281,6 +13900,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "pending": {
+                    "type": "boolean"
+                },
+                "public": {
+                    "description": "Public: anyone can load the folder's files, without a key",
                     "type": "boolean"
                 }
             }
@@ -13558,6 +14181,17 @@ const docTemplate = `{
                         }
                     }
                 },
+                "docs": {
+                    "type": "object",
+                    "required": [
+                        "private"
+                    ],
+                    "properties": {
+                        "private": {
+                            "type": "boolean"
+                        }
+                    }
+                },
                 "user_management": {
                     "type": "object",
                     "required": [
@@ -13594,6 +14228,17 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.UpdateFolderRequest": {
+            "type": "object",
+            "required": [
+                "public"
+            ],
+            "properties": {
+                "public": {
+                    "type": "boolean"
                 }
             }
         },
@@ -14432,6 +15077,19 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.WorkspaceAppState": {
+            "type": "object",
+            "properties": {
+                "configured": {
+                    "description": "the server has a login service",
+                    "type": "boolean"
+                },
+                "state": {
+                    "description": "on, off, enabling or failed",
+                    "type": "string"
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.WorkspaceBase": {
             "type": "object",
             "properties": {
@@ -14873,7 +15531,8 @@ const docTemplate = `{
                     "$ref": "#/definitions/textproto.MIMEHeader"
                 },
                 "size": {
-                    "type": "integer"
+                    "type": "integer",
+                    "format": "int64"
                 }
             }
         },

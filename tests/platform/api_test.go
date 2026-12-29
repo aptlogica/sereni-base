@@ -2,6 +2,7 @@ package platform_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -38,7 +39,7 @@ type fakeWriter struct {
 	err     error
 }
 
-func (f *fakeWriter) CreateRecordsForAPI(_ context.Context, _ string, _ tenant.Model, records []map[string]interface{}) ([]map[string]interface{}, error) {
+func (f *fakeWriter) CreateRecordsForAPI(_ context.Context, _ string, _ tenant.Model, records []map[string]interface{}, _ [][]dto.APILinkWrite) ([]map[string]interface{}, error) {
 	f.created = append(f.created, records)
 	if f.err != nil {
 		return nil, f.err
@@ -61,14 +62,12 @@ func (f *fakeWriter) DeleteRecordsForAPI(context.Context, string, tenant.Model, 
 	return nil, f.err
 }
 
-func (f *fakeWriter) UpdateRawDataForLinks(context.Context, string, dto.UpdateRowDataLinksRequest) (dto.RecordResponse, error) {
-	return dto.RecordResponse{}, nil
-}
-
 type mockAPI struct {
-	r      *gin.Engine
-	mock   sqlmock.Sqlmock
-	writer *fakeWriter
+	settings string // of the base; empty: none
+	r        *gin.Engine
+	mock     sqlmock.Sqlmock
+	writer   *fakeWriter
+	access   *fakeAccess
 	// noBase stops do from expecting the base lookup, for tests that expect it themselves
 	noBase bool
 }
@@ -87,8 +86,9 @@ func newMockAPI(t *testing.T, rateLimit int) *mockAPI {
 	r.UseRawPath = true
 	r.Use(middleware.RequestID())
 	r.Use(withSecretKey)
-	platform.NewAPI(db, "public", writer, rateLimit).WithAccess(&fakeAccess{}).Register(r.Group("/api/v1"))
-	return &mockAPI{r: r, mock: mock, writer: writer}
+	access := &fakeAccess{}
+	platform.NewAPI(db, "public", writer, rateLimit).WithAccess(access).Register(r.Group("/api/v1"))
+	return &mockAPI{r: r, mock: mock, writer: writer, access: access}
 }
 
 func q(s string) string { return regexp.QuoteMeta(s) }
@@ -96,7 +96,7 @@ func q(s string) string { return regexp.QuoteMeta(s) }
 // expectBase expects the base lookup every request makes: found, at schema version 1
 func (m *mockAPI) expectBase() {
 	m.mock.ExpectQuery(q(`FROM "public".base_api a JOIN "public".bases b ON b.id = a.base_id`)).WithArgs(mockBS).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "workspace_id", "schema_version", "settings", "owner"}).AddRow(mockBaseID, mockWSID, 1, "{}", ""))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "workspace_id", "schema_version", "settings", "owner"}).AddRow(mockBaseID, mockWSID, 1, cmp.Or(m.settings, "{}"), ""))
 }
 
 // expectSchema expects the reads of the base, the table and its fields; extra
@@ -219,7 +219,10 @@ func TestAPIListRecordsConvertsValuesAndPages(t *testing.T) {
 	assert.Equal(t, float64(90), f["Took"], "duration minutes are a number")
 	assert.NotContains(t, f, "Total", "formula fields aren't in the API: the stored value can be out of date")
 	assert.Equal(t, map[string]interface{}{"a": float64(1)}, f["Extra"], "json text is returned as JSON")
-	assert.Equal(t, []interface{}{"u1", "u2"}, f["Owners"])
+	assert.Equal(t, []interface{}{
+		map[string]interface{}{"id": "u1", "type": "serenibase_user", "name": nil},
+		map[string]interface{}{"id": "u2", "type": "serenibase_user", "name": nil},
+	}, f["Owners"], "users are objects; without a name when they can't be found")
 	assert.Equal(t, []interface{}{map[string]interface{}{"id": "f1", "url": "http://x/a.png", "name": "a.png", "size": float64(10), "type": "image/png"}}, f["Files"])
 	assert.Equal(t, []interface{}{map[string]interface{}{"id": "rec_12"}, map[string]interface{}{"id": "rec_13"}}, f["Customer"],
 		"links are objects with the record's id")
@@ -380,7 +383,7 @@ func TestAPICreateValidatesBeforeWriting(t *testing.T) {
 	m := newMockAPI(t, 600)
 	m.expectSchema()
 	w, res := m.do("POST", ordersURL+"/records", map[string]interface{}{"fields": map[string]interface{}{
-		"Status": "Maybe", "Tags": []string{"green"}, "At": "yesterday", "Took": -5, "Files": []string{}, "Nope": 1, "Dup": "x",
+		"Status": "Maybe", "Tags": []string{"green"}, "At": "yesterday", "Took": -5, "Files": "a.png", "Nope": 1, "Dup": "x",
 	}})
 	require.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
 	assert.Equal(t, "validation_failed", res.Error.Code)
@@ -393,7 +396,7 @@ func TestAPICreateValidatesBeforeWriting(t *testing.T) {
 	assert.Contains(t, issues["Tags"], "not one of the field's options")
 	assert.Contains(t, issues["At"], "date and time")
 	assert.Contains(t, issues["Took"], "minutes")
-	assert.Equal(t, "is read-only", issues["Files"])
+	assert.Contains(t, issues["Files"], "must be a list of uploaded files")
 	assert.Equal(t, "unknown field", issues["Nope"])
 	assert.Contains(t, issues["Dup"], "use the field ID")
 	assert.Empty(t, m.writer.created, "nothing is written")
@@ -401,6 +404,10 @@ func TestAPICreateValidatesBeforeWriting(t *testing.T) {
 
 func TestAPICreateManyConvertsValues(t *testing.T) {
 	m := newMockAPI(t, 600)
+	m.access.people = map[string]platform.Person{
+		"u1": {ID: "u1", Type: platform.PersonSereniBase, Name: "Asha"},
+		"u2": {ID: "u2", Type: platform.PersonSereniBase, Name: "Ben"},
+	}
 	m.expectSchema()
 	m.expectDefaultKey()
 	m.expectLinkTarget()
@@ -430,10 +437,10 @@ func TestAPIBulkRules(t *testing.T) {
 	m := newMockAPI(t, 600)
 	m.expectSchema()
 
-	// Links can't be written in bulk; the detail carries the record's index
+	// The detail carries the record's index
 	w, res := m.do("POST", ordersURL+"/records", map[string]interface{}{"records": []interface{}{
 		map[string]interface{}{"fields": map[string]interface{}{}},
-		map[string]interface{}{"fields": map[string]interface{}{"Customer": []string{"rec_1"}}},
+		map[string]interface{}{"fields": map[string]interface{}{"Customer": "rec_1"}},
 	}})
 	require.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
 	require.NotNil(t, res.Error.Details[0].Index)
@@ -536,7 +543,7 @@ func TestAPISchemaEndpoints(t *testing.T) {
 	assert.Contains(t, body, `"base_id":"bse_22222222222222222222222222222222"`)
 	assert.Contains(t, body, `{"id":"fld_aaaaaaaa000000000000000000000005","name":"Status","type":"single_select","read_only":false,"options":["Open","Done"]}`)
 	assert.Contains(t, body, `"name":"Customer","type":"links","read_only":false,"linked_table_id":"tbl_44444444444444444444444444444444","multiple":true`)
-	assert.Contains(t, body, `"name":"Files","type":"attachment","read_only":true`)
+	assert.Contains(t, body, `"name":"Files","type":"attachment","read_only":false`)
 	assert.NotContains(t, body, `"name":"Created Time"`)
 
 	// By ID, and an ID that doesn't exist

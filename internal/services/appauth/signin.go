@@ -12,10 +12,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
+	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	"github.com/aptlogica/sereni-base/internal/platform"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
@@ -138,7 +140,10 @@ func (s *service) Signup(ctx context.Context, from platform.LoginClient, req pla
 		return nil, err
 	}
 	// Without an email the account could never be activated, so nothing is created
-	link, linkErr := s.emailLink(ctx, st, ref)
+	link, linkErr := s.emailLink(ctx, st, ref, req.RedirectURL)
+	if errors.Is(linkErr, errRedirectNotSaved) {
+		return nil, linkErr
+	}
 	if linkErr != nil {
 		ws, err := st.workspaceSettings(ref.base.WorkspaceID)
 		if err != nil {
@@ -264,6 +269,133 @@ func (s *service) ownPublic(ctx context.Context, from platform.LoginClient, meth
 	return out, requestError(err)
 }
 
+// UpdateProfile and ChangePassword are for users who may still use the app: their token is checked live first
+func (s *service) UpdateProfile(ctx context.Context, from platform.LoginClient, token string, req platform.ProfileUpdate) (json.RawMessage, error) {
+	if _, err := s.appUser(ctx, from, token); err != nil {
+		return nil, err
+	}
+	return s.ownPublic(ctx, from, http.MethodPatch, "/auth/profile", token, token, req)
+}
+
+func (s *service) ChangePassword(ctx context.Context, from platform.LoginClient, token, current, next string) (json.RawMessage, error) {
+	if _, err := s.appUser(ctx, from, token); err != nil {
+		return nil, err
+	}
+	return s.ownPublic(ctx, from, http.MethodPost, "/auth/change-password", token, token,
+		map[string]string{"current_password": current, "new_password": next})
+}
+
+// appUser returns the user of a token of this app, when they are signed in and have access to the app
+func (s *service) appUser(ctx context.Context, from platform.LoginClient, token string) (string, error) {
+	st, ref, err := s.loginApp(ctx, from)
+	if err != nil {
+		return "", err
+	}
+	if err := sameApp(token, ref); err != nil {
+		return "", err
+	}
+	c, err := s.checkerFor(ctx, st, ref)
+	if err != nil {
+		return "", err
+	}
+	v, err := s.verify(ctx, c, sereniauth.VerifyRequest{Token: token})
+	if err != nil {
+		return "", requestError(err)
+	}
+	return v.UserID, nil
+}
+
+// Permissions reads what the roles of the user allow, as decide does for one call: Authenticated counts, and
+// Anonymous where it applies to signed-in users
+func (s *service) Permissions(ctx context.Context, from platform.LoginClient, token string) (platform.Permissions, error) {
+	out := platform.Permissions{Roles: []string{}, Tables: []platform.TablePermission{}, Folders: []platform.FolderPermission{}}
+	st, ref, err := s.loginApp(ctx, from)
+	if err != nil {
+		return out, err
+	}
+	roles := []string{RoleAnonymous}
+	if token != "" {
+		userID, err := s.appUser(ctx, from, token)
+		if err != nil {
+			return out, err
+		}
+		held, err := s.auth.GetUserRoles(ctx, ref.realm, userID)
+		if err != nil {
+			return out, requestError(err)
+		}
+		settings, err := st.effectiveBaseSettings(ctx, from.BaseID)
+		if err != nil {
+			return out, err
+		}
+		custom, _ := splitAccess(held.ApplicationRoles[ref.clientID])
+		out.UserID = &userID
+		out.Roles = append(out.Roles, custom...)
+		roles = append([]string{RoleAuthenticated}, custom...)
+		if settings.AnonymousForSignedIn {
+			roles = append(roles, RoleAnonymous)
+		}
+	}
+	grants, err := s.grantsOf(ctx, ref.realm, ref.clientID, roles)
+	if err != nil {
+		return out, requestError(err)
+	}
+	may := func(resource string) (dto.RuleCell, bool) {
+		cell := cellOf(grants, resource)
+		if token == "" {
+			// Nobody signed in owns records or files
+			if cell.Read == ScopeOwn {
+				cell.Read = ScopeNone
+			}
+			if cell.Write == ScopeOwn {
+				cell.Write = ScopeNone
+			}
+		}
+		return cell, cell.Read != ScopeNone || cell.Write != ScopeNone
+	}
+	tables, err := st.tables(ctx, from.BaseID)
+	if err != nil {
+		return out, err
+	}
+	for _, t := range tables {
+		resource, ok := GrantResource(t.Alias)
+		if !ok {
+			continue
+		}
+		if cell, any := may(resource); any {
+			out.Tables = append(out.Tables, platform.TablePermission{
+				ID: platform.EncodeUUID(platform.PrefixTable, t.ID), Name: t.Title, Read: cell.Read, Write: cell.Write})
+		}
+	}
+	folders, err := st.folders(ctx, from.BaseID)
+	if err != nil {
+		return out, err
+	}
+	for _, f := range folders {
+		if cell, any := may(FolderResource(f.Name)); any {
+			out.Folders = append(out.Folders, platform.FolderPermission{Name: f.Name, Read: cell.Read, Write: cell.Write})
+		}
+	}
+	return out, nil
+}
+
+// grantsOf are the grants any of the roles of an application holds
+func (s *service) grantsOf(ctx context.Context, realm, clientID string, roles []string) (map[string]bool, error) {
+	grants := map[string]bool{}
+	for _, r := range roles {
+		list, err := s.auth.ListRoleGrants(ctx, realm, clientID, r)
+		if sereniauth.IsCode(err, sereniauth.CodeRoleNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range list {
+			grants[g.Name] = true
+		}
+	}
+	return grants, nil
+}
+
 func (s *service) UserProfile(ctx context.Context, from platform.LoginClient) (json.RawMessage, error) {
 	return s.public(ctx, from, http.MethodGet, "/auth/user-profile", "", nil)
 }
@@ -310,27 +442,27 @@ func (s *service) sendWelcome(ctx context.Context, st *store, ref appRef, userID
 	if err != nil {
 		return err
 	}
-	link, err := s.emailLink(ctx, st, ref) // a custom text may link to the app
+	link, err := s.emailLink(ctx, st, ref, "") // a custom text may link to the app
 	if err != nil {
 		link = ""
 	}
 	return s.sendEmail(ctx, st, ref.base.WorkspaceID, welcomeKind, settings, u, link, time.Time{})
 }
 
-func (s *service) ForgotPassword(ctx context.Context, from platform.LoginClient, email string) error {
-	return s.emailAccount(ctx, from, email, resetLink,
+func (s *service) ForgotPassword(ctx context.Context, from platform.LoginClient, email, redirectURL string) error {
+	return s.emailAccount(ctx, from, email, redirectURL, resetLink,
 		func(u sereniauth.User) bool { return u.Enabled })
 }
 
-func (s *service) ResendVerification(ctx context.Context, from platform.LoginClient, email string) error {
-	return s.emailAccount(ctx, from, email, verifyLink,
+func (s *service) ResendVerification(ctx context.Context, from platform.LoginClient, email, redirectURL string) error {
+	return s.emailAccount(ctx, from, email, redirectURL, verifyLink,
 		// Not a blocked user: the link would let them back in
 		func(u sereniauth.User) bool { return u.PendingActivation || (u.Enabled && !u.EmailVerified) })
 }
 
 // emailAccount sends a one-time link to the account with this email, if there is one and it is eligible. That
 // happens after the answer, so neither the answer nor its time tells whether the account exists.
-func (s *service) emailAccount(ctx context.Context, from platform.LoginClient, email string, kind linkKind, eligible func(sereniauth.User) bool) error {
+func (s *service) emailAccount(ctx context.Context, from platform.LoginClient, email, redirectURL string, kind linkKind, eligible func(sereniauth.User) bool) error {
 	addr, err := mail.ParseAddress(strings.TrimSpace(email))
 	if err != nil {
 		return platform.NewError(platform.CodeBadRequest, "email must be a valid email address.")
@@ -339,7 +471,7 @@ func (s *service) emailAccount(ctx context.Context, from platform.LoginClient, e
 	if err != nil {
 		return err
 	}
-	link, err := s.emailLink(ctx, st, ref)
+	link, err := s.emailLink(ctx, st, ref, redirectURL)
 	if err != nil {
 		return err
 	}
@@ -361,8 +493,18 @@ func (s *service) emailAccount(ctx context.Context, from platform.LoginClient, e
 	return nil
 }
 
-// emailLink is where the base's email links point, or why no email can be sent
-func (s *service) emailLink(ctx context.Context, st *store, ref appRef) (string, error) {
+// errRedirectNotSaved refuses an address the owner didn't save: otherwise anyone with the public key could have a
+// link with a working token emailed that opens their own site
+var errRedirectNotSaved = func() error {
+	out := platform.NewError("redirect_not_allowed",
+		"redirect_url is not one of the base's redirect addresses. It must be exactly as saved in Developer > Login settings.")
+	out.HTTPStatus = http.StatusBadRequest
+	return out
+}()
+
+// emailLink is where the base's email links point, or why no email can be sent: the address the app asked for, which
+// must be exactly one of the saved ones, or else the first
+func (s *service) emailLink(ctx context.Context, st *store, ref appRef, asked string) (string, error) {
 	if s.mailer == nil {
 		return "", platform.NewError(platform.CodeUnavailable, "Email is not set up on this server, so this can't be used.")
 	}
@@ -376,5 +518,11 @@ func (s *service) emailLink(ctx context.Context, st *store, ref appRef) (string,
 		out.HTTPStatus = http.StatusConflict
 		return "", out
 	}
-	return settings.RedirectURLs[0], nil
+	if asked == "" {
+		return settings.RedirectURLs[0], nil
+	}
+	if !slices.Contains(settings.RedirectURLs, asked) {
+		return "", errRedirectNotSaved
+	}
+	return asked, nil
 }

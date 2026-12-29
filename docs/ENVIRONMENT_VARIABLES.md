@@ -47,6 +47,8 @@ These variables should NOT be prompted - they are automatically configured based
 - `SERVER_PORT=8080` - Backend port
 - `SERVER_SCHEME=http` - HTTP protocol
 - `SERVER_ENV=dev` - Development environment
+- `TRUSTED_PROXIES=` - Addresses or CIDR ranges of the proxies in front of SereniBase, comma-separated. Only their `X-Forwarded-For` is believed. Empty (default): nobody's. Behind a proxy, for example for HTTPS, set it: otherwise all visitors are counted as the proxy and share one limit. An unreadable list trusts nobody and logs an error
+- `USER_RATE_LIMIT_PER_MINUTE=300` - Requests per minute of one signed-in SereniBase user to the app's own API
 
 ### Database Configuration (Docker defaults)
 - `DATABASE_HOST=postgres` - Docker service name
@@ -85,14 +87,24 @@ These variables should NOT be prompted - they are automatically configured based
 - `ANTIVIRUS_DRIVER=clamav`
 - `ANTIVIRUS_CLAMAV_ADDRESS=clamav:3310`
 
+### API docs of the dashboard (Defaults)
+- `SWAGGER_DISABLED=false` - `true` turns off `/swagger`, the docs of SereniBase's own dashboard API. The docs of each base are not affected: an owner makes those private or public in Developer > Documentation
+
 ### CORS Configuration (Auto-derived)
 - `CORS_ALLOWED_METHODS=GET,POST,PUT,DELETE,OPTIONS,PATCH`
 - `CORS_ALLOWED_HEADERS=Content-Type,...`
 - `CORS_ALLOW_CREDENTIALS=true`
 
 ### Public API (Defaults)
-The base public API (`/api/v1/{bs}`), see [API_PLATFORM_FOUNDATION.md](API_PLATFORM_FOUNDATION.md).
-- `PUBLIC_API_RATE_LIMIT_PER_MINUTE=600` - Requests per minute per base
+The base public API (`/api/v1/{bs}`), see [api-platform/README.md](api-platform/README.md).
+- Requests per minute, counted in the memory of each server:
+  - `PUBLIC_API_LIMIT_VISITOR=60` - A visitor who isn't signed in, per IP address (an IPv6 /64 network counts as one). Requests with a wrong key or token count here too
+  - `PUBLIC_API_LIMIT_USER=120` - A signed-in app user
+  - `PUBLIC_API_LIMIT_KEY=600` - A secret key
+  - `PUBLIC_API_LIMIT_BASE=3000` - All callers of one base together, as a safety limit
+  - These replace `PUBLIC_API_RATE_LIMIT_PER_MINUTE`, which is no longer read
+  - **Docker Desktop** hides the visitors' addresses: every request comes from the Docker network's gateway, so all visitors share one limit. It is meant for development; raise `PUBLIC_API_LIMIT_VISITOR` there if needed
+- `PUBLIC_API_SCHEMA_WRITES_DISABLED=false` - `true` turns off schema changes through the API on every base
 - `PUBLIC_API_SEED_WORKSPACES=` - Comma-separated workspace slugs whose bases all get the API enabled at startup
 - `PUBLIC_API_LOG_MODE=all` - Access log of public API calls, one line each with the base ID and `request_id`: `all` (default), `errors` (status 400 and up only) or `off`
 - `LOG_SERVICE_URL=` - Send the API logs to sereni-log in the background, including `/api/v1`, e.g. `http://sereni-log:8089/api/v1`. Empty: only the local log line is written
@@ -114,7 +126,8 @@ The base public API (`/api/v1/{bs}`), see [API_PLATFORM_FOUNDATION.md](API_PLATF
 
 #### The sereni-auth stack (`docker-compose.all.yaml`)
 `make setup` clones sereni-auth-provider into `services/sereni-auth` (branch in `build/scripts/services.list`). It runs as four services: `sereni-auth`, `sereni-auth-keycloak` (Keycloak 26.8.2), `sereni-auth-keycloak-init` (runs `scripts/bootstrap-keycloak.sh` once per start) and `sereni-auth-postgres` (its own databases `sereni_auth` and `keycloak`, volume `sereni_auth_postgres_data`). Only the variables below are passed to it, because sereni-auth reads generic names (`SERVER_PORT`, `DATABASE_URL`) that `.env` uses for sereni-base.
-- `SERENI_AUTH_PORT=8091` - Host port of sereni-auth
+- `SERENI_AUTH_PORT=8091` - Host port of sereni-auth, bound to 127.0.0.1
+- `SERENI_AUTH_TRUSTED_PROXIES` - Who may tell sereni-auth a visitor's address (its `TRUSTED_PROXIES`). Default: the private networks Docker uses, so that SereniBase can. That is safe only while the port above can't be reached from other machines
 - `SERENI_AUTH_KEYCLOAK_CONSOLE_PORT=8281` - Keycloak admin console, bound to 127.0.0.1. Also the token issuer (`KEYCLOAK_PUBLIC_URL`)
 - `SERENI_AUTH_KEYCLOAK_ADMIN_USER=admin` - Keycloak console user
 - Secrets, filled in once by `build/scripts/sereni-auth-secrets.ps1` / `.sh` (setup runs it; existing values are kept; never printed):

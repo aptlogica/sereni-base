@@ -56,13 +56,18 @@ type Developer interface {
 	CreateUser(ctx context.Context, schemaName, workspaceID string, req dto.CreateAppUserRequest) (dto.AppUserDetail, error)
 	UpdateUser(ctx context.Context, schemaName, workspaceID, baseID, userID string, req dto.UpdateAppUserRequest) (dto.AppUserDetail, error)
 	DeleteUser(ctx context.Context, schemaName, workspaceID, userID string) error
-	UserAction(ctx context.Context, schemaName, workspaceID, baseID, userID, action string) (dto.AppUserDetail, error)
+	// UserAction runs an action on a user. An email's link opens the app of linkBaseID, or of baseID; with neither, the
+	// first of EmailLinks.
+	UserAction(ctx context.Context, schemaName, workspaceID, baseID, userID, action, linkBaseID string) (dto.AppUserDetail, error)
+	// EmailLinks lists the apps an email to the user can open, those they have access to first
+	EmailLinks(ctx context.Context, schemaName, workspaceID, baseID, userID string) ([]dto.EmailLinkApp, error)
 	SetUserRoles(ctx context.Context, schemaName, workspaceID, baseID, userID string, roles []string) (dto.AppUserDetail, error)
 	// App access: a user's apps, and who a stricter setting would lock out
 	SetUserApps(ctx context.Context, schemaName, workspaceID, userID string, baseIDs []string) (dto.AppUserDetail, error)
 	AppAccessImpact(ctx context.Context, schemaName, workspaceID, value string) (dto.AppAccessImpact, error)
 
 	// Workspace Developer: status, Login settings, one list of roles, and users across apps
+	WorkspaceState(ctx context.Context, schemaName, workspaceID string) (dto.WorkspaceAppState, error)
 	WorkspaceStatus(ctx context.Context, schemaName, workspaceID string) (dto.WorkspaceAppAuth, error)
 	// EnableWorkspace makes the workspace's realm, without applications; DisableWorkspace turns it off
 	EnableWorkspace(ctx context.Context, schemaName, workspaceID, userID string) (dto.WorkspaceAppAuth, error)
@@ -76,6 +81,11 @@ type Developer interface {
 	SetWorkspaceUserRoles(ctx context.Context, schemaName, workspaceID, userID string, req dto.WorkspaceUserRolesRequest) (dto.AppUserDetail, error)
 	UserSummary(ctx context.Context, schemaName, workspaceID, userID string) ([]dto.AppUserBaseSummary, error)
 
+	// People in records: names for the dashboard, and the app users who can be picked
+	LookupPeople(ctx context.Context, schemaName, baseID string, refs []string) ([]dto.Person, error)
+	UnknownAppUsers(ctx context.Context, schemaName, baseID string, ids []string) ([]string, error)
+	SearchPeople(ctx context.Context, schemaName, baseID, search string, page int) (dto.PeoplePage, error)
+
 	// Screen 6: test as user
 	TestAccess(ctx context.Context, schemaName, baseID string, req dto.AccessTestRequest) (dto.AccessTestResult, error)
 
@@ -83,6 +93,7 @@ type Developer interface {
 	GetStorage(ctx context.Context, schemaName, baseID string) (dto.StorageSettings, error)
 	UpdateStorage(ctx context.Context, schemaName, baseID string, req dto.UpdateStorageRequest) (dto.StorageSettings, error)
 	CreateFolder(ctx context.Context, schemaName, baseID, userID string, req dto.CreateFolderRequest) (dto.StorageSettings, error)
+	UpdateFolder(ctx context.Context, schemaName, baseID, name string, req dto.UpdateFolderRequest) (dto.StorageSettings, error)
 	DeleteFolder(ctx context.Context, schemaName, baseID, name string, force bool) (dto.StorageSettings, error)
 }
 

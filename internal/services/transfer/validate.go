@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/aptlogica/sereni-base/internal/constant"
 	"github.com/aptlogica/sereni-base/internal/dto"
 
 	"github.com/google/uuid"
@@ -724,4 +725,25 @@ func tablesLinkedFor(plan *importPlan, f dto.BaseExportField) map[string]bool {
 		pointsAt[strings.TrimPrefix(nestedString(candidate.Meta, metaRelation, "with"), dto.BaseExportRefPrefix)] = true
 	}
 	return pointsAt
+}
+
+// overLimits names what doesn't fit in a base. It is checked on what the review kept, so leaving tables or
+// fields out helps.
+func overLimits(file *dto.BaseExportFile) []string {
+	var problems problemList
+	if n := len(file.Schema.Tables); n > constant.MaxTablesPerBase {
+		problems.add("the file has %d tables, and a base can have at most %d. Leave some out", n, constant.MaxTablesPerBase)
+	}
+	for _, t := range file.Schema.Tables {
+		n := 0
+		for _, f := range t.Fields {
+			if !f.System {
+				n++
+			}
+		}
+		if n > constant.MaxColumnsPerTable {
+			problems.add("the table %q has %d fields, and a table can have at most %d. Leave some out", shortTitle(t.Title), n, constant.MaxColumnsPerTable)
+		}
+	}
+	return problems
 }

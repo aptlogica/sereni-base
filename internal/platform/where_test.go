@@ -223,7 +223,8 @@ func TestNumberAndMultiUserFilters(t *testing.T) {
 
 	// Multi-user: one whole ID, with _ escaped, alone, first, last or in the middle, with or without a space
 	_, args = ok("filter[Owners][contains]", "u_1")
-	assert.Equal(t, []interface{}{"u_1", `u\_1,%`, `%,u\_1`, `%, u\_1`, `%,u\_1,%`, `%, u\_1,%`}, args)
+	assert.Equal(t, []interface{}{"u_1", `u\_1,%`, `%,u\_1`, `%, u\_1`, `%,u\_1,%`, `%, u\_1,%`,
+		"app_user:u_1", `app\_user:u\_1,%`, `%,app\_user:u\_1`, `%, app\_user:u\_1`, `%,app\_user:u\_1,%`, `%, app\_user:u\_1,%`}, args)
 	_, _ = ok("filter[Owners][is_null]", "true")
 	for param, want := range map[string]string{
 		"filter[Owners]":           `"Owners" is a user field. You can use: contains, is_null.`,

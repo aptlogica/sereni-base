@@ -49,6 +49,13 @@ type ServerConfig struct {
 	Scheme       string `mapstructure:"scheme"` // "http" or "https"
 	Env          string `mapstructure:"env"`    // "dev" or "prod"
 	Version      string `mapstructure:"version"`
+	// TrustedProxies are the comma-separated addresses or CIDR ranges of the proxies in front of the server.
+	// Only their X-Forwarded-For is believed; empty: nobody's, and a client is the address it connects from.
+	TrustedProxies string `mapstructure:"trusted_proxies"`
+	// SwaggerDisabled hides /swagger, the docs of the dashboard's own API. The docs of the bases aren't affected.
+	SwaggerDisabled bool `mapstructure:"swagger_disabled"`
+	// UserRateLimitPerMinute is how many requests one signed-in SereniBase user may make to the app's own API
+	UserRateLimitPerMinute int `mapstructure:"user_rate_limit_per_minute"`
 }
 
 type DatabaseConfig struct {
@@ -159,7 +166,12 @@ type CORSConfig struct {
 
 // PublicAPIConfig holds the base public API (/api/v1/{bs}) settings
 type PublicAPIConfig struct {
-	RateLimitPerMinute int `mapstructure:"rate_limit_per_minute"`
+	// Requests per minute. Each caller has a limit of their own; LimitBase is a safety limit on all of a
+	// base's callers together. 0 takes the default.
+	LimitVisitor int `mapstructure:"limit_visitor"` // not signed in, per IP address
+	LimitUser    int `mapstructure:"limit_user"`    // per signed-in app user
+	LimitKey     int `mapstructure:"limit_key"`     // per secret key
+	LimitBase    int `mapstructure:"limit_base"`
 	// SchemaWritesDisabled is the kill switch of base management: on, every schema write through the API
 	// answers 403 feature_disabled on every base, whatever the base's own setting says. Reads still work.
 	SchemaWritesDisabled bool `mapstructure:"schema_writes_disabled"`
@@ -202,6 +214,9 @@ func Load() (*Config, error) {
 	viper.BindEnv("server.scheme", "SERVER_SCHEME")
 	viper.BindEnv("server.env", "SERVER_ENV")
 	viper.BindEnv("server.version", "SERVER_VERSION")
+	viper.BindEnv("server.trusted_proxies", "TRUSTED_PROXIES")
+	viper.BindEnv("server.swagger_disabled", "SWAGGER_DISABLED")
+	viper.BindEnv("server.user_rate_limit_per_minute", "USER_RATE_LIMIT_PER_MINUTE")
 
 	// Database Config
 	viper.BindEnv("database.host", "DATABASE_HOST")
@@ -270,7 +285,10 @@ func Load() (*Config, error) {
 	viper.BindEnv("cors.allow_credentials", "CORS_ALLOW_CREDENTIALS")
 
 	// Public API Config
-	viper.BindEnv("public_api.rate_limit_per_minute", "PUBLIC_API_RATE_LIMIT_PER_MINUTE")
+	viper.BindEnv("public_api.limit_visitor", "PUBLIC_API_LIMIT_VISITOR")
+	viper.BindEnv("public_api.limit_user", "PUBLIC_API_LIMIT_USER")
+	viper.BindEnv("public_api.limit_key", "PUBLIC_API_LIMIT_KEY")
+	viper.BindEnv("public_api.limit_base", "PUBLIC_API_LIMIT_BASE")
 	viper.BindEnv("public_api.schema_writes_disabled", "PUBLIC_API_SCHEMA_WRITES_DISABLED")
 	viper.BindEnv("public_api.seed_workspaces", "PUBLIC_API_SEED_WORKSPACES")
 	viper.BindEnv("public_api.log_mode", "PUBLIC_API_LOG_MODE")
@@ -296,6 +314,8 @@ func Load() (*Config, error) {
 	viper.SetDefault("server.scheme", "http")
 	viper.SetDefault("server.env", "dev")
 	viper.SetDefault("server.version", "dev")
+	viper.SetDefault("server.trusted_proxies", "")
+	viper.SetDefault("server.user_rate_limit_per_minute", 300)
 
 	viper.SetDefault("database.host", "localhost")
 	viper.SetDefault("database.port", "5432")
@@ -359,7 +379,10 @@ func Load() (*Config, error) {
 	viper.SetDefault("cors.allowed_headers", "Content-Type,Content-Length,Accept-Encoding,X-CSRF-Token,Authorization,accept,origin,Cache-Control,X-Requested-With,schema,workspace,base,Idempotency-Key,X-Request-Id")
 	viper.SetDefault("cors.allow_credentials", true)
 
-	viper.SetDefault("public_api.rate_limit_per_minute", 600)
+	viper.SetDefault("public_api.limit_visitor", 60)
+	viper.SetDefault("public_api.limit_user", 120)
+	viper.SetDefault("public_api.limit_key", 600)
+	viper.SetDefault("public_api.limit_base", 3000)
 	viper.SetDefault("public_api.seed_workspaces", "")
 	viper.SetDefault("public_api.log_mode", "all")
 	viper.SetDefault("public_api.log_service_url", "")

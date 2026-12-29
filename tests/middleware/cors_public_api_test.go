@@ -37,7 +37,7 @@ func TestCORS_PublicAPIAllowsAnyOrigin(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.True(t, handled)
 	assert.Equal(t, "*", w.Header().Get("Access-Control-Allow-Origin"))
-	assert.Equal(t, "X-Request-Id, Retry-After, Idempotent-Replayed", w.Header().Get("Access-Control-Expose-Headers"))
+	assert.Equal(t, "X-Request-Id, Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining, Idempotent-Replayed, Content-Disposition", w.Header().Get("Access-Control-Expose-Headers"))
 	assert.Empty(t, w.Header().Get("Access-Control-Allow-Credentials"), "no credentials with a wildcard origin")
 }
 

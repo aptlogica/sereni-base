@@ -196,6 +196,8 @@ Default credentials are configured via environment variables. See `.env.example`
 | [Complete Setup Guide](build/SETUP_COMPLETE_GUIDE.md) | Comprehensive beginner guide |
 | [Setup Reference](build/SETUP.md) | Quick reference setup guide |
 | [Interactive Setup](INTERACTIVE_SETUP_README.md) | Setup wizard documentation |
+| [Build an App on a Base](docs/api-platform/README.md) | The base API: keys, login, records and files |
+| [Step-by-Step App Guide](docs/api-platform/GUIDE.md) | From an empty base to a working app |
 | [Environment Variables](docs/ENVIRONMENT_VARIABLES.md) | Configuration reference |
 
 ## Security

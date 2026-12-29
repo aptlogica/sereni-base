@@ -1,0 +1,232 @@
+# The stack of the end-to-end tests: make test-e2e. It has its own project name, network, volumes and port, so it can
+# run next to a normal installation, and "make test-e2e-down" removes all of it. The passwords below protect nothing
+# but test data: only port 18080 is published, and only on this machine.
+#
+# Everything is real: Postgres, sereni-auth with Keycloak, storage with RustFS, ClamAV and the email service. Emails
+# end in Mailpit, where the tests read them. ClamAV knows only the EICAR test file, so it starts in seconds.
+name: sereni-e2e
+
+services:
+  serenibase:
+    build: ../..
+    command: ["./wait-for-postgres.sh", "postgres", "./main"]
+    ports:
+      - "127.0.0.1:${E2E_PORT:-18080}:8080"
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8080"
+      SERVER_ENV: dev
+      SERVER_SCHEME: http
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_USER: postgres
+      DATABASE_PASSWORD: e2e
+      DATABASE_NAME: serenibase
+      DATABASE_SSL_MODE: disable
+      AUTH_URL: http://jwt-provider:8081
+      AUTH_JWT_SECRET: e2e-jwt-secret-only-for-tests-0123456789
+      AUTH_RESET_PASSWORD_URL: http://localhost:5050/reset-password
+      OWNER_FIRST_NAME: End
+      OWNER_LAST_NAME: ToEnd
+      OWNER_EMAIL: owner@e2e.test
+      OWNER_PASSWORD: E2e-Owner-Passw0rd
+      TEMPORARY_USER_PASSWORD: E2e-Temporary-Passw0rd
+      EMAIL_URL: http://email-service:8082/api/v1/email
+      STORAGE_URL: http://storage:8083/api/v1
+      ANTIVIRUS_URL: http://antivirus-service:8084
+      SERENI_AUTH_SVC_URL: http://sereni-auth:8081
+      SERENI_AUTH_SERVICE_CREDENTIAL: e2e-service-credential-0123456789abcdef
+      SERENI_AUTH_TIMEOUT: 10s
+      FILE_LINK_SECRET: e2e-file-link-secret-0123456789
+      FILE_PUBLIC_URL: http://localhost:${E2E_PORT:-18080}
+      CORS_ALLOWED_ORIGINS: http://localhost:5050
+      USER_RATE_LIMIT_PER_MINUTE: "100000"
+      # The suite sends far more than a user would. The limit on logins is fixed, and tested
+      PUBLIC_API_LIMIT_VISITOR: "100000"
+      PUBLIC_API_LIMIT_USER: "100000"
+      PUBLIC_API_LIMIT_KEY: "100000"
+      PUBLIC_API_LIMIT_BASE: "100000"
+      # No log service: Overview must say so
+      LOG_SERVICE_URL: ""
+    depends_on:
+      postgres: { condition: service_healthy }
+      sereni-auth: { condition: service_started }
+
+  postgres:
+    image: postgres:15-alpine
+    environment: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: e2e, POSTGRES_DB: serenibase }
+    volumes: ["../../init.sql:/docker-entrypoint-initdb.d/init.sql:ro"]
+    # Nothing here has to survive a crash
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d serenibase"], interval: 2s, timeout: 5s, retries: 30 }
+
+  jwt-provider:
+    build: ../../services/auth-service
+    environment:
+      JWT_SECRET: e2e-jwt-secret-only-for-tests-0123456789
+      ACCESS_TOKEN_DURATION: 60m
+      REFRESH_TOKEN_DURATION: 168h
+      SERVER_PORT: "8081"
+      SERVER_HOST: 0.0.0.0
+      ALLOWED_ORIGINS: http://serenibase:8080
+      ENV: development
+
+  email-service:
+    build: ../../services/email-service
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8082"
+      ALLOWED_ORIGIN: http://serenibase:8080
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_USERNAME: e2e
+      SMTP_PASSWORD: e2e
+      SMTP_TLS_MODE: starttls
+      FROM_EMAIL: noreply@e2e.test
+      SSL_CERT_FILE: /certs/cert.pem
+    volumes: ["certs:/certs:ro"]
+    depends_on:
+      certs: { condition: service_completed_successfully }
+
+  # The email service only sends over TLS, so Mailpit gets a certificate made here that only the email service trusts
+  certs:
+    image: golang:1.27.3-alpine3.24
+    working_dir: /certs
+    command: ["sh", "-c", "test -s cert.pem || go run /usr/local/go/src/crypto/tls/generate_cert.go --host mailpit"]
+    volumes: ["certs:/certs"]
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    environment: { MP_SMTP_AUTH_ACCEPT_ANY: "true", MP_SMTP_TLS_CERT: /certs/cert.pem, MP_SMTP_TLS_KEY: /certs/key.pem }
+    volumes: ["certs:/certs:ro"]
+    depends_on:
+      certs: { condition: service_completed_successfully }
+    ports:
+      - "127.0.0.1:${E2E_MAIL_PORT:-18025}:8025"
+
+  storage:
+    build: ../../services/storage-service
+    environment:
+      SERVER_PORT: "8083"
+      SERVER_IP: 0.0.0.0
+      SERVER_HOST: 0.0.0.0
+      SERVER_SCHEME: http
+      STORAGE_DRIVER: rustfs
+      STORAGE_REGION: us-east-1
+      RUSTFS_ENDPOINT: http://rustfs:9000
+      RUSTFS_BUCKET: serenibase
+      RUSTFS_ACCESS_KEY: e2e-access
+      RUSTFS_SECRET_KEY: e2e-secret-key
+      RUSTFS_USE_SSL: "false"
+      ALLOWED_ORIGINS: http://serenibase:8080
+    depends_on:
+      rustfs-init: { condition: service_completed_successfully }
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_VOLUMES: /data/rustfs{0..3}
+      RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "true"
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_ACCESS_KEY: e2e-access
+      RUSTFS_SECRET_KEY: e2e-secret-key
+
+  rustfs-init:
+    image: amazon/aws-cli:2.17.34
+    environment: { AWS_ACCESS_KEY_ID: e2e-access, AWS_SECRET_ACCESS_KEY: e2e-secret-key, AWS_DEFAULT_REGION: us-east-1, AWS_EC2_METADATA_DISABLED: "true" }
+    entrypoint: ["sh", "-c", "until aws --endpoint-url http://rustfs:9000 s3api list-buckets >/dev/null 2>&1; do sleep 1; done; aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket serenibase 2>/dev/null || aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket serenibase"]
+    depends_on: [rustfs]
+
+  antivirus-service:
+    build: ../../services/antivirus-service
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8084"
+      ALLOWED_ORIGINS: http://serenibase:8080
+      ANTIVIRUS_DRIVER: clamav
+      CLAMAV_ADDRESS: clamav:3310
+      CLAMAV_TIMEOUT_SECONDS: "30"
+      MAX_UPLOAD_SIZE_MB: "32"
+    depends_on:
+      clamav: { condition: service_healthy }
+
+  clamav:
+    image: clamav/clamav:1.4
+    # Not the image's own start script: it downloads 300 MB of signatures first
+    entrypoint: ["clamd", "--foreground"]
+    volumes: ["./clamav:/var/lib/clamav:ro"]
+    healthcheck: { test: ["CMD-SHELL", "echo PING | nc -w 2 127.0.0.1 3310 | grep -q PONG"], interval: 2s, timeout: 5s, retries: 30 }
+
+  sereni-auth:
+    build: ../../services/sereni-auth
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8081"
+      GIN_MODE: release
+      LOG_LEVEL: info
+      TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      SERVICE_CREDENTIALS: primary:e2e-service-credential-0123456789abcdef
+      AUTH_MODE: keycloak
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_PUBLIC_URL: http://localhost:18281
+      KEYCLOAK_ADMIN_REALM: master
+      KEYCLOAK_ADMIN_CLIENT_ID: sereni-auth-admin
+      KEYCLOAK_ADMIN_CLIENT_SECRET: e2e-client-secret
+      AUTH_INTERNAL_REALM: sereni-internal
+      DATABASE_URL: postgres://sereni_auth:e2e@auth-postgres:5432/sereni_auth?sslmode=disable
+    depends_on:
+      keycloak-init: { condition: service_completed_successfully }
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--health-enabled=true"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://auth-postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: e2e
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: e2e
+      KC_HOSTNAME: http://localhost:18281
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_CACHE: local
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+    depends_on:
+      auth-postgres: { condition: service_healthy }
+
+  keycloak-init:
+    image: quay.io/keycloak/keycloak:26.8.2
+    entrypoint: ["/bin/sh", "/bootstrap-keycloak.sh"]
+    environment:
+      KC_SERVER: http://keycloak:8080
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: e2e
+      KEYCLOAK_ADMIN_CLIENT_ID: sereni-auth-admin
+      KEYCLOAK_ADMIN_CLIENT_SECRET: e2e-client-secret
+      AUTH_INTERNAL_REALM: sereni-internal
+    volumes: ["../../services/sereni-auth/scripts/bootstrap-keycloak.sh:/bootstrap-keycloak.sh:ro"]
+    depends_on:
+      keycloak: { condition: service_healthy }
+
+  auth-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: e2e
+      AUTH_DB_NAME: sereni_auth
+      AUTH_DB_USER: sereni_auth
+      AUTH_DB_PASSWORD: e2e
+      KC_DB_NAME: keycloak
+      KC_DB_USER: keycloak
+      KC_DB_PASSWORD: e2e
+    volumes: ["../../services/sereni-auth/scripts/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro"]
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 2s, timeout: 5s, retries: 30 }
+
+volumes:
+  certs:

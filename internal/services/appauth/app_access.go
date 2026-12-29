@@ -146,21 +146,32 @@ func errNoAppAccess() error {
 // tokenApp reads the application a token was issued for (azp) without checking its signature: sereni-auth
 // checks that on the call the token is sent with. ok is false when it can't be read.
 func tokenApp(token string) (string, bool) {
+	claims := readClaims(token)
+	return claims.Azp, claims.Azp != ""
+}
+
+// tokenUser reads the user of a token, for one sereni-auth has already checked
+func tokenUser(token string) (string, bool) {
+	claims := readClaims(token)
+	return claims.Sub, claims.Sub != ""
+}
+
+type tokenClaims struct {
+	Azp string `json:"azp"`
+	Sub string `json:"sub"`
+}
+
+func readClaims(token string) tokenClaims {
+	var claims tokenClaims
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return "", false
+		return claims
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return "", false
+	if err != nil || json.Unmarshal(raw, &claims) != nil {
+		return tokenClaims{}
 	}
-	var claims struct {
-		Azp string `json:"azp"`
-	}
-	if json.Unmarshal(raw, &claims) != nil || claims.Azp == "" {
-		return "", false
-	}
-	return claims.Azp, true
+	return claims
 }
 
 // sameApp refuses a token of another app, so App A's tokens can't be refreshed, signed out or read with App

@@ -74,7 +74,9 @@ func (a *API) registerStorage(keyed *gin.RouterGroup) {
 }
 
 // isStorageRoute tells the routes whose bodies are files, which are never logged
-func isStorageRoute(fullPath string) bool { return strings.Contains(fullPath, "/:bs/storage/") }
+func isStorageRoute(fullPath string) bool {
+	return strings.Contains(fullPath, "/:bs/storage/") || strings.Contains(fullPath, "/:bs/files/")
+}
 
 type storageAction int
 
@@ -88,6 +90,7 @@ const (
 type storageContext struct {
 	folder   string
 	path     string // empty for the folder itself
+	public   bool   // anyone may load the folder's files, without a key (storage_links.go)
 	maxBytes int64
 	types    []string
 	access   FileAccess
@@ -127,7 +130,11 @@ func (a *API) requireStorage(action storageAction) gin.HandlerFunc {
 				route += "/file"
 			}
 			if sc.access, err = a.access.AuthorizeFile(c.Request.Context(), a.schema, currentBase(c).ID, who.token, c.Request.Method, route); err != nil {
+				noteRefusal(c, err, who.token, c.Request.Method, "the storage folder "+strconv.Quote(sc.folder))
 				respondError(c, err)
+				return
+			}
+			if !a.countUser(c, sc.access.UserID) {
 				return
 			}
 			if sc.access.OwnOnly && sc.access.UserID == "" {
@@ -143,17 +150,19 @@ func (a *API) requireStorage(action storageAction) gin.HandlerFunc {
 func (a *API) storageSettings(ctx context.Context, baseID, folder string, action storageAction) (storageContext, error) {
 	rows, err := a.db.QueryContext(ctx, fmt.Sprintf(
 		`SELECT s.enabled, s.allow_upload, s.allow_download, s.allow_delete, s.max_file_mb, s.allowed_types::text,
-			EXISTS (SELECT 1 FROM %[1]s.base_storage_folder f WHERE f.base_id = s.base_id AND f.name = $2)
-		 FROM %[1]s.base_storage s WHERE s.base_id = $1`, a.schemaIdent()), baseID, folder)
+			f.name IS NOT NULL, COALESCE(f.public, false)
+		 FROM %[1]s.base_storage s
+		 LEFT JOIN %[1]s.base_storage_folder f ON f.base_id = s.base_id AND f.name = $2
+		 WHERE s.base_id = $1`, a.schemaIdent()), baseID, folder)
 	if err != nil {
 		return storageContext{}, err
 	}
 	defer rows.Close()
-	var enabled, upload, download, remove, folderExists bool
+	var enabled, upload, download, remove, folderExists, public bool
 	var maxMB int64
 	var types []byte
 	if rows.Next() {
-		if err := rows.Scan(&enabled, &upload, &download, &remove, &maxMB, &types, &folderExists); err != nil {
+		if err := rows.Scan(&enabled, &upload, &download, &remove, &maxMB, &types, &folderExists, &public); err != nil {
 			return storageContext{}, err
 		}
 	}
@@ -175,7 +184,7 @@ func (a *API) storageSettings(ctx context.Context, baseID, folder string, action
 	case !folderExists:
 		return storageContext{}, notFound(fmt.Sprintf("No storage folder %q on this base.", folder))
 	}
-	sc := storageContext{folder: folder, maxBytes: min(maxMB, MaxStorageFileMB) << 20}
+	sc := storageContext{folder: folder, public: public, maxBytes: min(maxMB, MaxStorageFileMB) << 20}
 	if err := json.Unmarshal(types, &sc.types); err != nil {
 		return storageContext{}, fmt.Errorf("read allowed file types: %w", err)
 	}
@@ -204,12 +213,16 @@ func filePath(raw string, required bool) (string, error) {
 
 // storedFile is a file as the API returns it
 type storedFile struct {
+	Folder      string  `json:"folder"`
 	Path        string  `json:"path"`
 	Size        int64   `json:"size"`
 	ContentType string  `json:"content_type"`
 	OwnerID     *string `json:"owner_id"`
 	CreatedAt   string  `json:"created_at"`
 	UpdatedAt   string  `json:"updated_at"`
+	// URL opens the file without a key: always there for a public folder, else when asked for with ?link=true
+	URL          string `json:"url,omitempty"`
+	URLExpiresAt string `json:"url_expires_at,omitempty"`
 }
 
 func (f *storedFile) times(created, updated time.Time) {
@@ -223,6 +236,11 @@ func (a *API) deletionsTable() string { return a.schemaIdent() + ".base_storage_
 // GET /storage/{folder}
 func (a *API) listFiles(c *gin.Context) {
 	sc := currentStorage(c)
+	link, err := a.wantsLink(c)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
 	limit := defaultFileLimit
 	if raw := c.Query("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -239,7 +257,7 @@ func (a *API) listFiles(c *gin.Context) {
 		return
 	}
 	rows, err := a.db.QueryContext(c.Request.Context(), fmt.Sprintf(
-		`SELECT path, size, content_type, owner_id, created_time, last_modified_time FROM %s
+		`SELECT path, size, content_type, owner_id, created_time, last_modified_time, object_key FROM %s
 		 WHERE base_id = $1 AND folder = $2 AND path COLLATE "C" > $3 AND starts_with(path, $4) AND ($5 = '' OR owner_id = $5)
 		 ORDER BY path COLLATE "C" LIMIT $6`, a.filesTable()),
 		currentBase(c).ID, sc.folder, string(after), c.Query("prefix"), ownerFilter(sc), limit+1)
@@ -250,13 +268,15 @@ func (a *API) listFiles(c *gin.Context) {
 	defer rows.Close()
 	files := []storedFile{}
 	for rows.Next() {
-		var f storedFile
+		f := storedFile{Folder: sc.folder}
 		var created, updated time.Time
-		if err := rows.Scan(&f.Path, &f.Size, &f.ContentType, &f.OwnerID, &created, &updated); err != nil {
+		var key string
+		if err := rows.Scan(&f.Path, &f.Size, &f.ContentType, &f.OwnerID, &created, &updated, &key); err != nil {
 			respondError(c, err)
 			return
 		}
 		f.times(created, updated)
+		a.addLink(c, sc, &f, key, link)
 		files = append(files, f)
 	}
 	if err := rows.Err(); err != nil {
@@ -285,26 +305,74 @@ func errNoFile(sc storageContext) *Error {
 
 var errStorageDown = NewError(CodeUnavailable, "File storage is not available right now. Try again shortly.")
 
-// GET /storage/{folder}/{path}. Someone else's file is 404 for a caller limited to their own files.
+// foundFile is a stored file: its record, and where the storage holds it
+type foundFile struct {
+	storedFile
+	key, contentType string
+	size             int64
+}
+
+// findFile returns the file at sc's path, or not found; also for someone else's when limited to own files
+func (a *API) findFile(ctx context.Context, baseID string, sc storageContext) (foundFile, error) {
+	f := foundFile{storedFile: storedFile{Folder: sc.folder, Path: sc.path}}
+	var created, updated time.Time
+	rows, err := a.db.QueryContext(ctx, fmt.Sprintf(
+		`SELECT object_key, content_type, size, owner_id, created_time, last_modified_time FROM %s
+		 WHERE base_id = $1 AND folder = $2 AND path = $3 AND ($4 = '' OR owner_id = $4)`, a.filesTable()),
+		baseID, sc.folder, sc.path, ownerFilter(sc))
+	if err != nil {
+		return foundFile{}, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return foundFile{}, err
+		}
+		return foundFile{}, errNoFile(sc)
+	}
+	if err := rows.Scan(&f.key, &f.contentType, &f.size, &f.OwnerID, &created, &updated); err != nil {
+		return foundFile{}, err
+	}
+	f.Size, f.ContentType = f.size, f.contentType
+	f.times(created, updated)
+	return f, nil
+}
+
+func asNotFound(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == CodeNotFound
+}
+
+// GET /storage/{folder}/{path}, or with ?link=true a link to the file. Someone else's file is 404 for a caller limited to their own files.
 func (a *API) downloadFile(c *gin.Context) {
 	sc := currentStorage(c)
 	if sc.path == "" {
 		a.listFiles(c)
 		return
 	}
-	var key, contentType string
-	var size int64
-	err := a.db.QueryRow(fmt.Sprintf(
-		`SELECT object_key, content_type, size FROM %s WHERE base_id = $1 AND folder = $2 AND path = $3 AND ($4 = '' OR owner_id = $4)`,
-		a.filesTable()), currentBase(c).ID, sc.folder, sc.path, ownerFilter(sc)).Scan(&key, &contentType, &size)
-	if errors.Is(err, sql.ErrNoRows) {
-		respondError(c, errNoFile(sc))
-		return
-	}
+	link, err := a.wantsLink(c)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
+	file, err := a.findFile(c.Request.Context(), currentBase(c).ID, sc)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	if link {
+		a.addLink(c, sc, &file.storedFile, file.key, true)
+		respond(c, http.StatusOK, file.storedFile)
+		return
+	}
+	// Always a download: the file is an app user's, and must not run as a page of this server
+	a.sendFile(c, sc, file, func() string { return "attachment" })
+}
+
+// sendFile answers with the file itself. disposition says whether a browser may show it; it is called when the
+// file was found in the storage, so it can set the headers of a good answer.
+func (a *API) sendFile(c *gin.Context, sc storageContext, file foundFile, disposition func() string) {
+	key := file.key
 	body, err := a.files.Download(c.Request.Context(), key)
 	if err != nil {
 		logger.Get().Error().Err(err).Str("object_key", key).Str("request_id", requestID(c)).Msg("could not read an app's file")
@@ -317,15 +385,14 @@ func (a *API) downloadFile(c *gin.Context) {
 	}
 	defer body.Close()
 	_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(fileTransferTimeout))
-	// Always a download: the file is an app user's, and must not run as a page of this server
-	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(sc.path)})
-	if disposition == "" {
-		disposition = "attachment"
+	how := disposition()
+	if named := mime.FormatMediaType(how, map[string]string{"filename": path.Base(sc.path)}); named != "" {
+		how = named
 	}
-	c.Header("Content-Disposition", disposition)
+	c.Header("Content-Disposition", how)
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("Content-Type", contentType)
-	c.Header("Content-Length", strconv.FormatInt(size, 10))
+	c.Header("Content-Type", file.contentType)
+	c.Header("Content-Length", strconv.FormatInt(file.size, 10))
 	c.Status(http.StatusOK)
 	if _, err := io.Copy(c.Writer, body); err != nil {
 		logger.Get().Warn().Err(err).Str("object_key", key).Str("request_id", requestID(c)).Msg("an app's file was not sent to the end")
@@ -379,13 +446,14 @@ func (a *API) uploadFile(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	a.addLink(c, sc, &out, key, false)
 	respond(c, statusFor(created), out)
 }
 
 // saveFile writes the record of an uploaded file and takes the file off the deletion queue, in one statement. A
 // replaced file keeps its owner, and the one it replaces is queued by the table's trigger.
 func (a *API) saveFile(ctx context.Context, baseID string, sc storageContext, key, contentType string, size int64) (storedFile, bool, error) {
-	out := storedFile{Path: sc.path, Size: size, ContentType: contentType}
+	out := storedFile{Folder: sc.folder, Path: sc.path, Size: size, ContentType: contentType}
 	var created bool
 	var createdAt, updatedAt time.Time
 	err := a.db.QueryRow(fmt.Sprintf(

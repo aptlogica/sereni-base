@@ -12,7 +12,7 @@ func TestAppNew_ServesThePublicAPIInEveryEnvironment(t *testing.T) {
 		cleanup := withFakeDatabase(t)
 		cfg := validConfig()
 		cfg.Server.Env = env
-		cfg.PublicAPI.RateLimitPerMinute = 600
+		cfg.PublicAPI.LimitBase = 600
 
 		appInstance, err := appPkg.New(cfg)
 		cleanup()

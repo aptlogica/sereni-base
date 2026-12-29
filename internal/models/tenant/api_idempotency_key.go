@@ -40,6 +40,7 @@ func (tbl APIIdempotencyKey) TableSchema(prefix string) models.CreateTableReques
 		Name: tbl.TableName(prefix),
 		Columns: []models.ColumnDefinition{
 			{Name: "base_id", DataType: "varchar", NotNull: true},
+			// Hash of the caller and the key they sent (platform.callersKey)
 			{Name: "key", DataType: "varchar(255)", NotNull: true},
 			{Name: "request_hash", DataType: "varchar(64)", NotNull: true},
 			{Name: "status", DataType: "varchar(16)", NotNull: true, DefaultValue: StrPtr("'in_progress'")},

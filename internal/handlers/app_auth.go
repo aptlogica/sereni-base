@@ -9,6 +9,7 @@ import (
 	"github.com/aptlogica/sereni-base/internal/dto"
 	_ "github.com/aptlogica/sereni-base/internal/models" // swagger: models.ErrorResponse
 	"github.com/aptlogica/sereni-base/internal/services/appauth"
+	"github.com/aptlogica/sereni-base/internal/services/servicecheck"
 	"github.com/aptlogica/sereni-base/internal/utils/response"
 	responseConst "github.com/aptlogica/sereni-base/internal/utils/response/constants"
 
@@ -18,6 +19,13 @@ import (
 // AppAuthHandler serves Developer › Overview: the base API with app login
 type AppAuthHandler struct {
 	service appauth.Service
+	checks  *servicecheck.Checker
+}
+
+// WithServiceChecks adds the services that are missing to the Overview
+func (h *AppAuthHandler) WithServiceChecks(checks *servicecheck.Checker) *AppAuthHandler {
+	h.checks = checks
+	return h
 }
 
 func NewAppAuthHandler(service appauth.Service) *AppAuthHandler {
@@ -54,6 +62,7 @@ func sendStatus(c *gin.Context, code responseConst.ResponseCode, out dto.AppAuth
 func (h *AppAuthHandler) GetStatus(c *gin.Context) {
 	schemaName, _ := schemaAndUser(c)
 	out, err := h.service.Status(c, schemaName, c.Param("id"))
+	out.Services = h.checks.Status()
 	sendStatus(c, responseConst.AppAuthSuccess.Fetched, out, err)
 }
 

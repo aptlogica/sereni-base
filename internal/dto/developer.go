@@ -361,6 +361,16 @@ type CreateAppUserRequest struct {
 	BaseID     string              `json:"base_id"`
 	BaseIDs    []string            `json:"base_ids"`
 	Roles      []string            `json:"roles"`
+	// LinkBaseID is the base whose app the emailed link opens; empty: the first of the user's apps with an address
+	LinkBaseID string `json:"link_base_id"`
+}
+
+// EmailLinkApp is an app whose page the emails to an app user can open
+type EmailLinkApp struct {
+	BaseID string `json:"base_id"`
+	Title  string `json:"title"`
+	URL    string `json:"url"`    // its first redirect address
+	Access bool   `json:"access"` // the user may use the app
 }
 
 // UpdateAppUserRequest changes the fields sent
@@ -387,6 +397,13 @@ type WorkspaceAppAuth struct {
 	RealmID        string          `json:"realm_id,omitempty"`
 	LastError      string          `json:"last_error,omitempty"`
 	Bases          []WorkspaceBase `json:"bases"`
+}
+
+// WorkspaceAppState is the part of the workspace Developer its maintainers may read too: it decides whether bases
+// show their Developer
+type WorkspaceAppState struct {
+	Configured bool   `json:"configured"` // the server has a login service
+	State      string `json:"state"`      // on, off, enabling or failed
 }
 
 // WorkspaceBase is a base of the workspace: its API and its app login
@@ -448,6 +465,8 @@ type AccessTestResult struct {
 	// NoAppAccess: refused because the user has no access to the app (App access), whatever the rules say
 	NoAppAccess bool             `json:"no_app_access,omitempty"`
 	WouldAllow  []AccessRule     `json:"would_allow"`
+	// AllowedRoles are the roles of the base that hold one of these rules: giving the user one of them is enough
+	AllowedRoles []string         `json:"allowed_roles,omitempty"`
 	Reason      string           `json:"reason,omitempty"`
 	Sample      []map[string]any `json:"sample,omitempty"`
 	SampleNote  string           `json:"sample_note,omitempty"`
@@ -472,6 +491,13 @@ type StorageFolder struct {
 	CreatedAt time.Time `json:"created_at"`
 	FileCount int64     `json:"file_count"`
 	Pending   bool      `json:"pending"`
+	// Public: anyone can load the folder's files, without a key
+	Public bool `json:"public"`
+}
+
+// UpdateFolderRequest makes a folder public or private
+type UpdateFolderRequest struct {
+	Public *bool `json:"public" binding:"required"`
 }
 
 // UpdateStorageRequest changes the fields sent
@@ -487,4 +513,40 @@ type UpdateStorageRequest struct {
 // CreateFolderRequest adds a folder
 type CreateFolderRequest struct {
 	Name string `json:"name" binding:"required"`
+}
+
+// ---- People in records ----
+
+// Person is who created or changed a record, or a user in a user field
+type Person struct {
+	// Ref is how records store the person: a SereniBase user's ID, app_user:<id> or api_key:<id>
+	Ref    string `json:"ref"`
+	ID     string `json:"id"`
+	Type   string `json:"type"` // serenibase_user, app_user or api_key
+	Name   string `json:"name"`
+	Email  string `json:"email,omitempty"`
+	Avatar string `json:"avatar,omitempty"`
+}
+
+// PeoplePage is a page of the app users who can be picked. It can be short while HasMore is true.
+type PeoplePage struct {
+	Items   []Person `json:"items"`
+	HasMore bool     `json:"has_more"`
+}
+
+// LookupPeopleRequest names the stored references to look up
+type LookupPeopleRequest struct {
+	Refs []string `json:"refs" binding:"required,max=500"`
+}
+
+// RecordOwner is the app user who owns a record; null when nobody does
+type RecordOwner struct {
+	Owner *Person `json:"owner"`
+}
+
+// AssignOwnerRequest makes an app user the owner of records, or takes the owner away with a null user_id
+type AssignOwnerRequest struct {
+	TableID string   `json:"table_id" binding:"required"`
+	RowKeys []string `json:"row_keys" binding:"required,min=1,max=1000"`
+	UserID  *string  `json:"user_id"`
 }

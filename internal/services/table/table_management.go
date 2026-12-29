@@ -35,6 +35,7 @@ type tableManagementService struct {
 	viewService            interfaces.ViewService
 	relationshipService    interfaces.RelationshipService
 	assetManagementService interfaces.AssetManagementService
+	people                 PeopleChecker // see SetPeopleChecker
 }
 
 const (
@@ -326,6 +327,9 @@ func insertTitleColumn(columns []dto.ColumnResponse, title dto.ColumnResponse) [
 }
 
 func (s tableManagementService) createModel(ctx context.Context, tableData dto.CreateTableRequest, schemaName string) (tenant.Model, error) {
+	if err := s.checkTableLimit(ctx, schemaName, tableData.BaseID); err != nil {
+		return tenant.Model{}, err
+	}
 	modelInsertionData := dto.ModelInsertion{
 		ID:               uuid.New().String(),
 		BaseID:           tableData.BaseID,
@@ -718,6 +722,12 @@ func (s tableManagementService) AddColumn(
 		return dto.ColumnResponse{}, err
 	}
 
+	if columnData.System == nil || !*columnData.System {
+		if err := s.checkColumnLimit(ctx, schemaName, columnData.ModelID.String(), 1); err != nil {
+			return dto.ColumnResponse{}, err
+		}
+	}
+
 	if columnData.UIDT == "links" {
 		return s.addColumnWithRelation(ctx, schemaName, columnData, meta)
 	}
@@ -834,6 +844,13 @@ func (s tableManagementService) addColumnWithRelation(
 	now := time.Now().UTC()
 	isSelf := relationWith == columnData.ModelID.String()
 	inverseTitle := s.extractInverseTitle(sourceMeta)
+
+	if !isSelf {
+		// The linked table gets a column too
+		if err := s.checkColumnLimit(ctx, schemaName, relationWith, 1); err != nil {
+			return dto.ColumnResponse{}, err
+		}
+	}
 
 	// The display column of each side is checked before anything is created, so a bad value leaves nothing behind
 	inverseDisplayRequest := popInverseDisplayColumn(sourceMeta)

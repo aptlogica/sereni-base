@@ -64,5 +64,12 @@ an email is sent or has failed; rows are deleted after 7 days (sent) or 30 days 
 
 ## Save the base part
 
-`cleanURLs` keeps http(s) addresses only; origins must have no path; at most 20 each. Default roles must be existing custom
+`cleanURLs` keeps http(s) addresses only; origins must have no path; at most 20 each. `checkRedirects` refuses a new
+`http://` redirect address that isn't localhost (`insecure_address`, 400); one that was saved before stays. The first
+redirect address is the one emails sent from SereniBase open. An app can ask for another with `redirect_url` on sign-up,
+forgot-password and resend-verification; it must equal a saved one (`redirect_not_allowed`, 400).
+
+Allowed origins are enforced on the base API for public keys (`checkOrigin` in `internal/platform/access.go`): an empty list
+allows every website, a request without an `Origin` header (servers, phone apps) or from the server's own address passes,
+and any other origin that isn't listed is 403 `forbidden`. Default roles must be existing custom
 roles of the base. Saving sets `saved_at`, which ticks "Login settings saved" on the Overview checklist.

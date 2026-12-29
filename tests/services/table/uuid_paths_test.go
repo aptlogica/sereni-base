@@ -91,6 +91,7 @@ func TestAddColumn_UUIDField(t *testing.T) {
 	}
 	setup := func(t *testing.T, col tenant.Column) *sqlFixture {
 		f := newSQLFixture(t, true)
+		expectColumnCount(f.sql, 3)
 		f.column.On("Create", mock.Anything, mock.Anything, "schema").Return(col, nil)
 		f.model.On("GetModelByID", mock.Anything, "schema", modelID.String()).Return(tenant.Model{ID: modelID, Alias: "orders"}, nil)
 		f.table.On("AddColumn", mock.Anything, mock.Anything).Return(nil)
@@ -99,6 +100,7 @@ func TestAddColumn_UUIDField(t *testing.T) {
 
 	t.Run("rejects invalid settings before creating anything", func(t *testing.T) {
 		f := newSQLFixture(t, true)
+		expectColumnCount(f.sql, 3)
 		_, err := f.svc.AddColumn(context.Background(), "schema", request(map[string]interface{}{"idGeneration": map[string]interface{}{"mode": "auto", "version": "v5"}}))
 		assert.ErrorIs(t, err, app_errors.UUIDConfigInvalid)
 		f.column.AssertNotCalled(t, "Create", mock.Anything, mock.Anything, mock.Anything)

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/aptlogica/sereni-base/internal/constant"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/gin-gonic/gin"
 )
@@ -85,6 +86,11 @@ func (a *API) createTable(c *gin.Context) {
 		list, ok := raw.([]interface{})
 		if !ok {
 			details = append(details, ErrorDetail{Field: "columns", Issue: "must be an array"})
+		}
+		if len(list) > constant.MaxColumnsPerTable {
+			respondError(c, validationFailed([]ErrorDetail{{Field: "columns",
+				Issue: fmt.Sprintf("a table can have at most %d columns", constant.MaxColumnsPerTable)}}))
+			return
 		}
 		seen := map[string]bool{}
 		for i, item := range list {

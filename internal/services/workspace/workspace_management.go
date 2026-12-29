@@ -108,11 +108,17 @@ func (s workspaceManagementService) Update(ctx context.Context, schemaName strin
 }
 
 func (s workspaceManagementService) Delete(ctx context.Context, schemaName string, id string) error {
-	err := s.workspaceService.DeleteWorkspace(ctx, schemaName, id)
+	// Base by base, because that also deletes their records. If one fails, the workspace stays and can be deleted again
+	bases, err := s.baseManagementService.GetBasesByWorkspace(ctx, schemaName, id)
 	if err != nil {
 		return err
 	}
-	return nil
+	for _, base := range bases {
+		if err := s.baseManagementService.DeleteBase(ctx, schemaName, base.ID.String()); err != nil {
+			return err
+		}
+	}
+	return s.workspaceService.DeleteWorkspace(ctx, schemaName, id)
 }
 
 func (s workspaceManagementService) GetTablesByWorkspaceId(ctx context.Context, schemaName string, workspaceID string) ([]dto.TableResponse, error) {

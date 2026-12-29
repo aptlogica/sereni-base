@@ -35,15 +35,27 @@ There is no switch. `EnsureLogin` sets app login up when the base API is turned 
 - The email in lower case is the username, as in App users.
 - Sign-up gives the base's default roles and emails the verification link. If verification is on and no email can be sent (no redirect address), it is refused before anything is created.
 - `forgot-password` and `resend-verification` look the account up after answering, so they don't show which emails have one.
-- Sign-in, sign-up and email calls: 20 a minute per base and client address. sereni-auth limits `password` and `verify-email` per address too (10 a minute); add SereniBase to its `TRUSTED_PROXIES`, or all app users share that limit.
+- Sign-in, sign-up and email calls: 20 a minute per base and client address. sereni-auth limits `password` and `verify-email` per address too (10 a minute). It must have SereniBase in its `TRUSTED_PROXIES`, or all app users share that limit; `docker-compose.all.yaml` sets it.
+
+## Limits
+
+`internal/platform/limits.go`, counted by `middleware.Limiter`. `limitCallers` runs before `requireKey`:
+
+- No user token: counted for the IP address (60).
+- A token or secret key the server has confirmed in the last 10 minutes: counted for its user (120) or key (600), before any other work.
+- Any other token or secret key gets through while its IP address has requests left. `countUser` or `countSecretKey` counts it once the check says whose it is. If it never does, the request counts for the IP address, unless the server failed (5xx).
+- What passes is also counted for the base (3000). Refused requests are not, so one caller can't use up the base's limit.
+
+The address is the connection's, or `X-Forwarded-For` from a proxy in `TRUSTED_PROXIES`.
 
 ## Own rows
 
 `internal/platform/owner.go`. The hidden column `created_by_app_user` is added to a table the first time it is needed. A caller
-limited to own rows gets it as a filter on every read, and as the owner of the records they create; changing or deleting
-someone else's record is 404. Records made in any other way have no owner. A linked table with own rows can't be reached
+limited to own rows gets it as a filter on every read; changing or deleting
+someone else's record is 404. Every record an app user creates is theirs, whatever their rule. A secret key
+sets it with `owner`, a base owner with `PUT /base/{id}/records/owner`; other records have none. A linked table with own rows can't be reached
 through `expand` or a link filter (403). Files have an owner too: see [08-storage-api.md](08-storage-api.md).
 
 ## Not yet
 
-- The per-base allowed origins are not enforced: CORS is open.
+- Allowed origins are enforced for public keys when the list is not empty (`checkOrigin` in `internal/platform/access.go`). The CORS headers stay open, so a refused website can read the reason.

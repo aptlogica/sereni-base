@@ -120,6 +120,9 @@ func (s *service) TestAccess(ctx context.Context, schemaName, baseID string, req
 		}
 		out.Reason = refusalReason(refusal)
 		out.WouldAllow = wouldAllow(refusal, resource, req.Action, table.Title)
+		if !anonymous {
+			out.AllowedRoles = s.rolesHolding(ctx, ref, resource, req.Action)
+		}
 		return out, nil
 	}
 
@@ -204,6 +207,22 @@ func (s *service) roleHolding(ctx context.Context, ref appRef, userID, grant str
 		return "Authenticated"
 	}
 	return ""
+}
+
+// rolesHolding names the roles people can be given that allow the action on the table, all or own rows
+func (s *service) rolesHolding(ctx context.Context, ref appRef, resource, action string) []string {
+	g, err := s.loadGrid(ctx, ref)
+	if err != nil {
+		return nil // only a hint
+	}
+	var out []string
+	for _, r := range g.roles {
+		held := g.grants[r.Name]
+		if !isBuiltinRole(r.Name) && (held[resource+":"+action] || held[resource+":"+action+".own"]) {
+			out = append(out, r.Name)
+		}
+	}
+	return out
 }
 
 // sample reads a few rows the subject would see. Own rows need the owner field, which the request check adds.

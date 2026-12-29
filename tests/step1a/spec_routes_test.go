@@ -22,9 +22,11 @@ const basePrefix = "/api/v1/:bs"
 
 // notInContract are routes every base serves that describe the API rather than being part of it
 var notInContract = map[string]bool{
-	"GET /openapi.json": true,
-	"GET /docs":         true,
-	"GET /redoc":        true,
+	"GET /openapi.json":         true,
+	"GET /docs":                 true,
+	"GET /postman.json":         true,
+	"GET /redoc":                true,
+	"GET /redoc/redoc-2.1.5.js": true, // the script of the /redoc page
 }
 
 var ginParam = regexp.MustCompile(`[:*]([A-Za-z_]+)`)

@@ -60,6 +60,10 @@ func (s tableManagementService) UpdateRowValues(
 		return dto.RecordResponse{}, err
 	}
 
+	if err := s.checkAppUsers(ctx, schemaName, model.BaseID.String(), values); err != nil {
+		return dto.RecordResponse{}, err
+	}
+
 	// Key fields: name the field when it is left empty and the record that already holds the key
 	if err := s.checkKeyValues(ctx, schemaName, model, rowID, byName); err != nil {
 		return dto.RecordResponse{}, err
@@ -156,6 +160,9 @@ func (s tableManagementService) insertRowValues(
 ) (dto.RecordResponse, error) {
 	byName, err := s.rowValuesByName(ctx, schemaName, values)
 	if err != nil {
+		return dto.RecordResponse{}, err
+	}
+	if err := s.checkAppUsers(ctx, schemaName, model.BaseID.String(), values); err != nil {
 		return dto.RecordResponse{}, err
 	}
 	// Generated before the key check, so an auto uuid key field counts as given
@@ -258,4 +265,70 @@ func (s tableManagementService) removeCreatedRows(ctx context.Context, tableName
 			logger.Get().Error().Err(err).Str("table", tableName).Str("row_id", id).Msg("failed to remove row after a failed create")
 		}
 	}
+}
+
+// PeopleChecker finds the app users who can't be put in a base's user fields (appauth.Developer)
+type PeopleChecker interface {
+	UnknownAppUsers(ctx context.Context, schemaName, baseID string, ids []string) ([]string, error)
+}
+
+// SetPeopleChecker sets who checks app users in user fields. Without it no app user can be saved in one.
+func (s *tableManagementService) SetPeopleChecker(p PeopleChecker) { s.people = p }
+
+// checkAppUsers checks the app users in the user fields among the values (by column ID): the field must accept
+// them, and they must be able to use the base's app. SereniBase users are saved as before, without a check.
+func (s tableManagementService) checkAppUsers(ctx context.Context, schemaName, baseID string, values map[string]interface{}) error {
+	for columnID, value := range values {
+		ids := appUserIDs(value)
+		if len(ids) == 0 {
+			continue
+		}
+		column, err := s.GetColumnById(ctx, schemaName, columnID)
+		if err != nil {
+			return err
+		}
+		if !strings.EqualFold(column.UIDT, "user") {
+			continue // a text that only looks like one
+		}
+		if source, _ := column.Meta[constant.UserSourceKey].(string); source != constant.UserSourceApp && source != constant.UserSourceBoth {
+			return app_errors.WithMessage(app_errors.InvalidFieldValue,
+				fmt.Sprintf("%s: this field takes SereniBase users only. Allow app users in the field's settings.", column.Title))
+		}
+		if s.people == nil {
+			return app_errors.WithMessage(app_errors.InvalidFieldValue, fmt.Sprintf("%s: app users can't be checked on this server.", column.Title))
+		}
+		unknown, err := s.people.UnknownAppUsers(ctx, schemaName, baseID, ids)
+		if err != nil {
+			return err
+		}
+		if len(unknown) > 0 {
+			return app_errors.WithMessage(app_errors.InvalidFieldValue,
+				fmt.Sprintf("%s: this app user doesn't exist or has no access to this app.", column.Title))
+		}
+	}
+	return nil
+}
+
+// appUserIDs reads the app users out of a user cell: one reference, several joined with commas, or a list
+func appUserIDs(value interface{}) []string {
+	var parts []string
+	switch v := value.(type) {
+	case string:
+		parts = strings.Split(v, ",")
+	case []string:
+		parts = v
+	case []interface{}:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				parts = append(parts, s)
+			}
+		}
+	}
+	var ids []string
+	for _, p := range parts {
+		if id, ok := strings.CutPrefix(strings.TrimSpace(p), constant.AppUserMark); ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }

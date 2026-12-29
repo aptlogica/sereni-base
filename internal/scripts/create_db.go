@@ -126,6 +126,11 @@ func CreateMasterSchema(dbService *pkg.DatabaseService) {
 	createTableUsingSchema(dbService, tenant.AuthEmailTemplate{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.BaseStorage{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.BaseStorageFolder{}.TableSchema(appConstant.MasterDatabase))
+	for _, stmt := range (tenant.BaseStorageFolder{}).Statements(appConstant.MasterDatabase) {
+		if _, err := dbService.DB.Exec(stmt); err != nil {
+			fmt.Printf("⚠ Warning: the Storage API will not work until this column is added: %v\n", err)
+		}
+	}
 	createTableUsingSchema(dbService, tenant.BaseStorageDeletion{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.BaseStorageFile{}.TableSchema(appConstant.MasterDatabase))
 	for _, stmt := range (tenant.BaseStorageFile{}).Statements(appConstant.MasterDatabase) {

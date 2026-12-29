@@ -24,6 +24,8 @@ var TableConstraintError = struct {
 	CheckConditionInvalid  ResponseCode
 	CheckCategoryUnknown   ResponseCode
 	CheckExistingRows      ResponseCode
+	TableLimitReached      ResponseCode
+	ColumnLimitReached     ResponseCode
 	CheckViolation         ResponseCode
 }{
 	ConstraintNotFound:     "TCN_1001",
@@ -43,6 +45,8 @@ var TableConstraintError = struct {
 	CheckCategoryUnknown:   "TCN_1016",
 	CheckExistingRows:      "TCN_1017",
 	CheckViolation:         "TCN_1018",
+	TableLimitReached:      "TCN_1019",
+	ColumnLimitReached:     "TCN_1020",
 }
 
 var TableConstraintErrorCodes = map[ResponseCode]MetaResponse{
@@ -130,6 +134,16 @@ var TableConstraintErrorCodes = map[ResponseCode]MetaResponse{
 		HTTPStatus:  http.StatusBadRequest,
 		Message:     "Value not allowed",
 		Description: "The record breaks a check constraint of the table",
+	},
+	TableConstraintError.TableLimitReached: {
+		HTTPStatus:  http.StatusConflict,
+		Message:     "This base has too many tables",
+		Description: "A base can have at most 200 tables",
+	},
+	TableConstraintError.ColumnLimitReached: {
+		HTTPStatus:  http.StatusConflict,
+		Message:     "This table has too many columns",
+		Description: "A table can have at most 200 columns",
 	},
 }
 

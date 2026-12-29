@@ -41,6 +41,8 @@ type LogFields struct {
 	// of the error in the message file (key), the same for every request that fails this way.
 	ErrorMessage string `json:"error_message,omitempty"`
 	Friendly     string `json:"friendly,omitempty"`
+	// Refusal says which rule was missing when the rules refused (403). The client isn't told.
+	Refusal string `json:"refusal,omitempty"`
 	Suggestion   string `json:"suggestion,omitempty"`
 
 	// Phase 2, shipped to the log service only (the local log line never carries bodies). Request and Response are

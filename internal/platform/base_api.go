@@ -164,6 +164,7 @@ func (s *baseAPIService) create(schemaName, baseID string) (tenant.BaseAPI, erro
 			"public_id":  publicID,
 			"enabled":    true,
 			"enabled_at": time.Now().UTC(),
+			"settings":   newBaseSettings(),
 		})
 		if err == nil {
 			return toBaseAPI(created)

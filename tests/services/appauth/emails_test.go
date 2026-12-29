@@ -195,7 +195,7 @@ func TestInviteThatCannotBeQueued(t *testing.T) {
 
 	expectUsersScope(m)
 	expectWorkspaceSettings(m, "", true, 7, 7, 1)
-	_, err = svc.UserAction(context.Background(), schema, wsID, baseID, "u1", "resend-invite")
+	_, err = svc.UserAction(context.Background(), schema, wsID, baseID, "u1", "resend-invite", "")
 	assert.Equal(t, http.StatusServiceUnavailable, refusalOf(t, err).StatusCode)
 }
 
@@ -210,7 +210,7 @@ func TestUserActionTokens(t *testing.T) {
 			auth.user = sereniauth.User{ID: "u1", Email: "a@b.co"}
 			expectUsersScope(m)
 			expectWorkspaceSettings(m, "", true, 2, 3, 4)
-			_, err := svc.UserAction(context.Background(), schema, wsID, baseID, "u1", action)
+			_, err := svc.UserAction(context.Background(), schema, wsID, baseID, "u1", action, "")
 			require.NoError(t, err)
 			assert.Equal(t, []sereniauth.OneTimeTokenRequest{want}, auth.tokens)
 			assert.Contains(t, receive(t, mail).Body, "The link works for ")
@@ -288,13 +288,13 @@ func TestSettingsReadErrorIsNotHidden(t *testing.T) {
 	auth.user = sereniauth.User{ID: "u1", Email: "a@b.co"}
 	expectUsersScope(m)
 	m.ExpectQuery(q(`SELECT require_email_verification`)).WillReturnError(errors.New("column does not exist"))
-	_, err := svc.UserAction(context.Background(), schema, wsID, baseID, "u1", "resend-invite")
+	_, err := svc.UserAction(context.Background(), schema, wsID, baseID, "u1", "resend-invite", "")
 	assert.Error(t, err)
 	assert.Empty(t, auth.tokens)
 
 	expectUsersScope(m)
 	m.ExpectQuery(q(`SELECT require_email_verification`)).WillReturnError(sql.ErrNoRows)
-	_, err = svc.UserAction(context.Background(), schema, wsID, baseID, "u1", "resend-invite")
+	_, err = svc.UserAction(context.Background(), schema, wsID, baseID, "u1", "resend-invite", "")
 	require.NoError(t, err, "no row: defaults")
 	assert.EqualValues(t, 7*86400, auth.tokens[0].TTLSeconds)
 }

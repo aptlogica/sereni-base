@@ -61,16 +61,16 @@ func (a *API) ensureOwnerColumn(ctx context.Context, table *tableInfo) error {
 		return err
 	}
 	if !exists {
-		if _, err := a.db.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s text`,
-			name, pq.QuoteIdentifier(OwnerColumn))); err != nil {
-			return err
-		}
 		index := table.Alias + "_" + OwnerColumn + "_idx"
 		if len(index) > 63 {
 			index = index[len(index)-63:]
 		}
-		if _, err := a.db.ExecContext(ctx, fmt.Sprintf(`CREATE INDEX IF NOT EXISTS %s ON %s (%s)`,
-			pq.QuoteIdentifier(index), name, pq.QuoteIdentifier(OwnerColumn))); err != nil {
+		// IF NOT EXISTS doesn't keep two requests from making the same index at once: one of them would fail. So
+		// they take turns. Sent as one query without arguments, the three statements are one transaction, which
+		// also holds the lock until its end.
+		if _, err := a.db.ExecContext(ctx, fmt.Sprintf(
+			`SELECT pg_advisory_xact_lock(hashtext(%[1]s)); ALTER TABLE %[2]s ADD COLUMN IF NOT EXISTS %[3]s text; CREATE INDEX IF NOT EXISTS %[4]s ON %[2]s (%[3]s)`,
+			pq.QuoteLiteral(name+"."+OwnerColumn), name, pq.QuoteIdentifier(OwnerColumn), pq.QuoteIdentifier(index))); err != nil {
 			return err
 		}
 	}

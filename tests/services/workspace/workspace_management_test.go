@@ -219,6 +219,21 @@ func TestWorkspaceManagementUpdate(t *testing.T) {
 }
 
 func TestWorkspaceManagementDelete(t *testing.T) {
+	t.Run("a base that can't be deleted keeps the workspace", func(t *testing.T) {
+		db, _ := setupMockDB()
+		workspaceSvc := &StubWorkspaceService{DeleteWorkspaceFn: func(context.Context, string, string) error {
+			t.Error("the workspace was deleted")
+			return nil
+		}}
+		baseSvc := &StubBaseManagementService{
+			GetBasesByWorkspaceFn: func(context.Context, string, string) ([]tenant.Base, error) { return []tenant.Base{{}}, nil },
+			DeleteBaseFn:          func(context.Context, string, string) error { return errors.New("busy") },
+		}
+		svc := services.NewWorkspaceManagementService(db, workspaceSvc, &StubWorkspaceMemberService{}, baseSvc, &StubTableManagementService{}, &StubRBACManagementService{})
+
+		assert.Error(t, svc.Delete(context.Background(), "schema", "id"))
+	})
+
 	t.Run("error", func(t *testing.T) {
 		db, _ := setupMockDB()
 		workspaceSvc := &StubWorkspaceService{

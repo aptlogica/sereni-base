@@ -15,9 +15,7 @@ import (
 
 // Types base management refuses until the data API can read and write them
 var typesNotSupportedYet = map[string]string{
-	"formula":    "Formula values are calculated in the app, and the data API doesn't read or write them yet.",
-	"attachment": "Attachments aren't supported by the data API yet.",
-	"user":       "User fields aren't supported by the data API yet.",
+	"formula": "Formula values are calculated in the app, and the data API doesn't read or write them yet.",
 }
 
 // Types that are computed or set by the system; nobody can create them by hand
@@ -149,6 +147,9 @@ func parseColumnInput(body map[string]interface{}, where string, create bool) (*
 			in.Constraints = cons
 			details = append(details, cd...)
 		}
+	}
+	if source, given := in.Meta[UserSourceKey]; given && !ValidUserSource(source) {
+		bad("meta."+UserSourceKey, "must be serenibase, app or both")
 	}
 	// default and id_generation are column settings, so they are given in meta
 	if in.hasMeta {

@@ -115,10 +115,19 @@ func TestParseColumnInput(t *testing.T) {
 	_, details, _ = parseColumnInput(map[string]interface{}{}, "body", true)
 	assert.Len(t, details, 2) // title and uidt required
 
-	for _, uidt := range []string{"formula", "attachment", "user"} {
-		_, _, err = parseColumnInput(map[string]interface{}{"title": "X", "uidt": uidt}, "body", true)
-		assert.Equal(t, CodeTypeNotSupported, asAPIError(t, err).Code, uidt)
+	_, _, err = parseColumnInput(map[string]interface{}{"title": "X", "uidt": "formula"}, "body", true)
+	assert.Equal(t, CodeTypeNotSupported, asAPIError(t, err).Code)
+	in, details, err = parseColumnInput(map[string]interface{}{"title": "X", "uidt": "attachment"}, "body", true)
+	require.NoError(t, err)
+	assert.Empty(t, details)
+	assert.Equal(t, "attachment", in.UIDT)
+	user := func(source interface{}) []ErrorDetail {
+		_, details, err := parseColumnInput(map[string]interface{}{"title": "X", "uidt": "user", "meta": map[string]interface{}{"userSource": source}}, "body", true)
+		require.NoError(t, err)
+		return details
 	}
+	assert.Empty(t, user("both"))
+	assert.Len(t, user("everyone"), 1, "an unknown userSource is refused")
 	_, _, err = parseColumnInput(map[string]interface{}{"title": "X", "uidt": "text", "system": true}, "body", true)
 	assert.Equal(t, CodeBadRequest, asAPIError(t, err).Code)
 }

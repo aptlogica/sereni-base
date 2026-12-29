@@ -68,8 +68,8 @@ A feature that needs both an API and a screen appears in both sereni-base and ba
     No feature work is planned in auth-service itself.
 
 ### Any time
-33. **Own-rows rules work.** Today they always give 403.
-34. **Allowed origins are enforced** on the base API. An empty list still allows every origin.
+33. **Own-rows rules work.** (Built. Before, they always gave 403.)
+34. **Allowed origins are enforced** on the base API. (Built.) An empty list still allows every origin.
 
 ## base-ui
 

@@ -6,19 +6,15 @@
 package platform
 
 import (
-	"context"
 	"fmt"
-	"math"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	pgInterfaces "github.com/aptlogica/go-postgres-rest/pkg/database/interfaces"
-	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/filelink"
 	"github.com/aptlogica/sereni-base/internal/middleware"
 	antivirus "github.com/aptlogica/sereni-base/internal/providers/antivirus/interfaces"
@@ -28,23 +24,22 @@ import (
 	"github.com/lib/pq"
 )
 
-// RecordWriter writes records for the API: the table service's API write methods and its link writes
+// RecordWriter writes records for the API: the table service's API write methods
 type RecordWriter interface {
 	interfaces.APIRecordService
-	UpdateRawDataForLinks(ctx context.Context, schemaName string, req dto.UpdateRowDataLinksRequest) (dto.RecordResponse, error)
 }
 
 // API serves the base public API at /api/v1/{bs}
 type API struct {
-	db                 pgInterfaces.DB
-	schema             string // schema holding the metadata and the records tables
-	records            RecordWriter
-	rateLimitPerMinute int
-	bases              *baseCache
-	schemas            *schemaCache
-	now                func() time.Time
-	access             AccessService // keys, rules and app login; nil refuses every keyed route (see WithAccess)
-	ownerColumns       sync.Map      // records tables known to have OwnerColumn (owner.go)
+	db           pgInterfaces.DB
+	schema       string // schema holding the metadata and the records tables
+	records      RecordWriter
+	limits       *callerLimits // requests per minute of each caller (limits.go)
+	bases        *baseCache
+	schemas      *schemaCache
+	now          func() time.Time
+	access       AccessService // keys, rules and app login; nil refuses every keyed route (see WithAccess)
+	ownerColumns sync.Map      // records tables known to have OwnerColumn (owner.go)
 
 	// Base management (schema writes); nil until WithSchemaServices
 	schemaSvc *SchemaServices
@@ -67,18 +62,17 @@ type API struct {
 }
 
 // NewAPI returns the public API. schema is the schema of the metadata tables (constant.MasterDatabase).
-func NewAPI(db pgInterfaces.DB, schema string, records RecordWriter, rateLimitPerMinute int) *API {
-	if rateLimitPerMinute <= 0 {
-		rateLimitPerMinute = 600
-	}
+// basePerMinute is the safety limit on the requests of all callers of one base together; 0 takes the default.
+// Each caller also has a limit of their own (see WithLimits).
+func NewAPI(db pgInterfaces.DB, schema string, records RecordWriter, basePerMinute int) *API {
 	return &API{
-		db:                 db,
-		schema:             schema,
-		records:            records,
-		rateLimitPerMinute: rateLimitPerMinute,
-		bases:              &baseCache{entries: map[string]baseEntry{}},
-		schemas:            &schemaCache{byBase: map[string]*schemaSnapshot{}},
-		now:                time.Now,
+		db:      db,
+		schema:  schema,
+		records: records,
+		limits:  newCallerLimits(basePerMinute),
+		bases:   &baseCache{entries: map[string]baseEntry{}},
+		schemas: &schemaCache{byBase: map[string]*schemaSnapshot{}},
+		now:     time.Now,
 	}
 }
 
@@ -87,17 +81,24 @@ func (a *API) schemaIdent() string { return pq.QuoteIdentifier(a.schema) }
 // Register adds the /:bs routes to the /api/v1 group. Existing /api/v1/<name> routes always win; any other
 // first segment is looked up as a base public ID.
 func (a *API) Register(api *gin.RouterGroup) {
-	bs := api.Group("/:bs", a.accessLog(), a.resolveBase(), a.rateLimit())
+	bs := api.Group("/:bs", a.accessLog(), a.resolveBase())
 
-	// The base's own spec and its docs pages, as FastAPI serves them. They need no key: a browser opens them
-	bs.GET("/openapi.json", a.openAPISpec)
+	// The base's own spec and its docs pages, as FastAPI serves them. A browser opens them, so they take no key:
+	// they are public, or private and opened with a signed link (docs_links.go)
+	open := bs.Group("", a.limitVisitors())
+	docs := open.Group("", a.requireDocsAccess())
+	docs.GET("/openapi.json", a.openAPISpec)
 	// The same spec as a Postman collection, to import in Postman
-	bs.GET("/postman.json", a.postmanCollection)
-	bs.GET("/docs", a.swaggerUI)
-	bs.GET("/redoc", a.redoc)
+	docs.GET("/postman.json", a.postmanCollection)
+	docs.GET("/docs", a.swaggerUI)
+	docs.GET("/redoc", a.redoc)
+	open.GET(redocScriptPath, redocFile)
+
+	// Files of public folders, and signed links to the others (storage_links.go)
+	a.registerFileLinks(bs)
 
 	// Everything else needs an API key (access.go)
-	keyed := bs.Group("", a.requireKey())
+	keyed := bs.Group("", a.limitCallers(), a.requireKey())
 	a.registerLogin(keyed)
 	a.registerUsers(keyed)
 	// Not in data below: the Storage API asks the rules itself, because they may allow own files only
@@ -134,7 +135,7 @@ func NotFound(c *gin.Context) {
 	respondError(c, notFound("No such endpoint. See the API docs for the available paths."))
 }
 
-// ---- Pipeline: resolve base, rate limit; the key and rules checks are in access.go ----
+// ---- Pipeline: resolve base; the limits are in limits.go, the key and rules checks in access.go ----
 
 const ctxBase = "platform.base"
 
@@ -172,18 +173,6 @@ func currentBase(c *gin.Context) baseRef {
 	ref, _ := c.Get(ctxBase)
 	base, _ := ref.(baseRef)
 	return base
-}
-
-// rateLimit allows rateLimitPerMinute requests per base per minute
-func (a *API) rateLimit() gin.HandlerFunc {
-	return middleware.RateLimiterBy(
-		func(c *gin.Context) string { return currentBase(c).ID },
-		a.rateLimitPerMinute,
-		func(c *gin.Context, retryAfter time.Duration) {
-			c.Header("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
-			respondError(c, NewError(CodeRateLimited, fmt.Sprintf(
-				"Too many requests: this base allows %d per minute. Try again after the time in Retry-After.", a.rateLimitPerMinute)))
-		})
 }
 
 // ---- Path resolution shared by the handlers ----

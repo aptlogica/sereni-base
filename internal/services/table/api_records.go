@@ -28,8 +28,9 @@ import (
 // writes (auto uuid fields, primary key, unique keys and check constraints), but write every record of a
 // request in one transaction, so a request is saved completely or not at all.
 
-// CreateRecordsForAPI inserts records (values by column name) in one transaction and returns them as stored
-func (s tableManagementService) CreateRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, records []map[string]interface{}) ([]map[string]interface{}, error) {
+// CreateRecordsForAPI inserts records (values by column name) with their links in one transaction and returns them
+// as stored
+func (s tableManagementService) CreateRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, records []map[string]interface{}, links [][]dto.APILinkWrite) ([]map[string]interface{}, error) {
 	autoCols, err := s.autoUUIDColumns(ctx, schemaName, model.ID.String())
 	if err != nil {
 		return nil, err
@@ -46,6 +47,10 @@ func (s tableManagementService) CreateRecordsForAPI(ctx context.Context, schemaN
 
 	table := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
 	key, err := s.tableKey(ctx, table)
+	if err != nil {
+		return nil, err
+	}
+	plans, err := s.apiLinkPlans(ctx, schemaName, model, links)
 	if err != nil {
 		return nil, err
 	}
@@ -74,12 +79,13 @@ func (s tableManagementService) CreateRecordsForAPI(ctx context.Context, schemaN
 			}
 			out = append(out, withRowKey(key, row))
 		}
-		return out, 0, nil
+		return s.writeAPILinks(ctx, tx, table, key, out, links, plans)
 	})
 }
 
-// UpdateRecordsForAPI changes the given values of each record in one transaction and returns the records as
-// stored. A record that doesn't exist fails the request with app_errors.ErrRecordNotFound.
+// UpdateRecordsForAPI changes the given values and links of each record in one transaction and returns the
+// records as stored. A record that doesn't exist fails the request with app_errors.ErrRecordNotFound, and one
+// that was changed after its UnchangedSince with app_errors.ErrRecordChanged.
 func (s tableManagementService) UpdateRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, updates []dto.APIRecordUpdate) ([]map[string]interface{}, error) {
 	for i, u := range updates {
 		if err := s.checkKeyValues(ctx, schemaName, model, u.RowID, u.Values); err != nil {
@@ -98,13 +104,30 @@ func (s tableManagementService) UpdateRecordsForAPI(ctx context.Context, schemaN
 			return nil, &app_errors.RecordWriteError{Index: i, Err: rowKeyError(err)}
 		}
 	}
+	links := make([][]dto.APILinkWrite, len(updates))
+	for i, u := range updates {
+		links[i] = u.Links
+	}
+	plans, err := s.apiLinkPlans(ctx, schemaName, model, links)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	return s.inAPITransaction(ctx, schemaName, model, func(tx *sql.Tx) ([]map[string]interface{}, int, error) {
 		out := make([]map[string]interface{}, 0, len(updates))
+		// Checked before the first change, which could itself touch another record of the request through a link
+		for i, u := range updates {
+			if u.UnchangedSince == nil {
+				continue
+			}
+			if err := s.checkUnchanged(ctx, tx, table, key, u); err != nil {
+				return nil, i, err
+			}
+		}
 		for i, u := range updates {
 			var query string
 			var args []interface{}
-			if len(u.Values) == 0 {
+			if len(u.Values) == 0 && len(u.Add) == 0 {
 				// Nothing to change: return the record as it is
 				cond, condArgs, err := key.PredicateFor("t", u.RowID, 1)
 				if err != nil {
@@ -118,6 +141,15 @@ func (s tableManagementService) UpdateRecordsForAPI(ctx context.Context, schemaN
 				for _, c := range columns {
 					args = append(args, u.Values[c])
 					sets = append(sets, fmt.Sprintf("%s = $%d", quoteIdentifier(c), len(args)))
+				}
+				for _, c := range sortedColumns(u.Add) {
+					args = append(args, u.Add[c].By)
+					col := quoteIdentifier(c)
+					sum := fmt.Sprintf("COALESCE(t.%s, 0) + $%d::numeric", col, len(args))
+					if places := u.Add[c].Places; places >= 0 {
+						sum = fmt.Sprintf("round((%s)::numeric, %d)", sum, places)
+					}
+					sets = append(sets, col+" = "+sum)
 				}
 				args = append(args, now)
 				sets = append(sets, fmt.Sprintf(`"last_modified_time" = $%d`, len(args)))
@@ -137,12 +169,36 @@ func (s tableManagementService) UpdateRecordsForAPI(ctx context.Context, schemaN
 				if s.keyNamesNoRecord(table, key, u.RowID, err) {
 					return nil, i, app_errors.ErrRecordNotFound
 				}
+				var pqErr *pq.Error
+				if len(u.Add) > 0 && errors.As(err, &pqErr) && pqErr.Code == "22003" {
+					return nil, i, app_errors.WithMessage(app_errors.InvalidFieldValue, "The result is too large for the field.")
+				}
 				return nil, i, err
 			}
 			out = append(out, withRowKey(key, row))
 		}
-		return out, 0, nil
+		return s.writeAPILinks(ctx, tx, table, key, out, links, plans)
 	})
+}
+
+// checkUnchanged locks the record and compares its last modified time with the one the caller read
+func (s tableManagementService) checkUnchanged(ctx context.Context, tx *sql.Tx, table string, key rowkey.Key, u dto.APIRecordUpdate) error {
+	cond, args, err := key.PredicateFor("t", u.RowID, 2)
+	if err != nil {
+		return rowKeyError(err)
+	}
+	var same bool
+	err = tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT COALESCE(t."last_modified_time" = $1::timestamp, false) FROM %s AS t WHERE %s FOR UPDATE`, table, cond),
+		append([]interface{}{u.UnchangedSince.UTC().Format("2006-01-02 15:04:05.999999")}, args...)...).Scan(&same)
+	switch {
+	case errors.Is(err, sql.ErrNoRows), err != nil && s.keyNamesNoRecord(table, key, u.RowID, err):
+		return app_errors.ErrRecordNotFound
+	case err != nil:
+		return err
+	case !same:
+		return app_errors.ErrRecordChanged
+	}
+	return nil
 }
 
 // keyNamesNoRecord tells whether a write failed because its row key can't be a value of the key columns
@@ -274,7 +330,9 @@ func (s tableManagementService) inAPITransaction(ctx context.Context, schemaName
 	out, index, err := write(tx)
 	if err != nil {
 		_ = tx.Rollback()
-		if errors.Is(err, app_errors.ErrRecordNotFound) {
+		var link *app_errors.LinkWriteError
+		if errors.Is(err, app_errors.ErrRecordNotFound) || errors.Is(err, app_errors.ErrRecordChanged) ||
+			errors.Is(err, app_errors.InvalidFieldValue) || errors.As(err, &link) {
 			return nil, &app_errors.RecordWriteError{Index: index, Err: err}
 		}
 		// Rolled back first: the messages below read the table's keys and constraints
@@ -306,7 +364,7 @@ func scanAPIRow(row *sql.Row) (map[string]interface{}, error) {
 }
 
 // sortedColumns returns the keys of values in a fixed order, so statements don't depend on map order
-func sortedColumns(values map[string]interface{}) []string {
+func sortedColumns[V any](values map[string]V) []string {
 	columns := make([]string, 0, len(values))
 	for c := range values {
 		columns = append(columns, c)

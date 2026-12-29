@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/constant"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	antivirusProviderInterface "github.com/aptlogica/sereni-base/internal/providers/antivirus/interfaces"
@@ -71,6 +72,11 @@ func (s *importService) ImportWithConfig(ctx context.Context, schemaName string,
 	headers, dataRows, stats, uniqueTableTitle, err := s.PrepareImportData(ctx, schemaName, req, file, tableTitle, lg)
 	if err != nil {
 		return dto.ImportTableResponse{}, err
+	}
+
+	if len(headers) > constant.MaxColumnsPerTable {
+		return dto.ImportTableResponse{}, app_errors.WithMessage(app_errors.ColumnLimitReached, fmt.Sprintf(
+			"The file has %d columns. A table can have at most %d.", len(headers), constant.MaxColumnsPerTable))
 	}
 
 	// Create table (and obtain cleanup function)

@@ -1893,6 +1893,9 @@ func (s tableManagementService) ShiftColumnsForNext(ctx context.Context, schemaN
 }
 
 func (s tableManagementService) CreateSplitColumns(ctx context.Context, schemaName string, model tenant.Model, selectedColumn dto.ColumnResponse, orderIndexes []float64, generatedNames []string) ([]tenant.Column, []string, error) {
+	if err := s.checkColumnLimit(ctx, schemaName, model.ID.String(), len(orderIndexes)); err != nil {
+		return nil, nil, err
+	}
 	createdColumns := make([]tenant.Column, 0, len(orderIndexes))
 	newColumnNames := make([]string, 0, len(orderIndexes))
 	now := time.Now().UTC()
@@ -2890,6 +2893,9 @@ func (s tableManagementService) ShiftColumnsStartingFrom(ctx context.Context, sc
 }
 
 func (s tableManagementService) CreateNewColumnForMerge(ctx context.Context, schemaName string, model tenant.Model, req dto.MergeColumnsRequest, uniqueName, title string, desiredOrderIndex float64) (tenant.Column, error) {
+	if err := s.checkColumnLimit(ctx, schemaName, req.ModelID, 1); err != nil {
+		return tenant.Column{}, err
+	}
 	dt, err := s.getDataBaseType("longText")
 	if err != nil {
 		return tenant.Column{}, err

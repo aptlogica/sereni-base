@@ -155,7 +155,7 @@ func TestSchemaRoutes_Columns(t *testing.T) {
 		require.Equal(t, http.StatusUnprocessableEntity, res.Status, res.Raw)
 		assert.Len(t, res.Body.Error.Details, 2, "title and uidt reported together")
 
-		res = h.call(http.MethodPost, "/tables/Items/columns", map[string]interface{}{"title": "Who", "uidt": "user"})
+		res = h.call(http.MethodPost, "/tables/Items/columns", map[string]interface{}{"title": "Total", "uidt": "formula"})
 		assert.Equal(t, "type_not_supported", res.Body.code(), res.Raw)
 
 		res = h.call(http.MethodPost, "/tables/Items/columns", map[string]interface{}{"title": "When", "uidt": "CreatedTime"})

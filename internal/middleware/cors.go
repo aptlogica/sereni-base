@@ -20,7 +20,7 @@ const PublicAPIPathPrefix = "/api/v1/bs_"
 const (
 	publicAPIAllowMethods   = "GET, POST, PUT, PATCH, DELETE, QUERY, OPTIONS"
 	publicAPIAllowHeaders   = "Content-Type, Idempotency-Key, X-Request-Id, X-Api-Key, Authorization"
-	publicAPIExposeHeaders  = "X-Request-Id, Retry-After, Idempotent-Replayed"
+	publicAPIExposeHeaders  = "X-Request-Id, Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining, Idempotent-Replayed, Content-Disposition"
 	publicAPIPreflightCache = "600"
 )
 

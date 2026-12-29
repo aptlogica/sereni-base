@@ -27,6 +27,17 @@ type AppAuthStatus struct {
 	Grants     AppGrantsStatus  `json:"grants"`
 	Checklist  []ChecklistItem  `json:"checklist"`
 	Warnings   []AppAuthWarning `json:"warnings"`
+	// Services are the services this server works with, as last checked
+	Services []ServiceStatus `json:"services,omitempty"`
+}
+
+// ServiceStatus is one service this server works with. State is ok, not_set or unreachable; Message says what
+// doesn't work without it.
+type ServiceStatus struct {
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	Message string `json:"message,omitempty"`
 }
 
 // AppLoginStatus is the workspace's realm in the login service, shared by every base of the workspace

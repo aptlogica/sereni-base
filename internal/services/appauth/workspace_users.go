@@ -98,15 +98,7 @@ func (s *service) UserSummary(ctx context.Context, schemaName, workspaceID, user
 	out := make([]dto.AppUserBaseSummary, 0, len(apps))
 	for _, a := range apps {
 		custom, access := splitAccess(held.ApplicationRoles[a.ClientID])
-		sum := dto.AppUserBaseSummary{BaseID: a.BaseID, Title: a.Title, Roles: custom}
-		switch setting {
-		case AppAccessEveryApp:
-			sum.Access = true
-		case AppAccessWithRole:
-			sum.Access = access || len(custom) > 0
-		default:
-			sum.Access = access
-		}
+		sum := dto.AppUserBaseSummary{BaseID: a.BaseID, Title: a.Title, Roles: custom, Access: hasAppAccess(setting, access, custom)}
 		settings, err := st.effectiveBaseSettings(ctx, a.BaseID)
 		if err != nil {
 			return nil, err
@@ -115,18 +107,9 @@ func (s *service) UserSummary(ctx context.Context, schemaName, workspaceID, user
 		if settings.AnonymousForSignedIn {
 			roles = append(roles, RoleAnonymous)
 		}
-		grants := map[string]bool{}
-		for _, r := range roles {
-			list, err := s.auth.ListRoleGrants(ctx, scope.realm, a.ClientID, r)
-			if sereniauth.IsCode(err, sereniauth.CodeRoleNotFound) {
-				continue
-			}
-			if err != nil {
-				return nil, authError(err)
-			}
-			for _, g := range list {
-				grants[g.Name] = true
-			}
+		grants, err := s.grantsOf(ctx, scope.realm, a.ClientID, roles)
+		if err != nil {
+			return nil, authError(err)
 		}
 		tables, err := st.tables(ctx, a.BaseID)
 		if err != nil {
@@ -153,6 +136,102 @@ func (s *service) UserSummary(ctx context.Context, schemaName, workspaceID, user
 	return out, nil
 }
 
+// hasAppAccess applies the workspace's App access setting to what a user holds in one app
+func hasAppAccess(setting string, access bool, custom []string) bool {
+	switch setting {
+	case AppAccessEveryApp:
+		return true
+	case AppAccessWithRole:
+		return access || len(custom) > 0
+	}
+	return access
+}
+
+// EmailLinks lists the apps with a redirect address: the base's own, or those of the workspace. With a user, the
+// apps they have access to come first.
+func (s *service) EmailLinks(ctx context.Context, schemaName, workspaceID, baseID, userID string) ([]dto.EmailLinkApp, error) {
+	st := newStore(s.db, schemaName)
+	scope, err := s.usersScope(ctx, st, workspaceID, baseID)
+	if err != nil {
+		return nil, err
+	}
+	return s.emailLinks(ctx, st, scope, userID)
+}
+
+func (s *service) emailLinks(ctx context.Context, st *store, scope usersScope, userID string) ([]dto.EmailLinkApp, error) {
+	var apps []workspaceApp
+	if scope.base != nil {
+		apps = []workspaceApp{{BaseID: scope.base.base.ID, Title: scope.base.base.Title, ClientID: scope.base.clientID}}
+	} else {
+		var err error
+		if apps, err = st.workspaceApps(ctx, scope.workspaceID); err != nil {
+			return nil, err
+		}
+	}
+	setting := AppAccessEveryApp
+	var held sereniauth.UserRoles
+	if userID != "" {
+		var err error
+		if setting, err = st.appAccess(ctx, scope.workspaceID); err != nil {
+			return nil, err
+		}
+		if held, err = s.auth.GetUserRoles(ctx, scope.realm, userID); err != nil {
+			return nil, authError(err)
+		}
+	}
+	first, rest := []dto.EmailLinkApp{}, []dto.EmailLinkApp{}
+	for _, a := range apps {
+		v, err := st.baseLoginSettings(ctx, a.BaseID)
+		if err != nil {
+			return nil, err
+		}
+		if len(v.RedirectURLs) == 0 {
+			continue
+		}
+		custom, access := splitAccess(held.ApplicationRoles[a.ClientID])
+		link := dto.EmailLinkApp{BaseID: a.BaseID, Title: a.Title, URL: v.RedirectURLs[0], Access: hasAppAccess(setting, access, custom)}
+		if link.Access {
+			first = append(first, link)
+		} else {
+			rest = append(rest, link)
+		}
+	}
+	return append(first, rest...), nil
+}
+
+// linkFor is the address an email to an existing user opens: of the app asked for, or the first of emailLinks
+func (s *service) linkFor(ctx context.Context, st *store, scope usersScope, userID, linkBaseID string) (string, error) {
+	if scope.base != nil && (linkBaseID == "" || linkBaseID == scope.base.base.ID) {
+		return s.linkBase(ctx, st, scope)
+	}
+	links, err := s.emailLinks(ctx, st, scope, userID)
+	if err != nil {
+		return "", err
+	}
+	for _, l := range links {
+		if linkBaseID == "" || l.BaseID == linkBaseID {
+			return l.URL, nil
+		}
+	}
+	return "", errNoLinkAddress(linkBaseID != "")
+}
+
+// inviteLinkBase is linkFor for a user who is being added
+func (s *service) inviteLinkBase(ctx context.Context, st *store, scope usersScope, req dto.CreateAppUserRequest) (string, error) {
+	if req.LinkBaseID != "" {
+		return s.linkFor(ctx, st, scope, "", req.LinkBaseID)
+	}
+	return s.linkBase(ctx, st, scope, req.BaseIDs...)
+}
+
+func errNoLinkAddress(chosen bool) error {
+	if chosen {
+		return refused(http.StatusConflict, "no_redirect_address", "The app chosen for the link has no redirect address. Add one in its Login settings, or choose another app.")
+	}
+	return refused(http.StatusConflict, "no_redirect_address",
+		"Add an allowed redirect address to one of the apps in Login settings first: email links point there.")
+}
+
 // linkBaseFor is the base whose first redirect address email links point to, when none was named: the first of
 // the bases given that has one, else the first app of the workspace that has one
 func (s *service) linkBaseFor(ctx context.Context, st *store, workspaceID string, prefer []string) (string, error) {
@@ -176,8 +255,7 @@ func (s *service) linkBaseFor(ctx context.Context, st *store, workspaceID string
 			return v.RedirectURLs[0], nil
 		}
 	}
-	return "", refused(http.StatusConflict, "no_redirect_address",
-		"Add an allowed redirect address to one of the apps in Login settings first: email links point there.")
+	return "", errNoLinkAddress(false)
 }
 
 // rolesEverywhere is the user's custom roles in any app, sorted

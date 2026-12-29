@@ -122,6 +122,64 @@ func (s *Signer) Verify(link, exp, sig string) bool {
 	return hmac.Equal([]byte(sig), []byte(s.sign(link, at)))
 }
 
+// inlineTypes are the types a browser may show itself; any other file is downloaded, or it could run as a page
+// of this server
+var inlineTypes = map[string]bool{
+	"image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true, "application/pdf": true,
+}
+
+// Inline tells whether a browser may show a file of this type itself
+func Inline(contentType string) bool { return inlineTypes[contentType] }
+
+const (
+	// fileLinkLife is how long a link to an app's stored file works at most
+	fileLinkLife = time.Hour
+	// fileLinkStep: links made within one step are the same, so browsers can cache the file
+	fileLinkStep = 5 * time.Minute
+)
+
+// SignFile signs a link to a file of a base's storage folder. objectKey is the stored object, so the link is for
+// this file only and not for one that replaces it. The link works for 55 to 60 minutes.
+func (s *Signer) SignFile(baseID, folder, path, objectKey string) (expires time.Time, sig string) {
+	expires = s.now().Truncate(fileLinkStep).Add(fileLinkLife)
+	return expires, s.signFile(baseID, folder, path, objectKey, expires.Unix())
+}
+
+// VerifyFile checks what SignFile made, and returns how long the link still works
+func (s *Signer) VerifyFile(baseID, folder, path, objectKey, exp, sig string) (left time.Duration, ok bool) {
+	at, err := strconv.ParseInt(exp, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	left = time.Unix(at, 0).Sub(s.now())
+	return left, left > 0 && hmac.Equal([]byte(sig), []byte(s.signFile(baseID, folder, path, objectKey, at)))
+}
+
+func (s *Signer) signFile(baseID, folder, path, objectKey string, exp int64) string {
+	mac := hmac.New(sha256.New, s.secret)
+	// No part can have a line break, so two different files never give the same text
+	fmt.Fprintf(mac, "storage-link\n%s\n%s\n%s\n%s\n%d", baseID, folder, path, objectKey, exp)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// SignDocs signs the docs pages of a base, by its public ID, for this long
+func (s *Signer) SignDocs(publicID string, life time.Duration) (expires time.Time, sig string) {
+	expires = s.now().Add(life).Truncate(time.Second)
+	return expires, s.signDocs(publicID, expires.Unix())
+}
+
+// VerifyDocs checks what SignDocs made
+func (s *Signer) VerifyDocs(publicID, exp, sig string) bool {
+	at, err := strconv.ParseInt(exp, 10, 64)
+	return err == nil && s.now().Unix() < at && hmac.Equal([]byte(sig), []byte(s.signDocs(publicID, at)))
+}
+
+func (s *Signer) signDocs(publicID string, exp int64) string {
+	mac := hmac.New(sha256.New, s.secret)
+	fmt.Fprintf(mac, "docs-link\n%s\n%d", publicID, exp)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func (s *Signer) sign(link string, exp int64) string {
 	mac := hmac.New(sha256.New, s.secret)
 	fmt.Fprintf(mac, "file-link\n%s\n%d", link, exp)

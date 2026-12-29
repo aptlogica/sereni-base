@@ -16,8 +16,9 @@ import (
 // converted to what the column stores. Each call is all-or-nothing: a failed record is reported as an
 // *app_errors.RecordWriteError with its position, and nothing is written.
 type APIRecordService interface {
-	// CreateRecordsForAPI inserts the records and returns them as stored (row_to_json of each row)
-	CreateRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, records []map[string]interface{}) ([]map[string]interface{}, error)
+	// CreateRecordsForAPI inserts the records and sets their link fields (links[i] is of records[i]; nil for none),
+	// and returns the records as stored (row_to_json of each row)
+	CreateRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, records []map[string]interface{}, links [][]dto.APILinkWrite) ([]map[string]interface{}, error)
 	// UpdateRecordsForAPI changes the given values of each record and returns the records as stored
 	UpdateRecordsForAPI(ctx context.Context, schemaName string, model tenant.Model, updates []dto.APIRecordUpdate) ([]map[string]interface{}, error)
 	// DeleteRecordsForAPI deletes the records; when some don't exist, nothing is deleted and their ids are returned

@@ -520,3 +520,18 @@ func TestUserSummaryPerBase(t *testing.T) {
 	}, got)
 	require.NoError(t, m.ExpectationsWereMet())
 }
+
+// Maintainers read only whether the workspace is on, to show its bases' Developer
+func TestWorkspaceState(t *testing.T) {
+	for realm, want := range map[string]string{"on": "on", "off": "off", "failed": "failed", "": "off"} {
+		m, _, _, svc := setupDev(t)
+		if realm == "" {
+			m.ExpectQuery(q(`FROM "public".workspace_auth_realm`)).WithArgs(wsID).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		} else {
+			expectRealm(m, realm)
+		}
+		got, err := svc.WorkspaceState(context.Background(), schema, wsID)
+		require.NoError(t, err)
+		assert.Equal(t, dto.WorkspaceAppState{Configured: true, State: want}, got, realm)
+	}
+}

@@ -44,6 +44,29 @@ type UserManagementSettings struct {
 type BaseAPISettings struct {
 	BaseManagement BaseManagementSettings `json:"base_management"`
 	UserManagement UserManagementSettings `json:"user_management"`
+	Docs           BaseDocsSettings       `json:"docs"`
+}
+
+// BaseDocsSettings says who may open the base's API docs (/docs, /redoc, /openapi.json, /postman.json)
+type BaseDocsSettings struct {
+	// Private docs open with a link from the app, which expires, or with a secret key. Public: for everyone with
+	// the address.
+	Private bool `json:"private"`
+}
+
+// DocsLinkRequest is the body of POST /base/{id}/api/docs-link
+type DocsLinkRequest struct {
+	// Days the link works, 1 to 30
+	Days int `json:"days" binding:"required,min=1,max=30"`
+}
+
+// DocsLinkResponse has the paths of the base's docs on this server, with a signature that expires
+type DocsLinkResponse struct {
+	Docs      string    `json:"docs"`
+	Redoc     string    `json:"redoc"`
+	OpenAPI   string    `json:"openapi"`
+	Postman   string    `json:"postman"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // UpdateBaseAPISettingsRequest is the body of PATCH /base/{id}/api/settings; only the features sent change
@@ -54,4 +77,7 @@ type UpdateBaseAPISettingsRequest struct {
 	UserManagement *struct {
 		Enabled *bool `json:"enabled" binding:"required"`
 	} `json:"user_management"`
+	Docs *struct {
+		Private *bool `json:"private" binding:"required"`
+	} `json:"docs"`
 }

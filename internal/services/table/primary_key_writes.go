@@ -206,7 +206,7 @@ func (s tableManagementService) keyWriteError(ctx context.Context, schemaName, a
 	if pqErr.Code == "23502" && pqErr.Column != "" && !slices.Contains(keyCols, pqErr.Column) {
 		title := fieldTitle(s.keyFieldsByAlias(ctx, schemaName, alias, []string{pqErr.Column}), pqErr.Column)
 		return keyAPIError(responseConst.TableError.FieldValueRequired, http.StatusBadRequest,
-			fmt.Sprintf("%s can't be empty.", title), map[string]interface{}{"field": title})
+			fmt.Sprintf("%s can't be empty.", title), map[string]interface{}{"field": title}, title)
 	}
 
 	fields := s.keyFieldsByAlias(ctx, schemaName, alias, keyCols)
@@ -373,7 +373,7 @@ func keyMissingError(titles []string, fields []keyField) error {
 	}
 	list := strings.Join(titles[:len(titles)-1], ", ") + " and " + titles[len(titles)-1]
 	message := fmt.Sprintf("%s can't be empty: they are part of the primary key (%s).", list, keyTitles(fields))
-	return keyAPIError(responseConst.PrimaryKeyError.EmptyValue, http.StatusBadRequest, message, map[string]interface{}{"fields": titles})
+	return keyAPIError(responseConst.PrimaryKeyError.EmptyValue, http.StatusBadRequest, message, map[string]interface{}{"fields": titles}, titles...)
 }
 
 // keyEmptyError: "Code can't be empty: it is part of the primary key (Code + Dept)."
@@ -382,7 +382,7 @@ func keyEmptyError(title string, fields []keyField) error {
 	if len(fields) > 1 {
 		message = fmt.Sprintf("%s can't be empty: it is part of the primary key (%s).", title, keyTitles(fields))
 	}
-	return keyAPIError(responseConst.PrimaryKeyError.EmptyValue, http.StatusBadRequest, message, map[string]interface{}{"field": title})
+	return keyAPIError(responseConst.PrimaryKeyError.EmptyValue, http.StatusBadRequest, message, map[string]interface{}{"field": title}, title)
 }
 
 // keyDuplicateError: "The combination Code = "HR", Dept = "IN" is already used by record #4 (Acme). Each record
@@ -412,7 +412,11 @@ func keyDuplicateError(fields []keyField, values map[string]interface{}, other *
 	if other != nil {
 		details["record_id"] = other.ID
 	}
-	return keyAPIError(responseConst.PrimaryKeyError.DuplicateValue, http.StatusConflict, message+".", details)
+	titles := make([]string, len(fields))
+	for i, f := range fields {
+		titles[i] = f.Title
+	}
+	return keyAPIError(responseConst.PrimaryKeyError.DuplicateValue, http.StatusConflict, message+".", details, titles...)
 }
 
 // keyValuesSubject names the key values of an error: a single field, or the combination of several
@@ -435,7 +439,7 @@ func keyValuesSubject(fields []keyField, values map[string]interface{}) string {
 	return subject
 }
 
-func keyAPIError(code responseConst.ResponseCode, status int, message string, details map[string]interface{}) error {
+func keyAPIError(code responseConst.ResponseCode, status int, message string, details map[string]interface{}, fields ...string) error {
 	raw, _ := json.Marshal(details)
-	return &app_errors.APIError{Code: string(code), Message: message, Details: string(raw), StatusCode: status}
+	return &app_errors.APIError{Code: string(code), Message: message, Details: string(raw), StatusCode: status, Fields: fields}
 }

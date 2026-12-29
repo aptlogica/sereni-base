@@ -33,6 +33,8 @@ const (
 
 	ctxErrorMessage = "platform.errorMessage" // what the client was told
 
+	ctxRefusal = "platform.refusal" // why the rules refused, for the owner only
+
 	// maxErrorMessage caps the error text of an entry: it can carry names from the request
 	maxErrorMessage = 500
 )
@@ -89,7 +91,7 @@ func (a *API) accessLog() gin.HandlerFunc {
 // isDocsRoute tells the spec and docs pages of a base, which are not worth a log entry
 func isDocsRoute(fullPath string) bool {
 	return strings.HasSuffix(fullPath, "/:bs/openapi.json") || strings.HasSuffix(fullPath, "/:bs/docs") ||
-		strings.HasSuffix(fullPath, "/:bs/redoc")
+		strings.HasSuffix(fullPath, "/:bs/redoc") || strings.HasSuffix(fullPath, "/:bs"+redocScriptPath)
 }
 
 func (a *API) writeAccessLog(sink LogSink, c *gin.Context, start time.Time, status int, bodies *bodyPolicy, tap *bodyTap) {
@@ -122,6 +124,7 @@ func (a *API) writeAccessLog(sink LogSink, c *gin.Context, start time.Time, stat
 	}
 	if status >= http.StatusBadRequest {
 		f.ErrorMessage = cleanText(c.GetString(ctxErrorMessage), maxErrorMessage)
+		f.Refusal = cleanText(c.GetString(ctxRefusal), maxErrorMessage)
 		if m, ok := defaultMessages.get(key); ok {
 			f.Friendly = m.Message
 			f.Suggestion = defaultMessages.renderAction(key, nil)

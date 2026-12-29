@@ -7,6 +7,7 @@ package platform
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -50,7 +51,8 @@ func (a *API) idempotencyTable() string {
 
 // idempotent makes a POST safe to retry with an Idempotency-Key header: the first request with a key runs and
 // its response is stored; a retry with the same key and body gets that response again. The same key with a
-// different body, or while the first request is still running, is a conflict.
+// different body, or while the first request is still running, is a conflict. A request that fails saves nothing,
+// so its key is free again: the caller may correct the request and send it with the same key.
 func (a *API) idempotent() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		key := c.GetHeader("Idempotency-Key")
@@ -71,6 +73,7 @@ func (a *API) idempotent() gin.HandlerFunc {
 		sum := sha256.Sum256(append([]byte(c.Request.Method+" "+c.Request.URL.Path+"\n"), body...))
 		hash := hex.EncodeToString(sum[:])
 		base := currentBase(c)
+		key = callersKey(c.Request.Context(), key)
 
 		claimed, err := a.claimKey(base.ID, key, hash)
 		if err != nil {
@@ -87,8 +90,7 @@ func (a *API) idempotent() gin.HandlerFunc {
 		c.Next()
 
 		status := w.Status()
-		if status >= http.StatusInternalServerError {
-			// Nothing was written, so a retry with the same key may run again
+		if status >= http.StatusBadRequest {
 			if _, err := a.db.Exec(fmt.Sprintf(`DELETE FROM %s WHERE base_id = $1 AND "key" = $2`, a.idempotencyTable()), base.ID, key); err != nil {
 				logger.Get().Error().Err(err).Msg("failed to release idempotency key")
 			}
@@ -99,6 +101,22 @@ func (a *API) idempotent() gin.HandlerFunc {
 			logger.Get().Error().Err(err).Msg("failed to store idempotent response")
 		}
 	}
+}
+
+// callersKey is the key as it is stored: each app user and each API key has keys of their own, so nobody gets the
+// saved answer of someone else who sent the same key. Visitors who aren't signed in share those of the public key.
+func callersKey(ctx context.Context, key string) string {
+	who, _ := callerOf(ctx)
+	caller := "key " + who.ID
+	switch {
+	case who.Secret:
+	case who.userID != "":
+		caller = "user " + who.userID
+	case who.token != "":
+		caller = "token " + who.token
+	}
+	sum := sha256.Sum256([]byte(caller + "\n" + key))
+	return hex.EncodeToString(sum[:])
 }
 
 // claimKey stores the key as in progress; false when the base already used it. A key older than the

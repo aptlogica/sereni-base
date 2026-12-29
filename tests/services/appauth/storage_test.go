@@ -76,3 +76,15 @@ func TestFileSizeLimitIsWhatTheVirusScanTakes(t *testing.T) {
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, "invalid_max_file_size", apiErr.Code)
 }
+
+func TestUpdateFolder(t *testing.T) {
+	m, _, _, _, svc := requestSetup(t)
+	expectBase(m)
+	m.ExpectExec(q(`UPDATE "public".base_storage_folder SET public = $3`)).WithArgs(baseID, "nope", true).WillReturnResult(sqlmock.NewResult(0, 0))
+	public := true
+	_, err := svc.UpdateFolder(context.Background(), schema, baseID, "nope", dto.UpdateFolderRequest{Public: &public})
+	var apiErr *app_errors.APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, 404, apiErr.StatusCode)
+	assert.Equal(t, "folder_not_found", apiErr.Code)
+}

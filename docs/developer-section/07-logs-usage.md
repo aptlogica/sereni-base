@@ -13,4 +13,14 @@ Owners, co-owners and maintainers of the base's workspace can read them (`NewObj
 `platform.LogFields`: method, path, route template (`api`), status, duration_ms, request_id, table, error_code,
 error_message, friendly, suggestion, record_count and, when captured, request and response bodies.
 
+For a 403 the entry also has the reason (which rule is missing, or that the website isn't allowed). Only people who can read
+the logs see it; the app gets a general message.
+
+## Audit records
+
+`internal/services/audit` records who changed settings, keys, roles, rules, app users and tables: user, or API key for changes
+through the base API, time, request ID and the changed values, with secrets removed. `Events` maps the routes; a router test
+fails when a new route that changes something is neither listed there nor left out on purpose. Records are kept for 90 days in
+`global_audit_logs`. There is no screen for them yet. Changes to records are not audited.
+
 Usage per day is computed by the UI with count calls (all, status=403, level=error) per day window.

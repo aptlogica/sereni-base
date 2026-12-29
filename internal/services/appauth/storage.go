@@ -54,6 +54,7 @@ func FolderGrants(name string) []sereniauth.GrantInput {
 type folderRow struct {
 	Name      string
 	CreatedAt time.Time
+	Public    bool
 }
 
 // fileCounts returns how many files each folder of the base has
@@ -78,7 +79,7 @@ func (st *store) fileCounts(ctx context.Context, baseID string) (map[string]int6
 
 func (st *store) folders(ctx context.Context, baseID string) ([]folderRow, error) {
 	rows, err := st.db.QueryContext(ctx, fmt.Sprintf(
-		`SELECT name, created_time FROM %s WHERE base_id = $1 ORDER BY name`, st.t("base_storage_folder")), baseID)
+		`SELECT name, created_time, public FROM %s WHERE base_id = $1 ORDER BY name`, st.t("base_storage_folder")), baseID)
 	if err != nil {
 		return nil, app_errors.LogDatabaseError(err, "failed to list storage folders")
 	}
@@ -86,7 +87,7 @@ func (st *store) folders(ctx context.Context, baseID string) ([]folderRow, error
 	var out []folderRow
 	for rows.Next() {
 		var f folderRow
-		if err := rows.Scan(&f.Name, &f.CreatedAt); err != nil {
+		if err := rows.Scan(&f.Name, &f.CreatedAt, &f.Public); err != nil {
 			return nil, app_errors.LogDatabaseError(err, "failed to read storage folder")
 		}
 		out = append(out, f)
@@ -126,7 +127,7 @@ func (s *service) GetStorage(ctx context.Context, schemaName, baseID string) (dt
 		synced[t.ID] = true
 	}
 	for _, f := range folders {
-		out.Folders = append(out.Folders, dto.StorageFolder{Name: f.Name, CreatedAt: f.CreatedAt, FileCount: files[f.Name], Pending: !synced[folderID(f.Name)]})
+		out.Folders = append(out.Folders, dto.StorageFolder{Name: f.Name, CreatedAt: f.CreatedAt, FileCount: files[f.Name], Pending: !synced[folderID(f.Name)], Public: f.Public})
 	}
 	return out, nil
 }
@@ -198,6 +199,24 @@ func (s *service) CreateFolder(ctx context.Context, schemaName, baseID, userID s
 	}
 	// Its grants: a failure leaves the folder pending, like a table ("Sync now" on Overview)
 	_ = s.syncGrants(ctx, st, ref.realm, baseID)
+	return s.GetStorage(ctx, schemaName, baseID)
+}
+
+// UpdateFolder makes a folder public or private. Anyone can load the files of a public folder without a key; its
+// rules still say who may list, upload and delete.
+func (s *service) UpdateFolder(ctx context.Context, schemaName, baseID, name string, req dto.UpdateFolderRequest) (dto.StorageSettings, error) {
+	st := newStore(s.db, schemaName)
+	if _, err := st.base(ctx, baseID); err != nil {
+		return dto.StorageSettings{}, err
+	}
+	res, err := s.db.ExecContext(ctx, fmt.Sprintf(`UPDATE %s SET public = $3 WHERE base_id = $1 AND name = $2`,
+		st.t("base_storage_folder")), baseID, name, *req.Public)
+	if err != nil {
+		return dto.StorageSettings{}, app_errors.LogDatabaseError(err, "failed to change storage folder")
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return dto.StorageSettings{}, refused(http.StatusNotFound, "folder_not_found", "No such folder on this base.")
+	}
 	return s.GetStorage(ctx, schemaName, baseID)
 }
 

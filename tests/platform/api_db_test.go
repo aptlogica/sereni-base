@@ -19,6 +19,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -302,11 +303,24 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 	baseAPI, err := platform.NewBaseAPIService(db).Enable(ctx, s, baseID)
 	require.NoError(t, err)
 
+	saved, err := platform.NewBaseAPIService(db).Get(ctx, s, baseID)
+	require.NoError(t, err)
+	assert.True(t, saved.Settings.Docs.Private, "the docs of a new base start private")
+	private := false
+	req := dto.UpdateBaseAPISettingsRequest{}
+	req.Docs = &struct {
+		Private *bool `json:"private" binding:"required"`
+	}{&private}
+	saved, err = platform.NewBaseAPIService(db).UpdateSettings(ctx, s, baseID, "", req)
+	require.NoError(t, err)
+	assert.False(t, saved.Settings.Docs.Private)
+
 	// The router as the app builds it: request IDs, raw paths, the /:bs group and the 404 fallback
 	gin.SetMode(gin.TestMode)
 	recordWriter, ok := tableSvc.(platform.RecordWriter)
 	require.True(t, ok)
-	api := platform.NewAPI(db.DB, s, recordWriter, 600).WithAccess(&fakeAccess{})
+	access := &fakeAccess{}
+	api := platform.NewAPI(db.DB, s, recordWriter, 600).WithAccess(access)
 	r := gin.New()
 	r.UseRawPath = true
 	r.Use(middleware.RequestID())
@@ -458,11 +472,13 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		assert.Equal(t, "must be a whole number", issues["Qty"])
 		assert.Equal(t, "is read-only", issues["Customer name"])
 
-		// Links can't be written in bulk
+		// In bulk, a bad link names its record
 		code, res, _ = call("POST", ordersPath+"/records", map[string]interface{}{"records": []interface{}{
-			map[string]interface{}{"fields": map[string]interface{}{"Customer": []string{cust[0].ID}}}}})
+			map[string]interface{}{"fields": map[string]interface{}{"Customer": []string{cust[0].ID}}},
+			map[string]interface{}{"fields": map[string]interface{}{"Customer": []string{"rec_999999"}}}}})
 		require.Equal(t, http.StatusUnprocessableEntity, code)
-		assert.Equal(t, 0, *res.Error.Details[0].Index)
+		require.Len(t, res.Error.Details, 1)
+		assert.Equal(t, 1, *res.Error.Details[0].Index)
 
 		// A link to a record that doesn't exist
 		code, res, _ = call("POST", ordersPath+"/records", map[string]interface{}{"fields": map[string]interface{}{"Customer": []string{"rec_999999"}}})
@@ -838,6 +854,12 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 			"Idempotency-Key", "key-1")
 		assert.Equal(t, http.StatusConflict, code)
 		assert.Equal(t, "conflict", res.Error.Code)
+
+		// A refused request saves nothing, so its key takes the corrected one
+		code, _, _ = call("POST", ordersPath+"/records", map[string]interface{}{"fields": map[string]interface{}{"Typo": 1}}, "Idempotency-Key", "key-2")
+		require.Equal(t, http.StatusUnprocessableEntity, code)
+		code, res, _ = call("POST", ordersPath+"/records", map[string]interface{}{"fields": map[string]interface{}{"Title": "Corrected"}}, "Idempotency-Key", "key-2")
+		assert.Equal(t, http.StatusCreated, code, res.Error)
 	})
 
 	t.Run("delete one and many", func(t *testing.T) {
@@ -978,6 +1000,8 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		prods := records(res.Data)
 		require.Len(t, prods, 2)
 
+		namedFields := map[string][]string{
+			"key field missing": {"Region"}, "duplicate key": {"SKU", "Region"}, "unique constraint": {"Note"}, "NOT NULL field empty": {"Size"}}
 		rejected := map[string]map[string]interface{}{
 			"key field missing":    {"SKU": "B1", "Note": "x1", "Size": "M"},
 			"duplicate key":        {"SKU": "A1", "Region": "IN", "Note": "x2", "Size": "M"},
@@ -989,6 +1013,11 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 			assert.Equal(t, http.StatusUnprocessableEntity, code, "%s: %+v", name, res.Error)
 			if assert.NotNil(t, res.Error, name) {
 				assert.Equal(t, "validation_failed", res.Error.Code, name)
+				var named []string
+				for _, d := range res.Error.Details {
+					named = append(named, d.Field)
+				}
+				assert.Equal(t, namedFields[name], named, name)
 			}
 		}
 
@@ -1837,5 +1866,251 @@ func TestPublicAPIAgainstPostgres(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, code)
 		require.NotNil(t, res.Error)
 		assert.Contains(t, res.Error.Message, "cursor is not valid")
+	})
+
+	t.Run("records and their links are saved together, also in bulk", func(t *testing.T) {
+		dealsPath, repsPath := base+"/tables/Deals/records", base+"/tables/Reps/records"
+		fieldsOf := func(kv ...interface{}) map[string]interface{} {
+			f := map[string]interface{}{}
+			for i := 0; i+1 < len(kv); i += 2 {
+				f[kv[i].(string)] = kv[i+1]
+			}
+			return map[string]interface{}{"fields": f}
+		}
+		many := func(records ...map[string]interface{}) map[string]interface{} {
+			return map[string]interface{}{"records": records}
+		}
+		count := func(path string) int {
+			_, res, _ := call("GET", path+"?count=true&limit=1", nil)
+			return int(res.Meta["total"].(float64))
+		}
+		linkedIDs := func(rec apiRecord, field string) []string {
+			ids := []string{}
+			for _, item := range rec.Fields[field].([]interface{}) {
+				ids = append(ids, item.(map[string]interface{})["id"].(string))
+			}
+			return ids
+		}
+		code, res, _ := call("POST", repsPath, many(fieldsOf("Title", "R1"), fieldsOf("Title", "R2")))
+		require.Equal(t, http.StatusCreated, code, res.Error)
+		rep := records(res.Data)
+
+		code, res, _ = call("POST", dealsPath, many(fieldsOf("Amount", 1, "Rep", []string{rep[0].ID}), fieldsOf("Amount", 2, "Rep", []string{rep[0].ID, rep[1].ID}), fieldsOf("Amount", 3)))
+		require.Equal(t, http.StatusCreated, code, res.Error)
+		made := records(res.Data)
+		assert.Equal(t, []string{rep[0].ID}, linkedIDs(made[0], "Rep"))
+		assert.Equal(t, []string{rep[0].ID, rep[1].ID}, linkedIDs(made[1], "Rep"))
+		assert.Empty(t, linkedIDs(made[2], "Rep"))
+
+		code, res, _ = call("PATCH", dealsPath, many(
+			map[string]interface{}{"id": made[0].ID, "fields": map[string]interface{}{"Rep": []string{}}},
+			map[string]interface{}{"id": made[1].ID, "fields": map[string]interface{}{"Rep": []string{rep[1].ID}, "Amount": 20}},
+		))
+		require.Equal(t, http.StatusOK, code, res.Error)
+		changed := records(res.Data)
+		assert.Empty(t, linkedIDs(changed[0], "Rep"))
+		assert.Equal(t, []string{rep[1].ID}, linkedIDs(changed[1], "Rep"))
+		assert.Equal(t, float64(20), changed[1].Fields["Amount"])
+
+		// The database refuses a link: the records of the request aren't saved either
+		repsTable := fmt.Sprintf(`"%s".%q`, s, reps.Model.Alias)
+		exec(fmt.Sprintf(`CREATE FUNCTION "%s".no_links() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'This rep is locked'; END $$ LANGUAGE plpgsql`, s))
+		exec(fmt.Sprintf(`CREATE TRIGGER no_links BEFORE UPDATE ON %s FOR EACH ROW EXECUTE FUNCTION "%s".no_links()`, repsTable, s))
+		before := count(dealsPath)
+		code, res, _ = call("POST", dealsPath, fieldsOf("Amount", 5, "Rep", []string{rep[0].ID}))
+		require.Equal(t, http.StatusUnprocessableEntity, code)
+		assert.Contains(t, res.Error.Message+res.Error.Details[0].Issue, "This rep is locked")
+		code, _, _ = call("POST", dealsPath, many(fieldsOf("Amount", 6), fieldsOf("Amount", 7, "Rep", []string{rep[0].ID})))
+		assert.Equal(t, http.StatusUnprocessableEntity, code)
+		assert.Equal(t, before, count(dealsPath), "nothing was saved")
+		code, _, _ = call("PATCH", dealsPath+"/"+made[2].ID, fieldsOf("Amount", 33, "Rep", []string{rep[0].ID}))
+		assert.Equal(t, http.StatusUnprocessableEntity, code)
+		_, res, _ = call("GET", dealsPath+"/"+made[2].ID, nil)
+		assert.Equal(t, float64(3), record(res.Data).Fields["Amount"], "the change is undone")
+		exec(fmt.Sprintf(`DROP TRIGGER no_links ON %s`, repsTable))
+	})
+
+	t.Run("links need read access to the linked table, and retry keys belong to one user", func(t *testing.T) {
+		dealsPath, repsPath := base+"/tables/Deals/records", base+"/tables/Reps/records"
+		createDeal, updateDeal := " POST /tables/"+deals.Model.Alias+"/records", " PATCH /tables/"+deals.Model.Alias+"/records/record"
+		createRep, readReps := " POST /tables/"+reps.Model.Alias+"/records", " GET /tables/"+reps.Model.Alias+"/records"
+		access.allow, access.own, access.users = map[string]bool{}, map[string]string{}, map[string]string{}
+		defer func() { access.allow, access.own, access.users = nil, nil, nil }()
+		for _, who := range []string{"ann", "bob"} {
+			for _, c := range []string{createDeal, updateDeal, createRep} {
+				access.allow[who+c], access.users[who+c] = true, "u-"+who
+			}
+		}
+		as := func(who, method, path string, body interface{}, headers ...string) (int, apiEnvelope, http.Header) {
+			return call(method, path, body, append([]string{"X-Api-Key", publicKey, "Authorization", "Bearer " + who}, headers...)...)
+		}
+		newRep := func(who string) string {
+			code, res, _ := as(who, "POST", repsPath, map[string]interface{}{"fields": map[string]interface{}{"Title": who}})
+			require.Equal(t, http.StatusCreated, code, res.Error)
+			return record(res.Data).ID
+		}
+		anns, bobs := newRep("ann"), newRep("bob")
+		deal := func(ids ...string) map[string]interface{} {
+			return map[string]interface{}{"fields": map[string]interface{}{"Rep": ids}}
+		}
+
+		for _, id := range []string{anns, "rec_0190f1a2b3c47d4e8f50123456789a99"} {
+			code, res, _ := as("ann", "POST", dealsPath, deal(id))
+			assert.Equal(t, http.StatusForbidden, code, "the same answer for a record that exists and one that doesn't")
+			assert.Equal(t, "forbidden", res.Error.Code)
+		}
+		access.own["ann"+readReps] = "u-ann"
+		code, res, _ := as("ann", "POST", dealsPath, deal(bobs))
+		require.Equal(t, http.StatusUnprocessableEntity, code)
+		assert.Equal(t, "no record with this ID in the linked table", res.Error.Details[0].Issue)
+		code, res, _ = as("ann", "POST", dealsPath, deal(anns))
+		require.Equal(t, http.StatusCreated, code, res.Error)
+		mine := record(res.Data).ID
+
+		// A link someone else made may stay when the user sends the list back
+		code, res, _ = call("PATCH", dealsPath+"/"+mine, deal(anns, bobs))
+		require.Equal(t, http.StatusOK, code, res.Error)
+		code, res, _ = as("ann", "PATCH", dealsPath+"/"+mine, deal(bobs, anns))
+		assert.Equal(t, http.StatusOK, code, res.Error)
+
+		body := map[string]interface{}{"fields": map[string]interface{}{"Amount": 77}}
+		_, first, _ := as("ann", "POST", dealsPath, body, "Idempotency-Key", "create")
+		_, again, _ := as("ann", "POST", dealsPath, body, "Idempotency-Key", "create")
+		_, other, h := as("bob", "POST", dealsPath, body, "Idempotency-Key", "create")
+		assert.Equal(t, record(first.Data).ID, record(again.Data).ID)
+		assert.NotEqual(t, record(first.Data).ID, record(other.Data).ID)
+		assert.Empty(t, h.Get("Idempotent-Replayed"))
+	})
+
+	t.Run("someone else changed the record, and adding to a number", func(t *testing.T) {
+		path := base + "/tables/Tasks/records"
+		task := func(fields map[string]interface{}) apiRecord {
+			code, res, _ := call("POST", path, map[string]interface{}{"fields": fields})
+			require.Equal(t, http.StatusCreated, code, res.Error)
+			return record(res.Data)
+		}
+		a, b := task(map[string]interface{}{"Hours": 10, "Cost": 1.5}), task(map[string]interface{}{"Hours": 1})
+		change := func(id string, body map[string]interface{}) (int, apiEnvelope) {
+			code, res, _ := call("PATCH", path+"/"+id, body)
+			return code, res
+		}
+		hours := func(v interface{}) map[string]interface{} { return map[string]interface{}{"Hours": v} }
+
+		code, res := change(a.ID, map[string]interface{}{"fields": hours(9), "if_updated_at": a.UpdatedAt})
+		require.Equal(t, http.StatusOK, code, res.Error)
+		code, res = change(a.ID, map[string]interface{}{"fields": hours(8), "if_updated_at": a.UpdatedAt})
+		require.Equal(t, http.StatusConflict, code)
+		assert.Equal(t, "record_changed", res.Error.Code)
+		code, res = change(a.ID, map[string]interface{}{"fields": hours(8), "if_updated_at": "yesterday"})
+		assert.Equal(t, http.StatusBadRequest, code)
+		code, res = change("rec_0190f1a2b3c47d4e8f50123456789a99", map[string]interface{}{"fields": hours(8), "if_updated_at": a.UpdatedAt})
+		assert.Equal(t, http.StatusNotFound, code)
+
+		// In bulk one changed record stops them all
+		code, res, _ = call("PATCH", path, map[string]interface{}{"records": []interface{}{
+			map[string]interface{}{"id": b.ID, "fields": hours(100), "if_updated_at": b.UpdatedAt},
+			map[string]interface{}{"id": a.ID, "fields": hours(100), "if_updated_at": a.UpdatedAt},
+		}})
+		require.Equal(t, http.StatusConflict, code)
+		assert.Equal(t, a.ID, res.Error.Details[0].ID)
+		_, res, _ = call("GET", path+"/"+b.ID, nil)
+		assert.Equal(t, float64(1), record(res.Data).Fields["Hours"])
+
+		// Many at the same time: every one counts
+		var wg sync.WaitGroup
+		for range 10 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				raw := strings.NewReader(`{"fields": {"Hours": {"add": -1}, "Cost": {"add": 0.25}}}`)
+				req := httptest.NewRequest("PATCH", path+"/"+a.ID, raw)
+				req.Header.Set("X-Api-Key", secretKey)
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, req)
+				assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			}()
+		}
+		wg.Wait()
+		_, res, _ = call("GET", path+"/"+a.ID, nil)
+		assert.Equal(t, float64(-1), record(res.Data).Fields["Hours"])
+		assert.Equal(t, 4.0, record(res.Data).Fields["Cost"])
+		code, res = change(b.ID, map[string]interface{}{"fields": map[string]interface{}{"Cost": map[string]interface{}{"add": 2}}})
+		require.Equal(t, http.StatusOK, code, res.Error)
+		assert.Equal(t, 2.0, record(res.Data).Fields["Cost"], "an empty number counts as 0")
+
+		for name, value := range map[string]interface{}{"a text": map[string]interface{}{"add": "1"}, "a fraction": map[string]interface{}{"add": 1.5},
+			"another key": map[string]interface{}{"add": 1, "x": 1}, "too large": map[string]interface{}{"add": 2147483647}} {
+			code, res = change(b.ID, map[string]interface{}{"fields": hours(value)})
+			assert.Equal(t, http.StatusUnprocessableEntity, code, name)
+		}
+		code, _, _ = call("POST", path, map[string]interface{}{"fields": hours(map[string]interface{}{"add": 1})})
+		assert.Equal(t, http.StatusUnprocessableEntity, code, "a new record has no number to add to")
+	})
+
+	t.Run("people and owners", func(t *testing.T) {
+		access.people = map[string]platform.Person{
+			"sb-1":         {ID: "sb-1", Type: platform.PersonSereniBase, Name: "Asha"},
+			"app_user:a-1": {ID: "a-1", Type: platform.PersonApp, Name: "Ben"},
+		}
+		defer func() { access.people = nil }()
+		addColumn(deals, "Closer", "user", map[string]interface{}{"allowMultiple": true, "userSource": "both"})
+		addColumn(deals, "Staff", "user", nil)
+		dealsPath := base + "/tables/Deals/records"
+		type person struct {
+			ID   string  `json:"id"`
+			Type string  `json:"type"`
+			Name *string `json:"name"`
+		}
+		var made struct {
+			ID        string `json:"id"`
+			CreatedBy person `json:"created_by"`
+			Owner     string `json:"owner"`
+			Fields    struct {
+				Closer []person `json:"Closer"`
+			} `json:"fields"`
+		}
+		code, res, _ := call("POST", dealsPath, map[string]interface{}{"owner": "a-1", "fields": map[string]interface{}{
+			"Closer": []interface{}{"sb-1", map[string]interface{}{"id": "a-1", "type": "app_user"}}}})
+		require.Equal(t, http.StatusCreated, code, res.Error)
+		require.NoError(t, json.Unmarshal(res.Data, &made))
+		assert.Equal(t, person{ID: "key-secret", Type: "api_key"}, made.CreatedBy)
+		assert.Equal(t, "a-1", made.Owner)
+		require.Len(t, made.Fields.Closer, 2)
+		assert.Equal(t, "Asha", *made.Fields.Closer[0].Name)
+		assert.Equal(t, "app_user", made.Fields.Closer[1].Type)
+
+		for filter, want := range map[string]int{"a-1": 1, "sb-1": 1, "a-2": 0} {
+			code, res, _ = call("GET", dealsPath+"?filter[Closer][contains]="+filter, nil)
+			require.Equal(t, http.StatusOK, code, res.Error)
+			assert.Len(t, records(res.Data), want, filter)
+		}
+
+		code, res, _ = call("POST", dealsPath, map[string]interface{}{"fields": map[string]interface{}{
+			"Staff": map[string]interface{}{"id": "a-1", "type": "app_user"}}})
+		assert.Equal(t, http.StatusUnprocessableEntity, code, "the field takes SereniBase users only")
+		require.NotNil(t, res.Error)
+
+		// The dashboard reads and changes the owner by row key
+		table, rowKey := deals.Model.ID.String(), uuid.MustParse(strings.TrimPrefix(made.ID, "rec_")).String()
+		owner, err := api.RecordOwner(ctx, baseID, table, rowKey)
+		require.NoError(t, err)
+		assert.Equal(t, "a-1", owner)
+		assert.Error(t, api.AssignOwner(ctx, baseID, table, []string{rowKey}, "nobody"))
+		assert.Error(t, api.AssignOwner(ctx, baseID, table, []string{rowKey, uuid.NewString()}, ""), "all records or none")
+		owner, _ = api.RecordOwner(ctx, baseID, table, rowKey)
+		assert.Equal(t, "a-1", owner, "a refused change leaves the owner")
+		require.NoError(t, api.AssignOwner(ctx, baseID, table, []string{rowKey}, ""))
+		owner, err = api.RecordOwner(ctx, baseID, table, rowKey)
+		require.NoError(t, err)
+		assert.Empty(t, owner)
+		_, err = api.RecordOwner(ctx, baseID, table, "999999")
+		assert.Error(t, err)
+		_, err = api.RecordOwner(ctx, uuid.NewString(), table, rowKey)
+		assert.Error(t, err, "a table of another base")
+
+		// Reading the owner of a table that never had one doesn't change the table
+		owner, err = api.RecordOwner(ctx, baseID, companies.Model.ID.String(), "1")
+		require.NoError(t, err)
+		assert.Empty(t, owner)
 	})
 }
