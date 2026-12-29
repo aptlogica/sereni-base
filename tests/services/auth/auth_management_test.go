@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"mime/multipart"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func setupAuthManagementService() (
@@ -435,6 +437,49 @@ func TestAuthManagement_ForgotPassword_Success(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "user@example.com", job.To)
 	assert.Contains(t, job.Body, "token=")
+	assertLinkLifetime(t, job, emailProvider.MemberResetTTL)
+}
+
+// assertLinkLifetime checks that the link's token and the email expire when the text of the email says
+func assertLinkLifetime(t *testing.T, job emailProvider.EmailJob, want time.Duration) {
+	t.Helper()
+	_, token, _ := strings.Cut(job.Body, "token=")
+	claims, err := helpers.DecodeJWT(token)
+	require.NoError(t, err)
+	assert.InDelta(t, want.Seconds(), claims["exp"].(float64)-claims["iat"].(float64), 1)
+	assert.WithinDuration(t, time.Now().Add(want), job.ExpiresAt, time.Minute)
+}
+
+func TestAuthManagement_ResendInvite(t *testing.T) {
+	setup := func(user tenant.User) (interfaces.AuthManagementService, *emailServiceMock, *emailProvider.EmailJob) {
+		service, userMgmt, _, resetSvc, _, _, emailTpl, emailSvc, _, _ := setupAuthManagementService()
+		userMgmt.GetUserByIDFn = func(context.Context, string, string) (tenant.User, error) { return user, nil }
+		resetSvc.CreateUserResetTokenFn = func(_ context.Context, req dto.UserResetTokenInsertion) (tenant.UserResetToken, error) {
+			return tenant.UserResetToken{Token: req.Token}, nil
+		}
+		emailTpl.PlatformInvitationBodyFn = func(_, _, resetLink string) emailProvider.EmailContent {
+			return emailProvider.EmailContent{Subject: "invite", Body: resetLink}
+		}
+		job := &emailProvider.EmailJob{}
+		emailSvc.EnqueueFn = func(j emailProvider.EmailJob) { *job = j }
+		return service, emailSvc, job
+	}
+	ctx, pending := context.Background(), tenant.User{ID: uuid.New(), Email: "new@example.com", Status: "pending"}
+
+	service, mail, job := setup(pending)
+	require.NoError(t, service.ResendInvite(ctx, appConstant.MasterDatabase, pending.ID.String(), "admin"))
+	assert.Equal(t, "new@example.com", job.To)
+	assert.Equal(t, pending.ID.String(), job.UserID)
+	assertLinkLifetime(t, *job, emailProvider.MemberInviteTTL)
+
+	mail.EnqueueErr = errors.New("no database")
+	assert.ErrorIs(t, service.ResendInvite(ctx, appConstant.MasterDatabase, pending.ID.String(), "admin"), app_errors.EmailNotQueued)
+
+	for _, u := range []tenant.User{{Status: "active", EmailVerified: true}, {Status: "deactivated"}, {Status: "pending", EmailVerified: true}} {
+		service, _, job := setup(u)
+		assert.ErrorIs(t, service.ResendInvite(ctx, appConstant.MasterDatabase, "u1", "admin"), app_errors.UserNotPending)
+		assert.Empty(t, job.To)
+	}
 }
 
 func TestAuthManagement_ForgotPassword_Invalid(t *testing.T) {

@@ -9,8 +9,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -53,48 +51,6 @@ func ValidateColumnName() gin.HandlerFunc {
 func RequestSizeLimit(maxSize int64) gin.HandlerFunc {
 	return gin.HandlerFunc(func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxSize)
-		c.Next()
-	})
-}
-
-// RateLimiter provides basic rate limiting
-func RateLimiter(requestsPerMinute int) gin.HandlerFunc {
-	// This is a simple in-memory rate limiter
-	// For production, consider using external rate limiting solutions
-	clients := make(map[string][]int64)
-	var mu sync.Mutex
-
-	return gin.HandlerFunc(func(c *gin.Context) {
-		clientIP := c.ClientIP()
-		// now := gin.H{"timestamp": nil}["timestamp"].(int64)
-		now := time.Now().Unix()
-		mu.Lock()
-		if requests, exists := clients[clientIP]; exists {
-			// Remove old requests (older than 1 minute)
-			var validRequests []int64
-			for _, timestamp := range requests {
-				if now-timestamp < 60 {
-					validRequests = append(validRequests, timestamp)
-				}
-			}
-
-			if len(validRequests) >= requestsPerMinute {
-				clients[clientIP] = validRequests
-				mu.Unlock()
-				c.JSON(http.StatusTooManyRequests, gin.H{
-					"error": "Rate limit exceeded",
-				})
-				c.Abort()
-				return
-			}
-
-			validRequests = append(validRequests, now)
-			clients[clientIP] = validRequests
-		} else {
-			clients[clientIP] = []int64{now}
-		}
-		mu.Unlock()
-
 		c.Next()
 	})
 }

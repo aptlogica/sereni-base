@@ -42,19 +42,19 @@ func TestFindFuzzyDuplicates_EmptyInput(t *testing.T) {
 
 func TestFindFuzzyDuplicates_NoMatches(t *testing.T) {
 	rows := []map[string]interface{}{
-		{"id": "a", "name": "apple"},
-		{"id": "b", "name": "zucchini"},
-		{"id": "c", "name": "kiwi"},
+		{services.DataToolRowKeyField: "a", "name": "apple"},
+		{services.DataToolRowKeyField: "b", "name": "zucchini"},
+		{services.DataToolRowKeyField: "c", "name": "kiwi"},
 	}
 	assert.Empty(t, services.FindFuzzyDuplicates(rows, []string{"name"}, "keep_first", 0.8))
 }
 
 func TestFindFuzzyDuplicates_KeepRules(t *testing.T) {
 	rows := []map[string]interface{}{
-		{"id": 1, "name": "John Smith", "last_modified_time": "2024-01-01"},
-		{"id": 2, "name": "Jon Smith", "last_modified_time": "2024-03-01"},
-		{"id": 3, "name": "john smith", "last_modified_time": "2024-02-01"},
-		{"id": 4, "name": "Completely Different", "last_modified_time": "2024-01-01"},
+		{services.DataToolRowKeyField: 1, "name": "John Smith", "last_modified_time": "2024-01-01"},
+		{services.DataToolRowKeyField: 2, "name": "Jon Smith", "last_modified_time": "2024-03-01"},
+		{services.DataToolRowKeyField: 3, "name": "john smith", "last_modified_time": "2024-02-01"},
+		{services.DataToolRowKeyField: 4, "name": "Completely Different", "last_modified_time": "2024-01-01"},
 	}
 	cols := []string{"name"}
 
@@ -75,8 +75,8 @@ func TestFindFuzzyDuplicates_KeepRules(t *testing.T) {
 
 	t.Run("keep_latest_updated ties fall back to id order", func(t *testing.T) {
 		tied := []map[string]interface{}{
-			{"id": 5, "name": "same", "last_modified_time": "2024-01-01"},
-			{"id": 4, "name": "same", "last_modified_time": "2024-01-01"},
+			{services.DataToolRowKeyField: 5, "name": "same", "last_modified_time": "2024-01-01"},
+			{services.DataToolRowKeyField: 4, "name": "same", "last_modified_time": "2024-01-01"},
 		}
 		got := services.FindFuzzyDuplicates(tied, cols, "keep_latest_updated", 0.8)
 		assert.Equal(t, []interface{}{5}, got)
@@ -86,7 +86,7 @@ func TestFindFuzzyDuplicates_KeepRules(t *testing.T) {
 func TestFindFuzzyDuplicates_IDTypes(t *testing.T) {
 	cols := []string{"name"}
 	mk := func(a, b interface{}) []map[string]interface{} {
-		return []map[string]interface{}{{"id": a, "name": "dup"}, {"id": b, "name": "dup"}}
+		return []map[string]interface{}{{services.DataToolRowKeyField: a, "name": "dup"}, {services.DataToolRowKeyField: b, "name": "dup"}}
 	}
 
 	assert.Equal(t, []interface{}{int64(2)}, services.FindFuzzyDuplicates(mk(int64(1), int64(2)), cols, "keep_first", 0.8))
@@ -110,12 +110,12 @@ func TestFindFuzzyDuplicates_IDTypes(t *testing.T) {
 func TestFindFuzzyDuplicates_EmptyAndNilValues(t *testing.T) {
 	cols := []string{"name"}
 	rows := []map[string]interface{}{
-		{"id": 1, "name": nil},
-		{"id": 2, "name": ""},
-		{"id": 3, "name": "   "},
-		{"id": 4},
-		{"id": 5, "name": "real"},
-		{"id": 6, "name": "real"},
+		{services.DataToolRowKeyField: 1, "name": nil},
+		{services.DataToolRowKeyField: 2, "name": ""},
+		{services.DataToolRowKeyField: 3, "name": "   "},
+		{services.DataToolRowKeyField: 4},
+		{services.DataToolRowKeyField: 5, "name": "real"},
+		{services.DataToolRowKeyField: 6, "name": "real"},
 	}
 	// blank rows never match each other or anything else
 	assert.Equal(t, []interface{}{6}, services.FindFuzzyDuplicates(rows, cols, "keep_first", 0.8))
@@ -124,12 +124,12 @@ func TestFindFuzzyDuplicates_EmptyAndNilValues(t *testing.T) {
 func TestFindFuzzyDuplicates_MultipleColumns(t *testing.T) {
 	cols := []string{"first", "last"}
 	rows := []map[string]interface{}{
-		{"id": 1, "first": "Alice", "last": "Johnson"},
-		{"id": 2, "first": "Alice", "last": "Johnsen"},
-		{"id": 3, "first": "Alice", "last": "Zimmerman"}, // same first, different last
-		{"id": 4, "first": "Alice", "last": nil},         // one side empty never matches a filled value
-		{"id": 5, "first": "Bob", "last": nil},
-		{"id": 6, "first": "Bob", "last": ""}, // both empty counts as equal
+		{services.DataToolRowKeyField: 1, "first": "Alice", "last": "Johnson"},
+		{services.DataToolRowKeyField: 2, "first": "Alice", "last": "Johnsen"},
+		{services.DataToolRowKeyField: 3, "first": "Alice", "last": "Zimmerman"}, // same first, different last
+		{services.DataToolRowKeyField: 4, "first": "Alice", "last": nil},         // one side empty never matches a filled value
+		{services.DataToolRowKeyField: 5, "first": "Bob", "last": nil},
+		{services.DataToolRowKeyField: 6, "first": "Bob", "last": ""}, // both empty counts as equal
 	}
 	got := services.FindFuzzyDuplicates(rows, cols, "keep_first", 0.8)
 	assert.ElementsMatch(t, []interface{}{2, 6}, got)
@@ -138,9 +138,9 @@ func TestFindFuzzyDuplicates_MultipleColumns(t *testing.T) {
 func TestFindFuzzyDuplicates_TransitiveGrouping(t *testing.T) {
 	// a~b and b~c but a and c alone are below the threshold; union-find still groups all three
 	rows := []map[string]interface{}{
-		{"id": 1, "name": "abcdefghij"},
-		{"id": 2, "name": "abcdefghxx"},
-		{"id": 3, "name": "abcdefxxxx"},
+		{services.DataToolRowKeyField: 1, "name": "abcdefghij"},
+		{services.DataToolRowKeyField: 2, "name": "abcdefghxx"},
+		{services.DataToolRowKeyField: 3, "name": "abcdefxxxx"},
 	}
 	got := services.FindFuzzyDuplicates(rows, []string{"name"}, "keep_first", 0.8)
 	assert.ElementsMatch(t, []interface{}{2, 3}, got)
@@ -148,8 +148,8 @@ func TestFindFuzzyDuplicates_TransitiveGrouping(t *testing.T) {
 
 func TestFindFuzzyDuplicates_LengthPruning(t *testing.T) {
 	rows := []map[string]interface{}{
-		{"id": 1, "name": "a"},
-		{"id": 2, "name": "aaaaaaaaaaaaaaaaaaaa"},
+		{services.DataToolRowKeyField: 1, "name": "a"},
+		{services.DataToolRowKeyField: 2, "name": "aaaaaaaaaaaaaaaaaaaa"},
 	}
 	assert.Empty(t, services.FindFuzzyDuplicates(rows, []string{"name"}, "keep_first", 0.9))
 	// a threshold at or below the order-independent floor never prunes by length
@@ -160,14 +160,14 @@ func TestFindFuzzyDuplicates_LengthPruning(t *testing.T) {
 func TestFindFuzzyDuplicates_ValueTypes(t *testing.T) {
 	ts := time.Date(2024, 5, 6, 7, 8, 9, 0, time.UTC)
 	rows := []map[string]interface{}{
-		{"id": 1, "v": 1500000.0},
-		{"id": 2, "v": "1500000"},
-		{"id": 3, "v": float32(2.5)},
-		{"id": 4, "v": "2.5"},
-		{"id": 5, "v": ts},
-		{"id": 6, "v": ts.Format(time.RFC3339Nano)},
-		{"id": 7, "v": 42},
-		{"id": 8, "v": "42"},
+		{services.DataToolRowKeyField: 1, "v": 1500000.0},
+		{services.DataToolRowKeyField: 2, "v": "1500000"},
+		{services.DataToolRowKeyField: 3, "v": float32(2.5)},
+		{services.DataToolRowKeyField: 4, "v": "2.5"},
+		{services.DataToolRowKeyField: 5, "v": ts},
+		{services.DataToolRowKeyField: 6, "v": ts.Format(time.RFC3339Nano)},
+		{services.DataToolRowKeyField: 7, "v": 42},
+		{services.DataToolRowKeyField: 8, "v": "42"},
 	}
 	got := services.FindFuzzyDuplicates(rows, []string{"v"}, "keep_first", 0.9)
 	assert.ElementsMatch(t, []interface{}{2, 4, 6, 8}, got)
@@ -176,10 +176,10 @@ func TestFindFuzzyDuplicates_ValueTypes(t *testing.T) {
 func TestFindFuzzyDuplicates_ManyRowsParallel(t *testing.T) {
 	rows := make([]map[string]interface{}, 0, 200)
 	for i := 0; i < 100; i++ {
-		rows = append(rows, map[string]interface{}{"id": i * 2, "name": "duplicated value"})
+		rows = append(rows, map[string]interface{}{services.DataToolRowKeyField: i * 2, "name": "duplicated value"})
 	}
 	for i := 0; i < 100; i++ {
-		rows = append(rows, map[string]interface{}{"id": i*2 + 1, "name": "duplicated value"})
+		rows = append(rows, map[string]interface{}{services.DataToolRowKeyField: i*2 + 1, "name": "duplicated value"})
 	}
 	got := services.FindFuzzyDuplicates(rows, []string{"name"}, "keep_first", 0.8)
 	assert.Len(t, got, 199)

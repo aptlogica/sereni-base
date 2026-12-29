@@ -122,6 +122,7 @@ func (s *StubWorkspaceMemberService) UpdateWorkspaceMemberBases(ctx context.Cont
 type StubBaseManagementService struct {
 	CreateBaseFn            func(ctx context.Context, req dto.CreateBaseRequest, schemaName string, userId string) (tenant.Base, error)
 	GetAllBasesWithAccessFn func(ctx context.Context, schemaName string, workspaceMemberData *tenant.WorkspaceMember) ([]tenant.Base, error)
+	DeleteBaseFn            func(ctx context.Context, schemaName string, id string) error
 	GetBasesByWorkspaceFn   func(ctx context.Context, schemaName string, workspaceID string) ([]tenant.Base, error)
 	GetBaseByIDFn           func(ctx context.Context, schemaName string, id string) (tenant.Base, error)
 	UpdateBaseFn            func(ctx context.Context, schemaName string, id string, req dto.BaseUpdate, userId string, fileHeader *multipart.FileHeader, removeImage string) (tenant.Base, error)
@@ -158,6 +159,9 @@ func (s *StubBaseManagementService) UpdateBase(ctx context.Context, schemaName s
 	return tenant.Base{}, nil
 }
 func (s *StubBaseManagementService) DeleteBase(ctx context.Context, schemaName string, id string) error {
+	if s.DeleteBaseFn != nil {
+		return s.DeleteBaseFn(ctx, schemaName, id)
+	}
 	return nil
 }
 func (s *StubBaseManagementService) GetTablesByBaseId(ctx context.Context, schemaName string, baseID string) ([]dto.TableResponse, error) {

@@ -23,6 +23,8 @@ type AuthManagementService interface {
 
 	// crud user
 	AddUser(ctx context.Context, schema string, userData dto.AddUserRequest, reqBy string) (tenant.User, error)
+	// ResendInvite emails a new invitation link to a member who hasn't accepted yet
+	ResendInvite(ctx context.Context, schema string, userID string, reqBy string) error
 	EditUser(ctx context.Context, schema string, userData dto.EditUserRequest, reqBy string) (dto.UserResponse, error)
 	RemoveUser(ctx context.Context, schema string, userID string, reqBy string) error
 	DeleteUserCompletely(ctx context.Context, schema string, userID string, reqBy string) error

@@ -137,7 +137,8 @@ func (s *tableConstraintService) Create(ctx context.Context, schemaName string, 
 
 	id := uuid.New()
 	name := constraintName(model.Alias, id)
-	if _, err := s.repo.SchemaService.AddUniqueConstraint(ctx, table, dbModels.AddUniqueConstraintRequest{Name: name, Columns: columnNames(keyColumns)}); err != nil {
+	// In a transaction with ddlLimits: building the unique index scans the table under a lock
+	if err := s.repo.SchemaService.ApplySQL(ctx, withDDLLimits(addUniqueSQL(table, name, keyColumns))...); err != nil {
 		return dto.TableConstraintResponse{}, constraintError(duplicateMessage(keyColumns), err)
 	}
 
@@ -200,7 +201,7 @@ func (s *tableConstraintService) Update(ctx context.Context, schemaName, id stri
 			return dto.TableConstraintResponse{}, err
 		}
 		// Drop and re-add in one transaction, so a failure keeps the old key
-		if err := s.repo.SchemaService.ApplySQL(ctx, dropConstraintSQL(table, existing.ConstraintName), addUniqueSQL(table, existing.ConstraintName, keyColumns)); err != nil {
+		if err := s.repo.SchemaService.ApplySQL(ctx, withDDLLimits(dropConstraintSQL(table, existing.ConstraintName), addUniqueSQL(table, existing.ConstraintName, keyColumns))...); err != nil {
 			return dto.TableConstraintResponse{}, constraintError(duplicateMessage(keyColumns), err)
 		}
 	}
@@ -375,6 +376,9 @@ func (s *tableConstraintService) installedConstraints(ctx context.Context, table
 // since the check) is reported with onDuplicate; other failures carry Postgres' message.
 func constraintError(onDuplicate string, err error) error {
 	logger.Get().Error().Err(err).Msg("failed to apply table constraint")
+	if timedOut := ddlTimeoutError(app_errors.ConstraintFailed, err); timedOut != nil {
+		return timedOut
+	}
 	if _, _, duplicate := app_errors.UniqueViolation(err); duplicate {
 		return app_errors.WithMessage(app_errors.ConstraintDuplicateValues, onDuplicate)
 	}

@@ -92,7 +92,7 @@ type RecordsResponse struct {
 type InsertRowDataRequest struct {
 	ModelID  string       `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
 	ColumnId string       `json:"column_id,omitempty" example:"col-123"`
-	RowId    int          `json:"row_id,omitempty" example:"1"`
+	RowId    string       `json:"row_id,omitempty" example:"0190f1a2-7b3c-7d4e-8f50-123456789abc"`
 	Value    *interface{} `json:"value"`
 	// Values by column ID; saved together with column_id/value in one statement
 	Values    map[string]interface{} `json:"values,omitempty"`
@@ -108,26 +108,26 @@ type CreateRowOrBulkInsertRequest struct {
 
 type UpdateRowRequest struct {
 	ModelID   string                 `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
-	RowId     int                    `json:"row_id" binding:"required" example:"1"`
+	RowId     string                 `json:"row_id" binding:"required" example:"0190f1a2-7b3c-7d4e-8f50-123456789abc"`
 	Values    map[string]interface{} `json:"values" binding:"required"`
 	UpdatedBy string                 `json:"last_modified_by,omitempty"`
 }
 
 type DeleteRowDataRequest struct {
 	ModelID string `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
-	RowId   int    `json:"row_id" binding:"required" example:"1"`
+	RowId   string `json:"row_id" binding:"required" example:"0190f1a2-7b3c-7d4e-8f50-123456789abc"`
 }
 
 type BulkDeleteRowsRequest struct {
-	ModelID string `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
-	RowIds  []int  `json:"row_ids" binding:"required,min=1"`
+	ModelID string   `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
+	RowIds  []string `json:"row_ids" binding:"required,min=1,dive,required"`
 }
 
 type UpdateRowDataLinksRequest struct {
 	ModelID     string `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
 	ColumnId    string `json:"column_id" binding:"required" example:"col-123"`
-	SourceRowId int    `json:"source_row_id" binding:"required" example:"1"`
-	TargetRowId int    `json:"target_row_id" binding:"required" example:"2"`
+	SourceRowId string `json:"source_row_id" binding:"required" example:"0190f1a2-7b3c-7d4e-8f50-123456789abc"`
+	TargetRowId string `json:"target_row_id" binding:"required" example:"0190f1a2-7b3c-7d4e-8f50-123456789abd"`
 	Action      string `json:"action" binding:"required,oneof=link unlink" example:"link"`
 	UpdatedBy   string `json:"last_modified_by,omitempty"`
 }
@@ -135,13 +135,13 @@ type UpdateRowDataLinksRequest struct {
 type AddAttachmentRequest struct {
 	ModelID  string `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
 	ColumnId string `json:"column_id" binding:"required" example:"col-123"`
-	RowId    int    `json:"row_id" binding:"required" example:"1"`
+	RowId    string `json:"row_id" binding:"required" example:"0190f1a2-7b3c-7d4e-8f50-123456789abc"`
 }
 
 type UpdateAttachmentRequest struct {
 	ModelID  string      `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
 	ColumnId string      `json:"column_id" binding:"required" example:"col-123"`
-	RowId    int         `json:"row_id" binding:"required" example:"1"`
+	RowId    string      `json:"row_id" binding:"required" example:"0190f1a2-7b3c-7d4e-8f50-123456789abc"`
 	AssetId  string      `json:"asset_id" binding:"required" example:"asset-456"`
 	Content  AssetUpdate `json:"content" binding:"required" example:"{\"file_name\": \"document.pdf\", \"file_size\": 102400, \"file_type\": \"application/pdf\"}"`
 }
@@ -149,7 +149,7 @@ type UpdateAttachmentRequest struct {
 type RemoveAttachmentsRequest struct {
 	ModelID     string   `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
 	ColumnId    string   `json:"column_id" binding:"required" example:"col-123"`
-	RowId       int      `json:"row_id" binding:"required" example:"1"`
+	RowId       string   `json:"row_id" binding:"required" example:"0190f1a2-7b3c-7d4e-8f50-123456789abc"`
 	Attachments []string `json:"attachments" binding:"required" example:"asset-456"`
 }
 
@@ -368,13 +368,13 @@ type ColumnSplitResponse struct {
 }
 
 type FuzzyDuplicatesRequest struct {
-	ModelID            string            `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
-	Columns            []string          `json:"columns" binding:"required,min=1,dive,required" example:"col-123"`
-	Threshold          string            `json:"threshold" binding:"required,oneof=low medium high" example:"medium"`
-	Duplicate          string            `json:"duplicate" binding:"required,oneof=remove_row remove_duplicates" example:"remove_row"`
-	KeepRule           string            `json:"keep_rule" binding:"required,oneof=keep_first keep_last keep_latest_updated" example:"keep_first"`
-	DeduplicationMode  string            `json:"deduplication_mode,omitempty" binding:"omitempty,oneof=automatic manual" example:"automatic"`
-	RowActions         map[string]string `json:"row_actions,omitempty"`
+	ModelID           string            `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
+	Columns           []string          `json:"columns" binding:"required,min=1,dive,required" example:"col-123"`
+	Threshold         string            `json:"threshold" binding:"required,oneof=low medium high" example:"medium"`
+	Duplicate         string            `json:"duplicate" binding:"required,oneof=remove_row remove_duplicates" example:"remove_row"`
+	KeepRule          string            `json:"keep_rule" binding:"required,oneof=keep_first keep_last keep_latest_updated" example:"keep_first"`
+	DeduplicationMode string            `json:"deduplication_mode,omitempty" binding:"omitempty,oneof=automatic manual" example:"automatic"`
+	RowActions        map[string]string `json:"row_actions,omitempty"`
 }
 
 type FuzzyDuplicatesResponse struct {

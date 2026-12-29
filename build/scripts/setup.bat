@@ -128,11 +128,19 @@ REM Create a temporary file with all default environment variables
     echo EMAIL_HOST=0.0.0.0
     echo EMAIL_PORT=8082
     echo EMAIL_ALLOWED_ORIGIN=http://localhost:8080,http://localhost:5050,http://serenibase:8080,http://base-ui:5050
-    echo EMAIL_SMTP_HOST=mailhog
-    echo EMAIL_SMTP_PORT=1025
+    echo EMAIL_SMTP_HOST=smtp.gmail.com
+    echo EMAIL_SMTP_PORT=587
     echo EMAIL_SMTP_USERNAME=
     echo EMAIL_SMTP_PASSWORD=
-    echo EMAIL_FROM_EMAIL=test@example.com
+    echo # Connection security: starttls ^(port 587^) or implicit ^(port 465^)
+    echo EMAIL_SMTP_TLS_MODE=starttls
+    echo EMAIL_FROM_EMAIL=
+    echo # Sender name of emails that don't set their own, e.g. SereniBase
+    echo EMAIL_FROM_NAME=
+    echo # Shared by serenibase and email-service. Setup generates it
+    echo EMAIL_API_KEY=
+    echo # Database of the email queue; empty: the main one
+    echo EMAIL_OUTBOX_DATABASE_URL=
     echo.
     echo # ┌──────────────────────────────────────────────────────────────────────────────┐
     echo # │                           📁 STORAGE CONFIGURATION                            │
@@ -154,6 +162,16 @@ REM Create a temporary file with all default environment variables
     echo RUSTFS_BUCKET=serenibase
     echo RUSTFS_USE_SSL=false
     echo STORAGE_ALLOWED_ORIGINS=http://localhost:8080,http://localhost:5050,http://serenibase:8080,http://base-ui:5050
+    echo # Shared by serenibase and the storage service. Setup generates it; make one by hand with: openssl rand -hex 32
+    echo STORAGE_API_KEY=
+    echo # Largest file the storage service takes in bytes. Exports of a whole base go there too, so keep it large.
+    echo STORAGE_MAX_UPLOAD_SIZE_BYTES=1073741824
+    echo # Signs the links browsers load files with. Setup generates it. Changing it ends the links already given out.
+    echo FILE_LINK_SECRET=
+    echo # Address of serenibase as browsers reach it, used in file links: the same host as BASEUI_VITE_API_BASE_URL
+    echo FILE_PUBLIC_URL=http://localhost:8080
+    echo # Page of the web app that the export-ready email links to; %%s is the export's ID
+    echo TRANSFER_DOWNLOAD_URL=http://localhost:5050/exports/%%s
     echo.
     echo # ┌──────────────────────────────────────────────────────────────────────────────┐
     echo # │                           🦠 ANTIVIRUS CONFIGURATION                          │
@@ -168,6 +186,53 @@ REM Create a temporary file with all default environment variables
     echo ANTIVIRUS_CLAMAV_ADDRESS=clamav:3310
     echo ANTIVIRUS_CLAMAV_TIMEOUT_SECONDS=30
     echo ANTIVIRUS_MAX_UPLOAD_SIZE_MB=32
+    echo.
+    echo # ------------------------------------------------------------------------------
+    echo #                           LOG SERVICE CONFIGURATION
+    echo # ------------------------------------------------------------------------------
+    echo.
+    echo LOG_SERVICE_URL=http://sereni-log:8089/api/v1
+    echo LOG_SERVICE_API_KEY=
+    echo.
+    echo LOGSERVICE_HOST=0.0.0.0
+    echo LOGSERVICE_PORT=8089
+    echo LOGSERVICE_GRPC_PORT=9090
+    echo LOGSERVICE_GIN_MODE=release
+    echo LOGSERVICE_LOG_LEVEL=info
+    echo LOGSERVICE_PROVIDER=loki
+    echo LOGSERVICE_LOKI_URL=http://loki:3100
+    echo LOGSERVICE_LOKI_TENANT_ID=
+    echo LOGSERVICE_LOKI_TIMEOUT_SECONDS=10
+    echo LOGSERVICE_API_KEY=
+    echo LOGSERVICE_CORS_ALLOWED_ORIGINS=
+    echo LOGSERVICE_CORS_ALLOWED_METHODS=GET,POST,OPTIONS
+    echo LOGSERVICE_CORS_ALLOWED_HEADERS=Origin,Content-Type,X-API-Key
+    echo LOGSERVICE_RETENTION=14d
+    echo LOGSERVICE_MAX_ENTRY_BYTES=32768
+    echo LOGSERVICE_MAX_REQUEST_BYTES=4194304
+    echo LOGSERVICE_ALLOWED_LABELS=env
+    echo.
+
+    echo # ------------------------------------------------------------------------------
+    echo #                 APP LOGIN - SERENI-AUTH - for the Developer section
+    echo # ------------------------------------------------------------------------------
+    echo # sereni-base calls sereni-auth here when run with go run. In docker-compose.all.yaml
+    echo # the serenibase container uses SERENI_AUTH_INTERNAL_URL instead. Empty URL: app login is off.
+    echo SERENI_AUTH_SVC_URL=http://localhost:8091
+    echo SERENI_AUTH_INTERNAL_URL=http://sereni-auth:8081
+    echo SERENI_AUTH_TIMEOUT=2s
+    echo # The sereni-auth stack in services/sereni-auth: Auth, Keycloak 26.8.2 and its own Postgres.
+    echo SERENI_AUTH_PORT=8091
+    echo SERENI_AUTH_KEYCLOAK_CONSOLE_PORT=8281
+    echo SERENI_AUTH_KEYCLOAK_ADMIN_USER=admin
+    echo # Secrets: setup fills them in once with build/scripts/sereni-auth-secrets. Do not change them later:
+    echo # the passwords are fixed when the sereni_auth_postgres_data volume is first created.
+    echo SERENI_AUTH_SERVICE_CREDENTIAL=
+    echo SERENI_AUTH_KEYCLOAK_CLIENT_SECRET=
+    echo SERENI_AUTH_KEYCLOAK_ADMIN_PASSWORD=
+    echo SERENI_AUTH_DB_ROOT_PASSWORD=
+    echo SERENI_AUTH_DB_PASSWORD=
+    echo SERENI_AUTH_KEYCLOAK_DB_PASSWORD=
     echo.
     echo # ┌──────────────────────────────────────────────────────────────────────────────┐
     echo # │                           🎨 FRONTEND CONFIGURATION                           │
@@ -308,69 +373,52 @@ REM Update JWT secret in .env
 powershell -Command "(Get-Content '.env') -replace '^AUTH_JWT_SECRET=.*', 'AUTH_JWT_SECRET=%AUTH_JWT_SECRET%' | Set-Content '.env'"
 echo [OK] JWT Secret configured
 
+REM App login - SERENI-AUTH: generate its stack's secrets once; existing values are kept
+powershell -NoProfile -ExecutionPolicy Bypass -File build\scripts\sereni-auth-secrets.ps1 -EnvPath .env
+
 echo.
 echo ========================================================================
 echo                      EMAIL CONFIGURATION
 echo ========================================================================
 echo.
-echo Choose email configuration:
-echo   1. MailHog (Local testing - recommended for development)
-echo   2. Custom SMTP (Gmail, SendGrid, etc.)
+echo Enter SMTP email configuration (Gmail, SendGrid, etc.^):
 echo.
 
-set /p EMAIL_CHOICE="Enter choice [1]: "
-if "!EMAIL_CHOICE!"=="" set EMAIL_CHOICE=1
+set EMAIL_SMTP_HOST=
+set EMAIL_SMTP_PORT=
+set EMAIL_SMTP_USERNAME=
+set EMAIL_SMTP_PASSWORD=
+set EMAIL_FROM_EMAIL=
 
-if "!EMAIL_CHOICE!"=="1" (
-    echo [OK] Configuring MailHog for email testing...
-    set EMAIL_SMTP_HOST=mailhog
-    set EMAIL_SMTP_PORT=1025
-    set EMAIL_SMTP_USERNAME=
-    set EMAIL_SMTP_PASSWORD=
-    set EMAIL_FROM_EMAIL=test@example.com
-    echo.
-    echo [OK] MailHog configured successfully!
-    echo   - SMTP Server: mailhog:1025
-    echo   - Web UI: http://localhost:8025
-    echo   - All emails will be caught by MailHog (no real emails sent^)
-    echo.
-    goto UPDATE_EMAIL_ENV
-)
-
-echo.
-echo Enter SMTP email configuration:
-echo.
-
-set /p EMAIL_SMTP_HOST="SMTP Host [your_email_host]: "
-if "!EMAIL_SMTP_HOST!"=="" set EMAIL_SMTP_HOST=your_email_host
+set /p EMAIL_SMTP_HOST="SMTP Host [smtp.gmail.com]: "
+if "!EMAIL_SMTP_HOST!"=="" set EMAIL_SMTP_HOST=smtp.gmail.com
 
 set /p EMAIL_SMTP_PORT="SMTP Port [587]: "
 if "!EMAIL_SMTP_PORT!"=="" set EMAIL_SMTP_PORT=587
+set EMAIL_SMTP_TLS_MODE=starttls
+if "!EMAIL_SMTP_PORT!"=="465" set EMAIL_SMTP_TLS_MODE=implicit
 
 set /p EMAIL_SMTP_USERNAME="SMTP Username (email): "
 if "!EMAIL_SMTP_USERNAME!"=="" (
-    echo [WARNING] Email username not provided. Switching to MailHog for testing.
-    set EMAIL_SMTP_HOST=mailhog
-    set EMAIL_SMTP_PORT=1025
-    set EMAIL_SMTP_USERNAME=
-    set EMAIL_SMTP_PASSWORD=
-    set EMAIL_FROM_EMAIL=test@example.com
-    goto UPDATE_EMAIL_ENV
+    echo [ERROR] SMTP username is required
+    pause
+    exit /b 1
 )
 
 set /p EMAIL_SMTP_PASSWORD="SMTP Password (app password): "
 if "!EMAIL_SMTP_PASSWORD!"=="" (
-    echo [WARNING] Email password not provided. Email features will not work.
-    set EMAIL_SMTP_PASSWORD=your_app_password
+    echo [ERROR] SMTP password is required
+    pause
+    exit /b 1
 )
 
 set /p EMAIL_FROM_EMAIL="From Email [!EMAIL_SMTP_USERNAME!]: "
 if "!EMAIL_FROM_EMAIL!"=="" set EMAIL_FROM_EMAIL=!EMAIL_SMTP_USERNAME!
 
-:UPDATE_EMAIL_ENV
 REM Update email configuration in .env
 powershell -Command "(Get-Content '.env') -replace '^EMAIL_SMTP_HOST=.*', 'EMAIL_SMTP_HOST=%EMAIL_SMTP_HOST%' | Set-Content '.env'"
 powershell -Command "(Get-Content '.env') -replace '^EMAIL_SMTP_PORT=.*', 'EMAIL_SMTP_PORT=%EMAIL_SMTP_PORT%' | Set-Content '.env'"
+powershell -Command "(Get-Content '.env') -replace '^EMAIL_SMTP_TLS_MODE=.*', 'EMAIL_SMTP_TLS_MODE=%EMAIL_SMTP_TLS_MODE%' | Set-Content '.env'"
 powershell -Command "(Get-Content '.env') -replace '^EMAIL_SMTP_USERNAME=.*', 'EMAIL_SMTP_USERNAME=%EMAIL_SMTP_USERNAME%' | Set-Content '.env'"
 powershell -Command "(Get-Content '.env') -replace '^EMAIL_SMTP_PASSWORD=.*', 'EMAIL_SMTP_PASSWORD=%EMAIL_SMTP_PASSWORD%' | Set-Content '.env'"
 powershell -Command "(Get-Content '.env') -replace '^EMAIL_FROM_EMAIL=.*', 'EMAIL_FROM_EMAIL=%EMAIL_FROM_EMAIL%' | Set-Content '.env'"
@@ -526,10 +574,13 @@ powershell -NoProfile -Command "$content = Get-Content '.env' -Raw; if ($content
 powershell -NoProfile -Command "$content = Get-Content '.env' -Raw; if ($content -match '(?m)^CORS_ALLOWED_ORIGINS=') { $content = $content -replace '(?m)^CORS_ALLOWED_ORIGINS=.*$', 'CORS_ALLOWED_ORIGINS=http://localhost:5050,http://127.0.0.1:5050,http://%PUBLIC_HOST%:5050,http://base-ui:5050,http://serenibase:8080' } else { $content += \"`r`nCORS_ALLOWED_ORIGINS=http://localhost:5050,http://127.0.0.1:5050,http://%PUBLIC_HOST%:5050,http://base-ui:5050,http://serenibase:8080\" }; Set-Content '.env' -Value $content -NoNewline"
 powershell -NoProfile -Command "$content = Get-Content '.env' -Raw; if ($content -match '(?m)^STORAGE_SERVER_IP=') { $content = $content -replace '(?m)^STORAGE_SERVER_IP=.*$', 'STORAGE_SERVER_IP=%PUBLIC_HOST%' } else { $content += \"`r`nSTORAGE_SERVER_IP=%PUBLIC_HOST%\" }; Set-Content '.env' -Value $content -NoNewline"
 powershell -NoProfile -Command "$content = Get-Content '.env' -Raw; if ($content -match '(?m)^AUTH_RESET_PASSWORD_URL=') { $content = $content -replace '(?m)^AUTH_RESET_PASSWORD_URL=.*$', 'AUTH_RESET_PASSWORD_URL=http://%PUBLIC_HOST%:5050/reset-password?token=%%s' } else { $content += \"`r`nAUTH_RESET_PASSWORD_URL=http://%PUBLIC_HOST%:5050/reset-password?token=%%s\" }; Set-Content '.env' -Value $content -NoNewline"
+powershell -NoProfile -Command "$content = Get-Content '.env' -Raw; if ($content -match '(?m)^FILE_PUBLIC_URL=') { $content = $content -replace '(?m)^FILE_PUBLIC_URL=.*$', 'FILE_PUBLIC_URL=http://%PUBLIC_HOST%:8080' } else { $content += \"`r`nFILE_PUBLIC_URL=http://%PUBLIC_HOST%:8080\" }; Set-Content '.env' -Value $content -NoNewline"
+powershell -NoProfile -Command "$content = Get-Content '.env' -Raw; if ($content -match '(?m)^TRANSFER_DOWNLOAD_URL=') { $content = $content -replace '(?m)^TRANSFER_DOWNLOAD_URL=.*$', 'TRANSFER_DOWNLOAD_URL=http://%PUBLIC_HOST%:5050/exports/%%s' } else { $content += \"`r`nTRANSFER_DOWNLOAD_URL=http://%PUBLIC_HOST%:5050/exports/%%s\" }; Set-Content '.env' -Value $content -NoNewline"
 echo [OK] Configured PUBLIC_HOST
 echo [OK] Configured SERVER_IP
 echo [OK] Configured BASEUI_VITE_API_BASE_URL
 echo [OK] Configured AUTH_RESET_PASSWORD_URL
+echo [OK] Configured FILE_PUBLIC_URL and TRANSFER_DOWNLOAD_URL
 
 echo.
 echo ========================================================================
@@ -599,7 +650,7 @@ echo.
 echo Access your application at:
 echo   Frontend:  http://%PUBLIC_HOST%:5050
 echo   Backend:   http://%PUBLIC_HOST%:8080
-echo   RustFS:     http://%PUBLIC_HOST%:9001
+echo   RustFS:     http://localhost:9001 on this machine only
 echo.
 echo Default admin credentials:
 echo   Email:    %OWNER_EMAIL%

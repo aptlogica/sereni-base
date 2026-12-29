@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/utils/response/constants"
 )
 
@@ -24,5 +25,15 @@ func TestMapErrorUsesErrorsIs(t *testing.T) {
 		if code != entry.Code {
 			t.Fatalf("expected code %s for wrapped error %v, got %s", entry.Code, entry.Err, code)
 		}
+	}
+}
+
+// TestRowIDInvalidMapsToRowIdInvalid ensures a malformed row id is reported as the row id error (400), also when wrapped.
+func TestRowIDInvalidMapsToRowIdInvalid(t *testing.T) {
+	if got := constants.MapError(app_errors.RowIDInvalid); got != constants.TableError.RowIdInvalid {
+		t.Fatalf("MapError(RowIDInvalid) = %s, want %s", got, constants.TableError.RowIdInvalid)
+	}
+	if got := constants.MapError(fmt.Errorf("wrap: %w", app_errors.RowIDInvalid)); got != constants.TableError.RowIdInvalid {
+		t.Fatalf("MapError(wrapped RowIDInvalid) = %s, want %s", got, constants.TableError.RowIdInvalid)
 	}
 }

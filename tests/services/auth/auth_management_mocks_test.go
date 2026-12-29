@@ -2,12 +2,12 @@ package auth_test
 
 import (
 	"context"
-	"mime/multipart"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	authProviderInterface "github.com/aptlogica/sereni-base/internal/providers/auth"
 	emailProvider "github.com/aptlogica/sereni-base/internal/providers/email"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
+	"mime/multipart"
 	"time"
 
 	"github.com/google/uuid"
@@ -428,16 +428,22 @@ func (m *emailTemplateServiceMock) WorkspaceAccessUpdatedBody(workspaceName, acc
 }
 
 type emailServiceMock struct {
-	EnqueueFn func(job emailProvider.EmailJob)
+	EnqueueFn  func(job emailProvider.EmailJob)
+	EnqueueErr error
 }
 
 func (m *emailServiceMock) Start(workers int) {}
 func (m *emailServiceMock) Stop()             {}
 
-func (m *emailServiceMock) Enqueue(job emailProvider.EmailJob) {
+func (m *emailServiceMock) Enqueue(job emailProvider.EmailJob) error {
 	if m.EnqueueFn != nil {
 		m.EnqueueFn(job)
 	}
+	return m.EnqueueErr
+}
+
+func (m *emailServiceMock) Latest(context.Context, string) (emailProvider.Latest, bool, error) {
+	return emailProvider.Latest{}, false, nil
 }
 
 type authProviderMock struct {

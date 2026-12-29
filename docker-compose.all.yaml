@@ -12,6 +12,8 @@ services:
       # This overrides DATABASE_HOST from .env to ensure internal connectivity
       - DATABASE_HOST=${DATABASE_INTERNAL_HOST:-postgres}
       - DATABASE_PORT=${DATABASE_INTERNAL_PORT:-5432}
+      # App login: sereni-auth on the Docker network (SERENI_AUTH_SVC_URL in .env is for go run)
+      - SERENI_AUTH_SVC_URL=${SERENI_AUTH_INTERNAL_URL:-http://sereni-auth:8081}
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,8 +95,12 @@ services:
       SMTP_USERNAME: ${EMAIL_SMTP_USERNAME}
       SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD}
       FROM_EMAIL: ${EMAIL_FROM_EMAIL}
-    ports:
-      - "${EMAIL_PORT}:${EMAIL_PORT}"
+      FROM_NAME: ${EMAIL_FROM_NAME:-}
+      SMTP_TLS_MODE: ${EMAIL_SMTP_TLS_MODE:-starttls}
+      EMAIL_API_KEY: ${EMAIL_API_KEY:-}
+    # Not published: only serenibase calls it
+    expose:
+      - "${EMAIL_PORT}"
     networks:
       - serenibase-network
 
@@ -120,8 +126,12 @@ services:
       RUSTFS_USE_SSL: "false"
       ALLOWED_ORIGINS: ${STORAGE_ALLOWED_ORIGINS}
       MAX_UPLOAD_SIZE_BYTES: ${STORAGE_MAX_UPLOAD_SIZE_BYTES:-1073741824}
+      STORAGE_API_KEY: ${STORAGE_API_KEY:-}
     ports:
       - "${STORAGE_SERVER_PORT}:${STORAGE_SERVER_PORT}"
+    # Not published: only serenibase calls it
+    expose:
+      - "${STORAGE_SERVER_PORT}"
     volumes:
       - ./services/storage-service/uploads:/app/uploads:cached
     depends_on:
@@ -135,9 +145,9 @@ services:
 
   rustfs:
     image: rustfs/rustfs:latest
+    # Only this machine: files are private, and browsers load them from serenibase
     ports:
-      - "${RUSTFS_API_PORT:-9000}:9000"
-      - "${RUSTFS_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001"
     environment:
       RUSTFS_VOLUMES: /data/rustfs{0..3}
       RUSTFS_UNSAFE_BYPASS_DISK_CHECK: true
@@ -184,9 +194,8 @@ services:
           aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket "$$RUSTFS_BUCKET";
           echo "Bucket $$RUSTFS_BUCKET created";
         fi;
-        POLICY=$$(printf "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"AllowAllActions\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":[\"s3:*\"],\"Resource\":[\"arn:aws:s3:::%s\",\"arn:aws:s3:::%s/*\"]}]}" "$$RUSTFS_BUCKET" "$$RUSTFS_BUCKET");
-        aws --endpoint-url http://rustfs:9000 s3api put-bucket-policy --bucket "$$RUSTFS_BUCKET" --policy "$$POLICY";
-        echo "Full access policy applied to $$RUSTFS_BUCKET";
+        aws --endpoint-url http://rustfs:9000 s3api delete-bucket-policy --bucket "$$RUSTFS_BUCKET";
+        echo "$$RUSTFS_BUCKET is private";
       '
     depends_on:
       - rustfs
@@ -236,9 +245,177 @@ services:
     networks:
       - serenibase-network
 
+  # Log service (Loki backend). Internal only: no ports are published to the host.
+  # Other services reach it as http://sereni-log:${LOGSERVICE_PORT:-8089}.
+  loki:
+    image: grafana/loki:3.5.0
+    ports:
+      - "3100"
+    environment:
+      - LOG_RETENTION=${LOGSERVICE_RETENTION:-14d}
+    volumes:
+      - ./services/sereni-log/loki-config.yaml:/etc/loki/local-config.yaml:ro
+      - ./services/sereni-log/loki-entrypoint.sh:/loki-entrypoint.sh:ro
+      - loki_data:/loki
+    # The script turns LOG_RETENTION (30m, 12h, 14d, 2w) into whole days for Loki, then starts it
+    entrypoint: ["/bin/sh", "/loki-entrypoint.sh"]
+    command: -config.file=/etc/loki/local-config.yaml -config.expand-env=true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3100/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - serenibase-network
+    restart: unless-stopped
+
+  sereni-log:
+    build:
+      context: ./services/sereni-log
+    environment:
+      SERVER_HOST: ${LOGSERVICE_HOST:-0.0.0.0}
+      SERVER_PORT: ${LOGSERVICE_PORT:-8089}
+      GRPC_PORT: ${LOGSERVICE_GRPC_PORT:-9090}
+      GIN_MODE: ${LOGSERVICE_GIN_MODE:-release}
+      LOG_LEVEL: ${LOGSERVICE_LOG_LEVEL:-info}
+      LOG_PROVIDER: ${LOGSERVICE_PROVIDER:-loki}
+      LOKI_URL: ${LOGSERVICE_LOKI_URL:-http://loki:3100}
+      LOKI_TENANT_ID: ${LOGSERVICE_LOKI_TENANT_ID:-}
+      LOKI_TIMEOUT_SECONDS: ${LOGSERVICE_LOKI_TIMEOUT_SECONDS:-10}
+      LOG_API_KEY: ${LOGSERVICE_API_KEY:-}
+      CORS_ALLOWED_ORIGINS: ${LOGSERVICE_CORS_ALLOWED_ORIGINS:-}
+      CORS_ALLOWED_METHODS: ${LOGSERVICE_CORS_ALLOWED_METHODS:-GET,POST,OPTIONS}
+      CORS_ALLOWED_HEADERS: ${LOGSERVICE_CORS_ALLOWED_HEADERS:-Origin,Content-Type,X-API-Key}
+      LOG_RETENTION: ${LOGSERVICE_RETENTION:-14d}
+      LOG_MAX_ENTRY_BYTES: ${LOGSERVICE_MAX_ENTRY_BYTES:-32768}
+      LOG_MAX_REQUEST_BYTES: ${LOGSERVICE_MAX_REQUEST_BYTES:-4194304}
+      LOG_ALLOWED_LABELS: ${LOGSERVICE_ALLOWED_LABELS:-env}
+    ports:
+      - "${LOGSERVICE_PORT:-8089}"
+      - "${LOGSERVICE_GRPC_PORT:-9090}"
+    depends_on:
+      loki:
+        condition: service_healthy
+    networks:
+      - serenibase-network
+    restart: unless-stopped
+
+  # ---- App login: SERENI-AUTH (services/sereni-auth, branch in build/scripts/services.list) ----
+  # Auth + Keycloak 26.8.2 + their own Postgres. Secrets come from .env (build/scripts/sereni-auth-secrets).
+  # Only explicit variables are passed: sereni-auth reads generic names (SERVER_PORT, DATABASE_URL) that
+  # .env uses for sereni-base.
+  sereni-auth:
+    build:
+      context: ./services/sereni-auth
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8081"
+      GIN_MODE: release
+      LOG_LEVEL: info
+      # SereniBase passes on the visitors' addresses; without this all app users share one limit on password and
+      # email calls. Safe because the port below is open to this machine only.
+      TRUSTED_PROXIES: ${SERENI_AUTH_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      SERVICE_CREDENTIALS: primary:${SERENI_AUTH_SERVICE_CREDENTIAL:?run setup or build/scripts/sereni-auth-secrets}
+      AUTH_MODE: keycloak
+      KEYCLOAK_URL: http://sereni-auth-keycloak:8080
+      # Issuer of the tokens: the address browsers use for Keycloak
+      KEYCLOAK_PUBLIC_URL: http://localhost:${SERENI_AUTH_KEYCLOAK_CONSOLE_PORT:-8281}
+      KEYCLOAK_ADMIN_REALM: master
+      KEYCLOAK_ADMIN_CLIENT_ID: sereni-auth-admin
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${SERENI_AUTH_KEYCLOAK_CLIENT_SECRET}
+      AUTH_INTERNAL_REALM: sereni-internal
+      DATABASE_URL: postgres://sereni_auth:${SERENI_AUTH_DB_PASSWORD}@sereni-auth-postgres:5432/sereni_auth?sslmode=disable
+    ports:
+      - "127.0.0.1:${SERENI_AUTH_PORT:-8091}:8081"
+    depends_on:
+      sereni-auth-postgres:
+        condition: service_healthy
+      sereni-auth-keycloak-init:
+        condition: service_completed_successfully
+    networks:
+      - serenibase-network
+    restart: unless-stopped
+
+  sereni-auth-keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--health-enabled=true"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://sereni-auth-postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${SERENI_AUTH_KEYCLOAK_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${SERENI_AUTH_KEYCLOAK_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${SERENI_AUTH_KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: http://localhost:${SERENI_AUTH_KEYCLOAK_CONSOLE_PORT:-8281}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_CACHE: local
+    # Admin console for development, on this machine only
+    ports:
+      - "127.0.0.1:${SERENI_AUTH_KEYCLOAK_CONSOLE_PORT:-8281}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      sereni-auth-postgres:
+        condition: service_healthy
+    networks:
+      - serenibase-network
+    restart: unless-stopped
+
+  # One-time Keycloak setup (sereni-auth's scripts/bootstrap-keycloak.sh): the admin client Auth uses and
+  # the reserved internal realm. Safe to run on every start.
+  sereni-auth-keycloak-init:
+    image: quay.io/keycloak/keycloak:26.8.2
+    entrypoint: ["/bin/sh", "/bootstrap-keycloak.sh"]
+    environment:
+      KC_SERVER: http://sereni-auth-keycloak:8080
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${SERENI_AUTH_KEYCLOAK_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${SERENI_AUTH_KEYCLOAK_ADMIN_PASSWORD}
+      KEYCLOAK_ADMIN_CLIENT_ID: sereni-auth-admin
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${SERENI_AUTH_KEYCLOAK_CLIENT_SECRET}
+      AUTH_INTERNAL_REALM: sereni-internal
+    volumes:
+      - ./services/sereni-auth/scripts/bootstrap-keycloak.sh:/bootstrap-keycloak.sh:ro
+    depends_on:
+      sereni-auth-keycloak:
+        condition: service_healthy
+    networks:
+      - serenibase-network
+    restart: "no"
+
+  # sereni-auth's own database server: databases sereni_auth and keycloak, made on first start by
+  # its scripts/init-databases.sh. No port is published.
+  sereni-auth-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${SERENI_AUTH_DB_ROOT_PASSWORD}
+      AUTH_DB_NAME: sereni_auth
+      AUTH_DB_USER: sereni_auth
+      AUTH_DB_PASSWORD: ${SERENI_AUTH_DB_PASSWORD}
+      KC_DB_NAME: keycloak
+      KC_DB_USER: keycloak
+      KC_DB_PASSWORD: ${SERENI_AUTH_KEYCLOAK_DB_PASSWORD}
+    volumes:
+      - sereni_auth_postgres_data:/var/lib/postgresql/data
+      - ./services/sereni-auth/scripts/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - serenibase-network
+    restart: unless-stopped
+
 volumes:
   postgres_data:
+  sereni_auth_postgres_data:
   rustfs_data:
+  loki_data:
   clamav-db:
     driver: local
     driver_opts:

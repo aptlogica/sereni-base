@@ -15,6 +15,9 @@ import (
 	"github.com/aptlogica/sereni-base/internal/constant"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
+
+	"github.com/google/uuid"
+
 )
 
 const (
@@ -488,8 +491,9 @@ func (c *cellChecker) checkUniqueID(tkey string, val interface{}, where string) 
 func checkSourceValue(f dto.BaseExportField, val interface{}, where string, problems *problemList) {
 	switch f.ColumnName {
 	case "id":
-		if n := numericID(val); n < 1 || n != math.Trunc(n) {
-			problems.add("%s: the id must be a whole number above 0", where)
+		// a uuid, or the number of a file exported before ids were uuids
+		if n := numericID(val); uuid.Validate(cellKey(val)) != nil && (n < 1 || n != math.Trunc(n)) {
+			problems.add("%s: the id must be a uuid or a whole number above 0", where)
 		}
 	case "created_time", "last_modified_time":
 		text, _ := val.(string)
@@ -730,4 +734,25 @@ func tablesLinkedFor(plan *importPlan, f dto.BaseExportField) map[string]bool {
 		pointsAt[strings.TrimPrefix(nestedString(candidate.Meta, metaRelation, "with"), dto.BaseExportRefPrefix)] = true
 	}
 	return pointsAt
+}
+
+// overLimits names what doesn't fit in a base. It is checked on what the review kept, so leaving tables or
+// fields out helps.
+func overLimits(file *dto.BaseExportFile) []string {
+	var problems problemList
+	if n := len(file.Schema.Tables); n > constant.MaxTablesPerBase {
+		problems.add("the file has %d tables, and a base can have at most %d. Leave some out", n, constant.MaxTablesPerBase)
+	}
+	for _, t := range file.Schema.Tables {
+		n := 0
+		for _, f := range t.Fields {
+			if !f.System {
+				n++
+			}
+		}
+		if n > constant.MaxColumnsPerTable {
+			problems.add("the table %q has %d fields, and a table can have at most %d. Leave some out", shortTitle(t.Title), n, constant.MaxColumnsPerTable)
+		}
+	}
+	return problems
 }

@@ -8,6 +8,7 @@ package email
 import (
 	"fmt"
 	"html"
+	"time"
 
 	"github.com/aptlogica/sereni-base/internal/constant"
 )
@@ -19,6 +20,23 @@ type service struct{}
 func NewEmailTemplateService() EmailTemplateService {
 	return &service{}
 }
+
+// Lifetime says how long a link or code works: "3 days", "1 hour", "5 minutes"
+func Lifetime(d time.Duration) string {
+	n, unit := int(d/time.Minute), "minute"
+	if d >= 24*time.Hour && d%(24*time.Hour) == 0 {
+		n, unit = int(d/(24*time.Hour)), "day"
+	} else if d >= time.Hour && d%time.Hour == 0 {
+		n, unit = int(d/time.Hour), "hour"
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s", n, unit)
+}
+
+// The subject of an email is plain text; everything in the body, and the title wrapBody puts there, is HTML.
+// Names are typed by users, so they are escaped.
 
 // Helper function to wrap content in a professional HTML template
 func (s *service) wrapBody(title string, content string) string {
@@ -59,7 +77,7 @@ func (s *service) wrapBody(title string, content string) string {
     </div>
 </body>
 </html>
-`, title, title, content, constant.EmailFooterNotice)
+`, html.EscapeString(title), html.EscapeString(title), content, constant.EmailFooterNotice)
 }
 
 // Email Verification OTP
@@ -70,10 +88,10 @@ func (s *service) EmailVerificationOTPBody(otp string) EmailContent {
 		<p>Thank you for registering with Serenibase.</p>
 		<p>To complete the verification of your email address, please use the One-Time Password (OTP) provided below:</p>
 		<p style="font-size: 24px; font-weight: bold; text-align: center; margin: 30px 0; letter-spacing: 5px; color: #3869D4;">%s</p>
-		<p>This OTP is valid for a period of <strong>5 minutes</strong>.</p>
+		<p>This OTP is valid for a period of <strong>%s</strong>.</p>
 		<p>If you did not initiate this request, please disregard this email. No further action is required.</p>
 		<p>For security reasons, please do not share this OTP with anyone.</p>
-	`, otp)
+	`, html.EscapeString(otp), Lifetime(MemberOTPTTL))
 
 	return EmailContent{
 		Subject: subject,
@@ -84,6 +102,7 @@ func (s *service) EmailVerificationOTPBody(otp string) EmailContent {
 // Password Reset
 func (s *service) PasswordResetBody(resetLink string) EmailContent {
 	subject := "Password Reset Instructions"
+	link := html.EscapeString(resetLink)
 	content := fmt.Sprintf(`
 		<p>Dear User,</p>
 		<p>We received a request to reset the password associated with your Serenibase account.</p>
@@ -93,9 +112,9 @@ func (s *service) PasswordResetBody(resetLink string) EmailContent {
 		</p>
 		<p>Alternatively, you may copy and paste the following link into your web browser:</p>
 		<p><a href="%s">%s</a></p>
-		<p>This password reset link will expire in <strong>1 hour</strong> for security purposes.</p>
+		<p>This password reset link will expire in <strong>%s</strong> for security purposes.</p>
 		<p>If you did not request a password reset, please ignore this email. Your account will remain secure.</p>
-	`, resetLink, resetLink, resetLink)
+	`, link, link, link, Lifetime(MemberResetTTL))
 
 	return EmailContent{
 		Subject: subject,
@@ -106,6 +125,7 @@ func (s *service) PasswordResetBody(resetLink string) EmailContent {
 // Tenant/User Invitation
 func (s *service) PlatformInvitationBody(firstName, tenantName, resetLink string) EmailContent {
 	subject := fmt.Sprintf("Invitation to Join %s on Serenibase", tenantName)
+	link := html.EscapeString(resetLink)
 	content := fmt.Sprintf(`
 		<p>Dear %s,</p>
 		<p>You have been invited to join the organization <strong>%s</strong> on the Serenibase platform.</p>
@@ -115,10 +135,10 @@ func (s *service) PlatformInvitationBody(firstName, tenantName, resetLink string
 		</p>
 		<p>Alternatively, you may use the following link:</p>
 		<p><a href="%s">%s</a></p>
-		<p>This invitation link will remain valid for <strong>1 hour</strong>.</p>
+		<p>This invitation link will remain valid for <strong>%s</strong>.</p>
 		<p>If you believe this invitation was sent to you in error, you may safely disregard this message.</p>
 		<p>We look forward to your participation on Serenibase.</p>
-	`, firstName, tenantName, resetLink, resetLink, resetLink)
+	`, html.EscapeString(firstName), html.EscapeString(tenantName), link, link, link, Lifetime(MemberInviteTTL))
 
 	return EmailContent{
 		Subject: subject,
@@ -135,7 +155,7 @@ func (s *service) AddedToWorkspaceBody(workspaceName, access string) EmailConten
 		<p>Assigned Access Level: <strong>%s</strong></p>
 		<p>You may now log in to begin collaborating within this workspace.</p>
 		<p>If you have any questions regarding your access, please contact your workspace administrator.</p>
-	`, workspaceName, access)
+	`, html.EscapeString(workspaceName), html.EscapeString(access))
 
 	return EmailContent{
 		Subject: subject,
@@ -150,7 +170,7 @@ func (s *service) RemovedFromWorkspaceBody(workspaceLabel string) EmailContent {
 		<p>Dear User,</p>
 		<p>Your access to the workspace "<strong>%s</strong>" on Serenibase has been removed.</p>
 		<p>If you believe this change was made in error, please reach out to your workspace administrator for further clarification.</p>
-	`, workspaceLabel)
+	`, html.EscapeString(workspaceLabel))
 
 	return EmailContent{
 		Subject: subject,
@@ -167,7 +187,7 @@ func (s *service) InvitedToWorkspaceBody(workspaceName, access string) EmailCont
 		<p>Proposed Access Level: <strong>%s</strong></p>
 		<p>Please log in to your Serenibase account to review and accept this invitation.</p>
 		<p>If you were not expecting this invitation, no action is required.</p>
-	`, workspaceName, access)
+	`, html.EscapeString(workspaceName), html.EscapeString(access))
 
 	return EmailContent{
 		Subject: subject,
@@ -184,7 +204,7 @@ func (s *service) WorkspaceAccessUpdatedBody(workspaceName, access string) Email
 		<p>New Access Level: <strong>%s</strong></p>
 		<p>These changes take effect immediately.</p>
 		<p>If you require additional information regarding this update, please contact your workspace administrator.</p>
-	`, workspaceName, access)
+	`, html.EscapeString(workspaceName), html.EscapeString(access))
 
 	return EmailContent{
 		Subject: subject,
@@ -204,6 +224,5 @@ func ExportReadyEmail(baseTitle, downloadLink, validFor string) EmailContent {
 		<p style="text-align: center; margin: 30px 0;"><a class="button" href="%s">Download export</a></p>
 		<p>To use the file, import it into a workspace as a new base.</p>
 	`, html.EscapeString(baseTitle), validFor, html.EscapeString(downloadLink))
-	// the subject is plain text; the page title and heading of the body are HTML
-	return EmailContent{Subject: subject, Body: s.wrapBody(html.EscapeString(subject), content)}
+	return EmailContent{Subject: subject, Body: s.wrapBody(subject, content)}
 }

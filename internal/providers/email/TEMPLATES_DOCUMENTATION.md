@@ -66,7 +66,7 @@ Alternatively, you may use the following link:
 
 [Invitation URL]
 
-This invitation link will remain valid for 1 hour.
+This invitation link will remain valid for 3 days.
 
 If you believe this invitation was sent to you in error, you may safely disregard this message.
 
@@ -153,11 +153,13 @@ If you require additional information regarding this update, please contact your
 |----------|-----------|-------------|
 | Email Verification OTP | `otp` | One-time password, valid for 5 minutes |
 | Password Reset | `resetLink` | Secure reset URL, valid for 1 hour |
-| Platform Invitation | `firstName`, `companyName`, `resetLink` | Invitation link, valid for 1 hour |
+| Platform Invitation | `firstName`, `companyName`, `resetLink` | Invitation link, valid for 3 days |
 | Added to Workspace | `workspaceName`, `access` | Access confirmation |
 | Removed from Workspace | `workspaceName` | Access revocation notice |
 | Invited to Workspace | `workspaceName`, `access` | Pending invitation |
 | Workspace Access Updated | `workspaceName`, `access` | Access modification notice |
+
+Values are escaped in the HTML body and left as they are in the subject. The lifetimes are the `Member*TTL` constants in `internal/providers/email/interface.go`, used for both the text and the token.
 
 ---
 

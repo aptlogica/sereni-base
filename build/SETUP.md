@@ -101,9 +101,16 @@ AUTH_JWT_SECRET=replace-with-a-strong-random-secret
 
 EMAIL_SMTP_HOST=your_email_host
 EMAIL_SMTP_PORT=587
+EMAIL_SMTP_TLS_MODE=starttls   # implicit for port 465
 EMAIL_SMTP_USERNAME=your_email@gmail.com
 EMAIL_SMTP_PASSWORD=your_app_password
 EMAIL_FROM_EMAIL=your_email@gmail.com
+EMAIL_API_KEY=replace-with-a-strong-random-secret
+
+STORAGE_API_KEY=replace-with-a-strong-random-secret
+FILE_LINK_SECRET=replace-with-a-strong-random-secret
+FILE_PUBLIC_URL=http://localhost:8080
+TRANSFER_DOWNLOAD_URL=http://localhost:5050/exports/%s
 ```
 
 Then run:
@@ -132,9 +139,16 @@ These are prompted and configured when you run `make setup`:
 | `AUTH_JWT_SECRET` | Auto-generated | JWT signing secret | Authentication setup |
 | `EMAIL_SMTP_HOST` | `your_email_host` | SMTP server host | Email setup |
 | `EMAIL_SMTP_PORT` | `587` | SMTP server port | Email setup |
+| `EMAIL_SMTP_TLS_MODE` | `starttls` | `starttls` (port 587) or `implicit` (port 465) | Set from the port |
 | `EMAIL_SMTP_USERNAME` | (required) | SMTP username | Email setup |
 | `EMAIL_SMTP_PASSWORD` | (required) | SMTP password | Email setup |
 | `EMAIL_FROM_EMAIL` | Same as username | Sender email | Email setup |
+| `EMAIL_FROM_NAME` | (empty) | Sender name of emails that don't set their own | - |
+| `EMAIL_API_KEY` | Auto-generated | Secret shared by serenibase and email-service | - |
+| `STORAGE_API_KEY` | Auto-generated | Secret shared by serenibase and the storage service | - |
+| `FILE_LINK_SECRET` | Auto-generated | Signs the links browsers load files with | - |
+| `FILE_PUBLIC_URL` | `http://localhost:8080` | Address of serenibase in file links | Set from `PUBLIC_HOST` |
+| `TRANSFER_DOWNLOAD_URL` | `http://localhost:5050/exports/%s` | Page the "export ready" email links to | Set from `PUBLIC_HOST` |
 | `STORAGE_DRIVER` | `RustFS` | Storage driver (local/RustFS/s3) | Storage setup |
 | `STORAGE_DEV_PATH` | `./uploads` | Local storage path | Storage setup (if local) |
 | `STORAGE_RustFS_ENDPOINT` | `RustFS:9000` | RustFS endpoint | Storage setup (if RustFS) |
@@ -165,6 +179,8 @@ These are automatically set by the setup script with recommended values:
 | `EMAIL_URL` | `http://email-service:8082/api/v1/email` | Email service URL |
 | `STORAGE_URL` | `http://sereni-storage-provider:8083/api/v1` | Storage service URL |
 | `ANTIVIRUS_URL` | `http://antivirus-service:8084` | Antivirus service URL |
+| `LOG_SERVICE_URL` | `http://sereni-log:8089/api/v1` | Log service URL (used from Phase 2 of the API log work) |
+| `LOGSERVICE_*` | see `.env.example` | Settings of the `sereni-log` container (port, retention days, limits). The log service is internal only and publishes no port to the host. |
 
 ### Optional Variables
 
@@ -345,7 +361,7 @@ Default login credentials will be displayed at the end of setup.
 | Health Check | `http://localhost:8080/api/v1/health` | API health status |
 | RustFS Console | `http://localhost:9001` | Object storage admin |
 | Auth Service | `http://localhost:8081` | JWT authentication |
-| Email Service | `http://localhost:8082` | Email notifications |
+| Email Service | internal only | Email notifications |
 | Storage Service | `http://localhost:8083` | File storage API |
 | Antivirus Service | `http://localhost:8084` | Malware scanning |
 
@@ -424,7 +440,8 @@ sereni-base/
     ├── base-ui/              # Frontend application
     ├── email-service/        # Email/SMTP service
     ├── storage-service/      # File storage service
-    └── antivirus-service/    # ClamAV integration
+    ├── antivirus-service/    # ClamAV integration
+    └── sereni-log/           # Log service (Loki), internal only, branch initial-commit
 ```
 
 ---

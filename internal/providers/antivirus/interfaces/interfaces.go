@@ -7,8 +7,13 @@ package interfaces
 
 import (
 	"context"
+	"errors"
 	"io"
 )
+
+// ErrVirusDetected is wrapped by the error of a scan that found something. Any other error means the file could
+// not be scanned.
+var ErrVirusDetected = errors.New("virus detected")
 
 // ScanResult represents the outcome of an antivirus scan
 type ScanResult struct {

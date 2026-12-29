@@ -17,7 +17,19 @@ import (
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
+	"github.com/aptlogica/sereni-base/internal/utils/fieldrules"
+	"github.com/aptlogica/sereni-base/internal/utils/helpers"
 )
+
+// normalizeRowID checks that a row key is given and returns it without surrounding spaces. Whether it fits the
+// table's key columns is checked where it is used (rowkey.Key.Decode), because that depends on the table.
+func normalizeRowID(id string) (string, error) {
+	normalized, ok := helpers.NormalizeRowID(id)
+	if !ok {
+		return "", app_errors.RowIDInvalid
+	}
+	return normalized, nil
+}
 
 // UpdateRowValues saves several fields of one record (values by column ID) in one statement. Every value is
 // checked first, including the record's primary key as a whole, so the record is either fully updated or left
@@ -26,10 +38,14 @@ func (s tableManagementService) UpdateRowValues(
 	ctx context.Context,
 	schemaName,
 	modelID string,
-	rowID int,
+	rowID string,
 	values map[string]interface{},
 	updatedBy string,
 ) (dto.RecordResponse, error) {
+	rowID, err := normalizeRowID(rowID)
+	if err != nil {
+		return dto.RecordResponse{}, err
+	}
 	if len(values) == 0 {
 		return dto.RecordResponse{}, nil
 	}
@@ -41,6 +57,10 @@ func (s tableManagementService) UpdateRowValues(
 
 	model, err := s.modelService.GetModelByID(ctx, schemaName, modelID)
 	if err != nil {
+		return dto.RecordResponse{}, err
+	}
+
+	if err := s.checkAppUsers(ctx, schemaName, model.BaseID.String(), values); err != nil {
 		return dto.RecordResponse{}, err
 	}
 
@@ -57,24 +77,24 @@ func (s tableManagementService) UpdateRowValues(
 	data["last_modified_time"] = time.Now().UTC()
 
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
-	record, err := s.repo.TableService.UpdateRecord(tableName, rowID, data)
+	record, err := s.updateRowByKey(ctx, tableName, rowID, data)
 	if err != nil {
 		return dto.RecordResponse{}, s.keyWriteError(ctx, schemaName, model.Alias, err, "failed to update record for column")
 	}
 	return dto.RecordResponse{Record: record}, nil
 }
 
-// UpsertRowValues creates a record with values (column ID -> value) when rowID is 0, otherwise updates that
+// UpsertRowValues creates a record with values (column ID -> value) when rowID is empty, otherwise updates that
 // record. Used by POST /row/data/insert.
 func (s tableManagementService) UpsertRowValues(
 	ctx context.Context,
 	schemaName,
 	modelID string,
-	rowID int,
+	rowID string,
 	values map[string]interface{},
 	user string,
 ) (dto.RecordResponse, error) {
-	if rowID > 0 {
+	if strings.TrimSpace(rowID) != "" {
 		return s.UpdateRowValues(ctx, schemaName, modelID, rowID, values, user)
 	}
 	model, err := s.modelService.GetModelByID(ctx, schemaName, modelID)
@@ -118,7 +138,12 @@ func (s tableManagementService) rowValuesByName(ctx context.Context, schemaName 
 			byName[columnData.ColumnName] = value
 			continue
 		}
-		byName[columnData.ColumnName] = cellValue(columnData, values[columnID])
+		// The field's settings: its options, the email / phone / URL check, decimals, time input
+		value, issue := fieldrules.CheckCell(fieldrules.FromMeta(columnData.UIDT, columnData.Meta), values[columnID])
+		if issue != "" {
+			return nil, app_errors.WithMessage(app_errors.InvalidFieldValue, fmt.Sprintf("%s: %s", columnData.Title, issue))
+		}
+		byName[columnData.ColumnName] = cellValue(columnData, value)
 	}
 	return byName, nil
 }
@@ -133,10 +158,11 @@ func (s tableManagementService) insertRowValues(
 	createdBy,
 	updatedBy string,
 ) (dto.RecordResponse, error) {
-	// values of system columns (the import restores the id) are not cells: they are set by column name
-	values, system := splitSystemValues(values)
 	byName, err := s.rowValuesByName(ctx, schemaName, values)
 	if err != nil {
+		return dto.RecordResponse{}, err
+	}
+	if err := s.checkAppUsers(ctx, schemaName, model.BaseID.String(), values); err != nil {
 		return dto.RecordResponse{}, err
 	}
 	// Generated before the key check, so an auto uuid key field counts as given
@@ -147,7 +173,7 @@ func (s tableManagementService) insertRowValues(
 	if err := FillGeneratedUUIDs(autoCols, byName); err != nil {
 		return dto.RecordResponse{}, err
 	}
-	if err := s.checkKeyValues(ctx, schemaName, model, 0, byName); err != nil {
+	if err := s.checkKeyValues(ctx, schemaName, model, "", byName); err != nil {
 		return dto.RecordResponse{}, err
 	}
 
@@ -160,14 +186,17 @@ func (s tableManagementService) insertRowValues(
 	data["last_modified_by"] = updatedBy
 	data["created_time"] = now
 	data["last_modified_time"] = now
-	for name, value := range system {
-		data[name] = value
-	}
 
-	record, err := s.repo.TableService.CreateRecord(fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias), data)
+	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias)
+	record, err := s.repo.TableService.CreateRecord(tableName, data)
 	if err != nil {
 		return dto.RecordResponse{}, WithDatabaseReason(s.keyWriteError(ctx, schemaName, model.Alias, err, "failed to create row with values"), err)
 	}
+	key, err := s.tableKey(ctx, tableName)
+	if err != nil {
+		return dto.RecordResponse{}, err
+	}
+	withRowKey(key, record)
 	return dto.RecordResponse{Record: record}, nil
 }
 
@@ -190,35 +219,6 @@ func WithDatabaseReason(result, cause error) error {
 	return app_errors.WithMessage(result, reason)
 }
 
-// splitSystemValues separates the values given for system columns (keys with constant.SystemValueKeyPrefix, followed
-// by the column name) from the cells, which are keyed by column id.
-func splitSystemValues(values map[string]interface{}) (cells, system map[string]interface{}) {
-	for key, value := range values {
-		if name, ok := strings.CutPrefix(key, constant.SystemValueKeyPrefix); ok {
-			if system == nil {
-				system = map[string]interface{}{}
-				cells = rvCellsWithoutSystem(values)
-			}
-			system[name] = value
-		}
-	}
-	if system == nil {
-		return values, nil
-	}
-	return cells, system
-}
-
-// rvCellsWithoutSystem copies the values that are not system values
-func rvCellsWithoutSystem(values map[string]interface{}) map[string]interface{} {
-	cells := make(map[string]interface{}, len(values)-1)
-	for k, v := range values {
-		if !strings.HasPrefix(k, constant.SystemValueKeyPrefix) {
-			cells[k] = v
-		}
-	}
-	return cells
-}
-
 // restorableSystemColumns are the system columns RestoreRowSystemValues may write
 var restorableSystemColumns = map[string]struct{}{
 	"created_time": {}, "last_modified_time": {}, "created_by": {}, "last_modified_by": {},
@@ -226,7 +226,7 @@ var restorableSystemColumns = map[string]struct{}{
 
 // RestoreRowSystemValues writes the created / modified time and user of a record exactly as given. It does not touch
 // the modified time or user itself, unlike a normal update. Used by the base import to restore the source columns.
-func (s tableManagementService) RestoreRowSystemValues(ctx context.Context, schemaName, modelID string, rowID int, values map[string]interface{}) error {
+func (s tableManagementService) RestoreRowSystemValues(ctx context.Context, schemaName, modelID string, rowID string, values map[string]interface{}) error {
 	model, err := s.modelService.GetModelByID(ctx, schemaName, modelID)
 	if err != nil {
 		return err
@@ -241,7 +241,7 @@ func (s tableManagementService) RestoreRowSystemValues(ctx context.Context, sche
 	if len(data) == 0 {
 		return nil
 	}
-	_, err = s.repo.TableService.UpdateRecord(fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias), rowID, data)
+	_, err = s.updateRowByKey(ctx, fmt.Sprintf(SchemaTableFormat, schemaName, model.Alias), rowID, data)
 	return err
 }
 
@@ -259,10 +259,76 @@ func cellValue(column dto.ColumnResponse, value interface{}) interface{} {
 }
 
 // removeCreatedRows deletes rows created by a request that then failed, so no half-filled record is left behind
-func (s tableManagementService) removeCreatedRows(tableName string, rowIDs []int) {
+func (s tableManagementService) removeCreatedRows(ctx context.Context, tableName string, rowIDs []string) {
 	for _, id := range rowIDs {
-		if err := s.repo.TableService.DeleteRecord(tableName, id); err != nil {
-			logger.Get().Error().Err(err).Str("table", tableName).Int("row_id", id).Msg("failed to remove row after a failed create")
+		if err := s.deleteRowByKey(ctx, tableName, id); err != nil {
+			logger.Get().Error().Err(err).Str("table", tableName).Str("row_id", id).Msg("failed to remove row after a failed create")
 		}
 	}
+}
+
+// PeopleChecker finds the app users who can't be put in a base's user fields (appauth.Developer)
+type PeopleChecker interface {
+	UnknownAppUsers(ctx context.Context, schemaName, baseID string, ids []string) ([]string, error)
+}
+
+// SetPeopleChecker sets who checks app users in user fields. Without it no app user can be saved in one.
+func (s *tableManagementService) SetPeopleChecker(p PeopleChecker) { s.people = p }
+
+// checkAppUsers checks the app users in the user fields among the values (by column ID): the field must accept
+// them, and they must be able to use the base's app. SereniBase users are saved as before, without a check.
+func (s tableManagementService) checkAppUsers(ctx context.Context, schemaName, baseID string, values map[string]interface{}) error {
+	for columnID, value := range values {
+		ids := appUserIDs(value)
+		if len(ids) == 0 {
+			continue
+		}
+		column, err := s.GetColumnById(ctx, schemaName, columnID)
+		if err != nil {
+			return err
+		}
+		if !strings.EqualFold(column.UIDT, "user") {
+			continue // a text that only looks like one
+		}
+		if source, _ := column.Meta[constant.UserSourceKey].(string); source != constant.UserSourceApp && source != constant.UserSourceBoth {
+			return app_errors.WithMessage(app_errors.InvalidFieldValue,
+				fmt.Sprintf("%s: this field takes SereniBase users only. Allow app users in the field's settings.", column.Title))
+		}
+		if s.people == nil {
+			return app_errors.WithMessage(app_errors.InvalidFieldValue, fmt.Sprintf("%s: app users can't be checked on this server.", column.Title))
+		}
+		unknown, err := s.people.UnknownAppUsers(ctx, schemaName, baseID, ids)
+		if err != nil {
+			return err
+		}
+		if len(unknown) > 0 {
+			return app_errors.WithMessage(app_errors.InvalidFieldValue,
+				fmt.Sprintf("%s: this app user doesn't exist or has no access to this app.", column.Title))
+		}
+	}
+	return nil
+}
+
+// appUserIDs reads the app users out of a user cell: one reference, several joined with commas, or a list
+func appUserIDs(value interface{}) []string {
+	var parts []string
+	switch v := value.(type) {
+	case string:
+		parts = strings.Split(v, ",")
+	case []string:
+		parts = v
+	case []interface{}:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				parts = append(parts, s)
+			}
+		}
+	}
+	var ids []string
+	for _, p := range parts {
+		if id, ok := strings.CutPrefix(strings.TrimSpace(p), constant.AppUserMark); ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }

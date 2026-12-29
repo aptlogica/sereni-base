@@ -7,12 +7,14 @@ package handlers
 
 import (
 	"errors"
+	_ "github.com/aptlogica/sereni-base/internal/models" // swagger: models.ErrorResponse
 	"strings"
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/handlers/validators"
+	_ "github.com/aptlogica/sereni-base/internal/models/tenant" // swagger: tenant.Automation
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
 	"github.com/aptlogica/sereni-base/internal/utils/response"
 	responseConst "github.com/aptlogica/sereni-base/internal/utils/response/constants"

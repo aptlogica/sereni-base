@@ -6,14 +6,20 @@
 package router
 
 import (
+	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aptlogica/sereni-base/internal/config"
 	appConstant "github.com/aptlogica/sereni-base/internal/constant"
 	"github.com/aptlogica/sereni-base/internal/handlers"
 	"github.com/aptlogica/sereni-base/internal/middleware"
+	"github.com/aptlogica/sereni-base/internal/platform"
+	"github.com/aptlogica/sereni-base/internal/services/audit"
+	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
 	"github.com/aptlogica/sereni-base/internal/utils/response"
 	responseConstants "github.com/aptlogica/sereni-base/internal/utils/response/constants"
@@ -28,9 +34,13 @@ const (
 
 	// authRateLimitPerMinute caps login/reset/OTP attempts per client IP.
 	authRateLimitPerMinute = 20
+	// defaultUserRateLimit is used when USER_RATE_LIMIT_PER_MINUTE is not set
+	defaultUserRateLimit = 300
 )
 
 type Middlewares struct {
+	// Audit records who changed settings, keys, roles and tables; nil records nothing
+	Audit *audit.Log
 	CORS                                       func() gin.HandlerFunc
 	RequestLogger                              func() gin.HandlerFunc
 	DatabaseQueryLogger                        func() gin.HandlerFunc
@@ -41,6 +51,8 @@ type Middlewares struct {
 	WorkspaceAndBaseAccessValidationMiddleware func(allowedAccess []string) gin.HandlerFunc
 	AccessMemberService                        interfaces.AccessMemberService
 	ScopeLookups                               middleware.ScopeLookups
+	// FileLinks signs the links to stored files in responses; nil leaves them as they are stored
+	FileLinks func() gin.HandlerFunc
 }
 
 type Handlers struct {
@@ -55,6 +67,14 @@ type Handlers struct {
 	PrimaryKey      *handlers.PrimaryKeyHandler
 	BaseTransfer    *handlers.BaseTransferHandler
 	TableConstraint *handlers.TableConstraintHandler
+	BaseAPI         *handlers.BaseAPIHandler
+	BaseAPILogs     *handlers.BaseAPILogsHandler
+	AppAuth         *handlers.AppAuthHandler
+	Developer       *handlers.DeveloperHandler
+	// Files serves stored files to signed links
+	Files *handlers.FilesHandler
+	// PublicAPI serves /api/v1/{bs}; it checks API keys and access rules itself
+	PublicAPI *platform.API
 }
 
 func Setup(cfg *config.Config,
@@ -63,6 +83,10 @@ func Setup(cfg *config.Config,
 ) *gin.Engine {
 
 	r := gin.Default()
+	trustProxies(r, cfg.Server.TrustedProxies)
+	// Names in public API paths are URL-encoded (a table named In/Out is In%2FOut); match routes on the raw
+	// path so they reach the handler. Path values are still unescaped.
+	r.UseRawPath = true
 
 	// Global middleware
 	r.Use(middlewareGroups.CORS())
@@ -75,16 +99,16 @@ func Setup(cfg *config.Config,
 	r.Static("/assets", "./assets")
 
 	// Swagger UI (serves at /swagger/index.html)
-	r.GET("/swagger", func(c *gin.Context) {
-		c.Redirect(http.StatusMovedPermanently, "/swagger/index.html")
+	r.GET("/swagger", swaggerSwitch(cfg.Server.SwaggerDisabled), func(c *gin.Context) {
+		c.Redirect(http.StatusFound, "/swagger/index.html")
 	})
-	r.GET("/swagger/*any", ginSwagger.WrapHandler(
+	r.GET("/swagger/*any", swaggerSwitch(cfg.Server.SwaggerDisabled), ginSwagger.WrapHandler(
 		swaggerFiles.Handler,
 		ginSwagger.URL("/swagger/doc.json"),
 	))
 
 	// API routes
-	api := r.Group("/api/v1")
+	api := r.Group("/api/v1", middlewareGroups.Audit.Middleware())
 
 	// Health check endpoint
 	api.GET("/health", func(c *gin.Context) {
@@ -106,12 +130,24 @@ func Setup(cfg *config.Config,
 
 	api.GET("/health/live", handlerGroups.Auth.HealthLive)
 
+	// Stored files: the signature in the link is the permission
+	if handlerGroups.Files != nil {
+		api.GET("/files/:id", handlerGroups.Files.Get)
+		api.GET("/files/:id/thumb", handlerGroups.Files.GetThumb)
+	}
+
+	// The app's own routes. The base public API below signs the links in its records itself.
+	internal := api.Group("")
+	if middlewareGroups.FileLinks != nil {
+		internal.Use(middlewareGroups.FileLinks())
+	}
+
 	// Public Auth Routes
-	setupAuthRoutes(api, handlerGroups)
+	setupAuthRoutes(internal, handlerGroups)
 
 	// Protected Routes
-	private := api.Group("")
-	private.Use(middlewareGroups.AuthMiddleware())
+	private := internal.Group("")
+	private.Use(middlewareGroups.AuthMiddleware(), limitUsers(cfg.Server.UserRateLimitPerMinute))
 	{
 		setupUserRoutes(private, handlerGroups, middlewareGroups)
 		setupOrganizationRoutes(private, handlerGroups, middlewareGroups)
@@ -127,7 +163,87 @@ func Setup(cfg *config.Config,
 		setupAssetRoutes(private, handlerGroups, middlewareGroups)
 	}
 
+	// Base public API (/api/v1/{bs}); it has its own checks (API keys and access rules), not the app's JWT
+	if handlerGroups.PublicAPI != nil {
+		handlerGroups.PublicAPI.Register(api)
+	}
+	// Unknown /api/v1/bs_... paths get the public API's 404 envelope; everything else keeps gin's plain 404
+	r.NoRoute(func(c *gin.Context) {
+		if strings.HasPrefix(c.Request.URL.Path, middleware.PublicAPIPathPrefix) {
+			platform.NotFound(c)
+		}
+	})
+
 	return r
+}
+
+// TrimTrailingSlash lets the base public API answer an address with a slash at the end like the one without it.
+// Gin would redirect, before the CORS headers are set, and a browser then blocks the answer. File paths stay as
+// they are: there a slash is part of the name.
+func TrimTrailingSlash(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hasExtraSlash(r.URL) {
+			u := *r.URL
+			u.Path, u.RawPath = strings.TrimRight(u.Path, "/"), strings.TrimRight(u.RawPath, "/")
+			r2 := *r
+			r2.URL = &u
+			r = &r2
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func hasExtraSlash(u *url.URL) bool {
+	rest, ok := strings.CutPrefix(u.Path, middleware.PublicAPIPathPrefix)
+	// With RawPath set, the last character of Path may be an encoded slash of a name
+	if !ok || !strings.HasSuffix(u.Path, "/") || (u.RawPath != "" && !strings.HasSuffix(u.RawPath, "/")) {
+		return false
+	}
+	parts := strings.SplitN(rest, "/", 4) // base, area, folder, path in the folder
+	if len(parts) > 1 && (parts[1] == "docs" || parts[1] == "redoc") {
+		return false // their files are named relative to the page's address, so a browser has to be redirected
+	}
+	return len(parts) < 4 || parts[3] == "" || (parts[1] != "storage" && parts[1] != "files")
+}
+
+// swaggerSwitch hides the docs of the dashboard's own API with SWAGGER_DISABLED=true. The page's scripts stay: each
+// base's /docs page uses them.
+func swaggerSwitch(disabled bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if page := c.Param("any"); disabled && !strings.HasPrefix(page, "/swagger-ui") {
+			c.AbortWithStatus(http.StatusNotFound)
+			return
+		}
+		c.Next()
+	}
+}
+
+// trustProxies makes X-Forwarded-For count only when a listed proxy sends it. Gin believes everyone by default,
+// which would let a caller choose the address limits are counted for. An unreadable list trusts nobody.
+func trustProxies(r *gin.Engine, list string) {
+	proxies := []string{}
+	for _, p := range strings.Split(list, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			proxies = append(proxies, p)
+		}
+	}
+	if err := r.SetTrustedProxies(proxies); err != nil {
+		logger.Get().Error().Err(err).Msg("TRUSTED_PROXIES is not a list of addresses or CIDR ranges; no proxy is trusted")
+		_ = r.SetTrustedProxies(nil)
+	}
+}
+
+// limitUsers caps the requests of each signed-in SereniBase user. It runs after AuthMiddleware.
+func limitUsers(perMinute int) gin.HandlerFunc {
+	if perMinute <= 0 {
+		perMinute = defaultUserRateLimit
+	}
+	return middleware.RateLimiterBy(func(c *gin.Context) string { return c.GetString("user_id") }, perMinute,
+		func(c *gin.Context, retryAfter time.Duration) {
+			c.Header("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
+			response.SendError(c, responseConstants.Error.TooManyRequests)
+			c.Abort()
+		})
 }
 
 // setupAuthRoutes configures public authentication endpoints
@@ -185,6 +301,11 @@ func setupUserRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
 				middlewares.AccessMemberService, "").Middleware(),
 			handlers.Auth.AddUser)
+		user.POST("/resend-invite",
+			middleware.NewRoleGuard(
+				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
+				middlewares.AccessMemberService, "").Middleware(),
+			handlers.Auth.ResendInvite)
 		user.POST("/edit",
 			middleware.NewRoleGuard(
 				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
@@ -205,11 +326,8 @@ func setupUserRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
 				middlewares.AccessMemberService, "").Middleware(),
 			handlers.Auth.DeactivateUser)
-		user.GET("/list",
-			middleware.NewRoleGuard(
-				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner, appConstant.RBACRoleNames.WorkspaceMaintainer},
-				middlewares.AccessMemberService, "").Middleware(),
-			handlers.Auth.GetUsers)
+		// Accessible to every authenticated user, regardless of role
+		user.GET("/list", handlers.Auth.GetUsers)
 		user.GET("/list-for-assign",
 			middleware.NewRoleGuard(
 				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner, appConstant.RBACRoleNames.WorkspaceMaintainer},
@@ -318,6 +436,39 @@ func setupWorkspaceRoutes(private *gin.RouterGroup, handlers Handlers, middlewar
 			objectGuard(middlewares, appConstant.ResourceCodes.Members, appConstant.ActionCodes.Manage,
 				lk.AccessMemberParam("id", appConstant.ScopeLevels.Workspace)),
 			handlers.Auth.RemoveAccessMemberByID)
+
+		// Developer: app login settings shared by every base, and app users (one account per workspace).
+		// Owners and co-owners of this workspace only.
+		wsOwnerOnly := middleware.NewObjectRoleGuard(
+			[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
+			middlewares.AccessMemberService, wsParam)
+		dev := handlers.Developer
+		workspace.PATCH("/:id/app-auth/settings", wsOwnerOnly, dev.UpdateWorkspaceLoginSettings)
+		workspace.GET("/:id/app-users", wsOwnerOnly, dev.ListUsers)
+		workspace.POST("/:id/app-users", wsOwnerOnly, dev.CreateUser)
+		workspace.GET("/:id/app-users/:uid", wsOwnerOnly, dev.GetUser)
+		workspace.PATCH("/:id/app-users/:uid", wsOwnerOnly, dev.UpdateUser)
+		workspace.DELETE("/:id/app-users/:uid", wsOwnerOnly, dev.DeleteUser)
+		workspace.POST("/:id/app-users/:uid/:action", wsOwnerOnly, dev.UserAction)
+		workspace.PUT("/:id/app-users/:uid/apps", wsOwnerOnly, dev.SetUserApps)
+		workspace.GET("/:id/app-auth/app-access/impact", wsOwnerOnly, dev.AppAccessImpact)
+		workspace.GET("/:id/app-auth/email-links", wsOwnerOnly, dev.EmailLinks)
+		// Workspace Developer: status, Login settings, one list of roles, users across apps
+		workspace.GET("/:id/app-auth", wsOwnerOnly, dev.WorkspaceStatus)
+		workspace.GET("/:id/app-auth/state", middleware.NewObjectRoleGuard(
+			[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner, appConstant.RBACRoleNames.WorkspaceMaintainer},
+			middlewares.AccessMemberService, wsParam), dev.WorkspaceState)
+		workspace.POST("/:id/app-auth", wsOwnerOnly, dev.EnableWorkspace)
+		workspace.DELETE("/:id/app-auth", wsOwnerOnly, dev.DisableWorkspace)
+		workspace.GET("/:id/app-auth/settings", wsOwnerOnly, dev.GetWorkspaceLoginSettings)
+		workspace.GET("/:id/app-roles", wsOwnerOnly, dev.ListWorkspaceRoles)
+		workspace.POST("/:id/app-roles", wsOwnerOnly, dev.CreateWorkspaceRole)
+		workspace.POST("/:id/app-roles/sync", wsOwnerOnly, dev.SyncWorkspaceRoles)
+		workspace.PATCH("/:id/app-roles/:name", wsOwnerOnly, dev.UpdateWorkspaceRole)
+		workspace.DELETE("/:id/app-roles/:name", wsOwnerOnly, dev.DeleteWorkspaceRole)
+		workspace.PUT("/:id/app-users/:uid/roles", wsOwnerOnly, dev.SetWorkspaceUserRoles)
+		workspace.GET("/:id/app-users/:uid/summary", wsOwnerOnly, dev.UserSummary)
+
 		// Creates a new base from an exported base file
 		workspace.POST("/:id/import-base",
 			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Create, wsParam),
@@ -384,6 +535,59 @@ func setupBaseRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 		base.DELETE("/:id",
 			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Delete, baseParam),
 			handlers.Base.DeleteBase)
+
+		// Base public API: any member sees the status; only owners and co-owners of the base's own workspace
+		// (or system-wide) turn it on
+		ownerOnly := middleware.NewObjectRoleGuard(
+			[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner},
+			middlewares.AccessMemberService, baseParam)
+		base.GET("/:id/api",
+			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Read, baseParam),
+			handlers.BaseAPI.GetBaseAPI)
+		base.POST("/:id/api/enable", ownerOnly, handlers.BaseAPI.EnableBaseAPI)
+		base.POST("/:id/api/docs-link", ownerOnly, handlers.BaseAPI.CreateDocsLink)
+		// Logs of the base's public API, read from sereni-log. They can hold request and response bodies, so
+		// read-only and base-level members don't see them.
+		logReaders := middleware.NewObjectRoleGuard(
+			[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner, appConstant.RBACRoleNames.WorkspaceMaintainer},
+			middlewares.AccessMemberService, baseParam)
+		base.GET("/:id/api/docs-link", logReaders, handlers.BaseAPI.GetDocsLink)
+		base.GET("/:id/api/logs", logReaders, handlers.BaseAPILogs.ListLogs)
+		base.GET("/:id/api/logs/count", logReaders, handlers.BaseAPILogs.CountLogs)
+		// Base management switch: owners and co-owners of the base's own workspace (or system-wide) only
+		base.PATCH("/:id/api/settings", ownerOnly, handlers.BaseAPI.UpdateBaseAPISettings)
+
+		// Developer › Overview: the base API with app login (sereni-auth). Owners and co-owners only.
+		base.GET("/:id/app-auth", ownerOnly, handlers.AppAuth.GetStatus)
+		base.POST("/:id/app-auth", ownerOnly, handlers.AppAuth.Enable)
+		base.DELETE("/:id/app-auth", ownerOnly, handlers.AppAuth.Disable)
+		base.POST("/:id/app-auth/sync", ownerOnly, handlers.AppAuth.SyncGrants)
+
+		// Developer screens 2 to 9, same guard
+		dev := handlers.Developer
+		base.GET("/:id/api-keys", ownerOnly, dev.ListKeys)
+		base.POST("/:id/api-keys", ownerOnly, dev.CreateKey)
+		base.POST("/:id/api-keys/:keyId/revoke", ownerOnly, dev.RevokeKey)
+		base.GET("/:id/app-auth/settings", ownerOnly, dev.GetLoginSettings)
+		base.PATCH("/:id/app-auth/settings", ownerOnly, dev.UpdateBaseLoginSettings)
+		base.GET("/:id/app-rules", ownerOnly, dev.GetRules)
+		base.PUT("/:id/app-rules", ownerOnly, dev.UpdateRules)
+		base.POST("/:id/app-rules/test", ownerOnly, dev.TestAccess)
+		base.POST("/:id/app-roles", ownerOnly, dev.CreateRole)
+		base.PATCH("/:id/app-roles/:name", ownerOnly, dev.UpdateRole)
+		base.DELETE("/:id/app-roles/:name", ownerOnly, dev.DeleteRole)
+		base.PUT("/:id/app-users/:uid/roles", ownerOnly, dev.SetUserRoles)
+		// People in records: any member of the base sees the names; only owners change who owns a record
+		baseReader := objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Read, baseParam)
+		base.POST("/:id/people/lookup", baseReader, dev.LookupPeople)
+		base.GET("/:id/people", baseReader, dev.SearchPeople)
+		base.GET("/:id/records/owner", ownerOnly, dev.GetRecordOwner)
+		base.PUT("/:id/records/owner", ownerOnly, dev.AssignOwner)
+		base.GET("/:id/app-storage", ownerOnly, dev.GetStorage)
+		base.PATCH("/:id/app-storage", ownerOnly, dev.UpdateStorage)
+		base.POST("/:id/app-storage/folders", ownerOnly, dev.CreateFolder)
+		base.PATCH("/:id/app-storage/folders/:name", ownerOnly, dev.UpdateFolder)
+		base.DELETE("/:id/app-storage/folders/:name", ownerOnly, dev.DeleteFolder)
 
 		// Exports the whole base to a file; rows need the records export permission
 		base.GET("/:id/export",
@@ -513,7 +717,7 @@ func setupColumnRoutes(private *gin.RouterGroup, handlers Handlers, middlewares 
 		column.POST("/remove-duplicates", updateByBody, handlers.Table.RemoveDuplicates)
 		column.POST("/merge-columns", updateByBody, handlers.Table.MergeColumns)
 		column.POST("/extract-substring", updateByBody, handlers.Table.ExtractSubstring)
-		column.POST("/fuzzy-duplicates",updateByBody,handlers.Table.FuzzyDuplicates)
+		column.POST("/fuzzy-duplicates", updateByBody, handlers.Table.FuzzyDuplicates)
 	}
 }
 

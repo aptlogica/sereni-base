@@ -1,0 +1,3127 @@
+openapi: 3.0.3
+info:
+  title: SereniBase Base API
+  version: "1.0.0-stage1"
+  description: |
+    Read and write the records of a SereniBase base from your own apps.
+
+    **Authentication.** Every request needs an API key of the base in `X-Api-Key` (made in Developer > API keys);
+    only the docs pages and this spec are open.
+
+    - A **public key** (`pk_`) is for apps and may be seen by anyone. What it can do is set by Roles & rules: as
+      Anonymous, or as the app user whose access token is in `Authorization: Bearer` (see the App login calls).
+      A table without rules is locked.
+    - A **secret key** (`sk_`) is for servers only. It reads and writes every record, whatever the rules say. Base
+      management also needs the key's "schema changes" permission.
+
+    A missing or invalid key is `401 unauthorized`, an expired or invalid access token `401 invalid_token`, and a
+    call the rules don't allow `403 forbidden`. `expand` and filters on a linked record's field also need read
+    access to all records of the linked table. Rules that give only **own rows** narrow every call to the records the
+    app user owns; a record of someone else is `404`.
+
+    Tables and fields can be named (exact, case-sensitive, URL-encoded in paths) or given by ID
+    (`tbl_`, `fld_` + 32 hex characters).
+
+    Records are found through the table's primary key, never through a column named `id`. With the default primary
+    key (the auto-generated `id`), a record's ID is `rec_` + 32 hex characters (older tables: `rec_` + an integer).
+    When the primary key was changed to other fields, a record's `id` is its **row key**: the key value for a
+    one-field key, `k1.…` (an opaque string, copy it as it is) for several fields. A `rec_…` ID is then refused; use
+    the row key or name the key fields (`records/by-key?key[SKU]=A1&key[Region]=EU`). Treat every record `id` as an
+    opaque string.
+
+    Every response is `{data, error, meta}`; `meta.request_id` equals the `X-Request-Id` header.
+
+    Reads: List records (`GET /records`), Find records (`POST /records/query`, filters with and / or / not)
+    and Count, sum and group records (`POST /records/aggregate`). Find and aggregate take every option in the
+    JSON body; options sent in the URL are refused with `400`.
+
+    Limits: 50 filter conditions per request (`filter[...]` and `where` together), 100 values in one `in`
+    (200 for `id`), 5 sort fields, 200 records per page, 1000 groups per aggregate, and 10 seconds per read
+    (`503 query_timeout`). Formula fields aren't in the API yet: the app calculates their values, so the value
+    stored on the server can be empty or out of date.
+
+    This file is the generic contract. Each base also serves its own spec, with a typed path and record
+    type for every table, at `/api/v1/{bs}/openapi.json`, and shows it at
+    `/api/v1/{bs}/docs` (Swagger UI) and `/api/v1/{bs}/redoc` (ReDoc).
+
+    **Base management** (tag "Base management", off by default): create, change and delete tables, columns,
+    unique and check constraints and the primary key. An owner or co-owner turns it on per base in the Developer
+    settings; until then these routes answer `403 feature_disabled` and the per-base spec doesn't list them. Every
+    write is made in the name of the user who turned the feature
+    on. System columns can't be changed. Check conditions are structured JSON, never SQL. Schema changes show up in
+    the API on the next request.
+
+    CORS is open: any origin may call the API from a browser, unless the base has a list of allowed origins in
+    Developer > Login settings: a public key then answers `403 forbidden` on other websites (`Access-Control-Allow-Origin: *`, no credentials),
+    and `X-Request-Id`, `Retry-After` and `Idempotent-Replayed` are readable.
+    See [README.md](README.md) for a quick start.
+servers:
+  - url: http://localhost:8080/api/v1/{bs}
+    variables:
+      bs:
+        default: bs_8f3k2m9qx7
+        description: The base's public ID, shown in the app under the base's API settings.
+
+# Either a key alone, or a public key with the app user's access token
+security:
+  - ApiKey: []
+  - ApiKey: []
+    UserToken: []
+
+tags:
+  - name: App login
+    description: Sign your app's users up, in and out. Available on every base whose API is on.
+  - name: User management
+    description: Add and list the base's app users, set their roles and block them, from your server. Listed only while user management is on for the base. Needs a secret key that may manage app users.
+  - name: Tables
+    description: List the tables and their columns, as far as the access rules let the caller read them
+  - name: Records
+    description: Read and write the records of a table
+  - name: Storage
+    description: Upload, download, list and delete files in folders. The Storage API is turned on, and its folders are made, in Developer > Storage API; Roles & rules say who may read and write each folder.
+  - name: Base management
+    description: Read, create, change and delete tables, columns, constraints and the primary key. Listed only while base management is on for the base. Changes need a secret key.
+
+paths:
+  /auth/signup:
+    post:
+      tags: [App login]
+      summary: Sign up
+      operationId: signup
+      description: |
+        Creates an app user. New users get the base's default roles. When the workspace asks for email verification
+        (the default), the account is inactive (`pending_activation: true`) until the link in the email is opened: your
+        redirect page then sends the link's `token` to `POST /auth/verify-email`. `409 no_redirect_address` means the base
+        has no redirect address for that link yet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: asha@example.com }
+                password: { type: string, format: password }
+                first_name: { type: string }
+                last_name: { type: string }
+                redirect_url: { $ref: "#/components/schemas/RedirectURL" }
+                attributes: { type: object, description: "Custom fields, see `GET /auth/user-profile`", additionalProperties: { type: array, items: { type: string } } }
+      responses:
+        "201":
+          description: The new user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AppUser" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "409": { $ref: "#/components/responses/LoginConflict" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/login:
+    post:
+      tags: [App login]
+      summary: Log in
+      operationId: login
+      description: |
+        Signs an app user in and returns their tokens. Send `access_token` as `Authorization: Bearer` with later requests,
+        next to the public key: the access rules then apply to this user. It lives 15 minutes by default; get a new one
+        with `POST /auth/refresh`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: asha@example.com }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: The user's tokens
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginTokens" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "409": { $ref: "#/components/responses/LoginConflict" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/refresh:
+    post:
+      tags: [App login]
+      summary: Refresh the access token
+      operationId: refreshLogin
+      description: |
+        Returns new tokens for a refresh token. Store both: the refresh token can change too.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200":
+          description: New tokens
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginTokens" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/logout:
+    post:
+      tags: [App login]
+      summary: Log out
+      operationId: logout
+      description: |
+        Ends the session of a refresh token. Its tokens stop working.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginDone" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/userinfo:
+    get:
+      tags: [App login]
+      summary: Get the logged-in user
+      operationId: userInfo
+      description: |
+        Returns the user of the access token in `Authorization: Bearer`.
+      security:
+        - ApiKey: []
+          UserToken: []
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/UserInfo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/user-profile:
+    get:
+      tags: [App login]
+      summary: Get the sign-up fields
+      operationId: userProfile
+      description: |
+        The fields and custom attributes sign-up takes, to build a form from.
+      responses:
+        "200":
+          description: The fields and attributes
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/UserProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/profile:
+    patch:
+      tags: [App login]
+      summary: Update the logged-in user's profile
+      operationId: updateProfile
+      description: |
+        Changes the names and custom attributes of the user of the access token. Only the fields sent change; an empty
+        list clears an attribute. The email can't be changed here. An attribute that sign-up doesn't take is refused.
+      security:
+        - ApiKey: []
+          UserToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                first_name: { type: string }
+                last_name: { type: string }
+                attributes: { type: object, additionalProperties: { type: array, items: { type: string } } }
+            example: { first_name: Asha, last_name: Rao }
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AppUser" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/change-password:
+    post:
+      tags: [App login]
+      summary: Change the logged-in user's password
+      operationId: changePassword
+      description: |
+        Needs the current password. The user is logged out on every device, and the answer has new tokens for this
+        one: save them. If both tokens are `null`, the password was changed but the user has to log in again.
+      security:
+        - ApiKey: []
+          UserToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string, format: password }
+                new_password: { type: string, format: password }
+      responses:
+        "200":
+          description: The password is changed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ChangedPassword" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/permissions:
+    get:
+      tags: [App login]
+      summary: See what the user may do
+      operationId: getPermissions
+      description: |
+        The roles of the user of the access token, and the tables and folders those roles let them use. Without an access
+        token: what a visitor may do. Use it to show or hide buttons and pages. The API still checks every call itself.
+        Tables and folders the caller can't use are left out.
+      responses:
+        "200":
+          description: Roles and access
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Permissions" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/forgot-password:
+    post:
+      tags: [App login]
+      summary: Ask for a password reset
+      operationId: forgotPassword
+      description: |
+        Emails a link to choose a new password, if the address has an account. The answer is the same when it has none.
+        The link opens the base's redirect address with `token` and `type=password-reset`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email, example: asha@example.com }
+                redirect_url: { $ref: "#/components/schemas/RedirectURL" }
+      responses:
+        "200":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginDone" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "409": { $ref: "#/components/responses/LoginConflict" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/resend-verification:
+    post:
+      tags: [App login]
+      summary: Send the verification email again
+      operationId: resendVerification
+      description: |
+        Emails a new verification link, if the address has an account that still needs one. The answer is the same when
+        it doesn't.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email, example: asha@example.com }
+                redirect_url: { $ref: "#/components/schemas/RedirectURL" }
+      responses:
+        "200":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginDone" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "409": { $ref: "#/components/responses/LoginConflict" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/password:
+    post:
+      tags: [App login]
+      summary: Set a new password
+      operationId: setPassword
+      description: |
+        Sets a password with the `token` from a reset or invite link. A token works once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, new_password]
+              properties:
+                token: { type: string }
+                new_password: { type: string, format: password }
+      responses:
+        "200":
+          description: The password is set
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/LoginDone" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /auth/verify-email:
+    post:
+      tags: [App login]
+      summary: Verify an email address
+      operationId: verifyEmail
+      description: |
+        Confirms an email with the `token` from a verification link, and activates the account. A token works once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "200":
+          description: The email is verified
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/VerifiedEmail" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/LoginForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /users:
+    get:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: List the app users
+      operationId: listAppUsers
+      description: |
+        The app users with a role on this base, with those roles. Users who have roles only on other bases of the
+        workspace are not listed.
+
+        A page can hold fewer users than `limit`, or none, while `has_more` is true: keep reading until
+        `next_cursor` is null.
+      parameters:
+        - { name: search, in: query, description: "Part of the email or name", schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [active, pending, blocked] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, description: "`meta.next_cursor` of the previous page, with the same search, status and limit", schema: { type: string } }
+      responses:
+        "200":
+          description: A page of users
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, error, meta]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ManagedUser" } }
+                  error: { type: object, nullable: true }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+    post:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: Add an app user with roles
+      operationId: createAppUser
+      description: |
+        Creates an account with a password, or invites the user by email to choose one (`invite: true`), and gives
+        it roles on this base. Without `roles` the user gets the base's default roles.
+
+        With a password the email counts as verified, so check it yourself first; an owner can turn that off with
+        Mark added users as verified in Developer > Login settings. The welcome email doesn't contain the password.
+        Sign-up (`POST /auth/signup`) takes no role: use this call from your server instead.
+
+        `409 user_exists` also when the account was made on another base of the workspace. Give that user a role
+        with `PUT /users/{user}/roles`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, description: Required unless `invite` is true }
+                invite: { type: boolean, default: false, description: Needs a redirect address in Login settings }
+                first_name: { type: string }
+                last_name: { type: string }
+                attributes: { type: object, additionalProperties: { type: array, items: { type: string } } }
+                roles: { type: array, items: { type: string }, example: [editor] }
+      responses:
+        "201":
+          description: The new user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/CreatedManagedUser" }
+        "400": { $ref: "#/components/responses/LoginBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "409": { $ref: "#/components/responses/LoginConflict" }
+        "422": { $ref: "#/components/responses/RolesInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /users/{user}:
+    parameters:
+      - $ref: "#/components/parameters/User"
+    get:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: Get an app user
+      operationId: getAppUser
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ManagedUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "404": { $ref: "#/components/responses/AppUserNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /users/{user}/roles:
+    parameters:
+      - $ref: "#/components/parameters/User"
+    put:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: Set an app user's roles
+      operationId: setAppUserRoles
+      description: |
+        Makes the user's roles on this base exactly the list sent. Roles on other bases don't change. An unknown
+        role is refused and nothing changes.
+
+        This also gives an account of the workspace its first role on this base, e.g. a user who signed up
+        without a default role. With `[]` the user has no role here any more: the other calls then answer `404`
+        for them, until they get a role again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [roles]
+              properties:
+                roles: { type: array, items: { type: string }, example: [editor] }
+      responses:
+        "200":
+          description: The user with the new roles
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ManagedUser" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "404": { $ref: "#/components/responses/AppUserNotFound" }
+        "422": { $ref: "#/components/responses/RolesInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /users/{user}/block:
+    parameters:
+      - $ref: "#/components/parameters/User"
+    post:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: Block an app user
+      operationId: blockAppUser
+      description: |
+        **Works on every base of the workspace, not only this one**: the account is shared. The user is signed out
+        everywhere and can't sign in until unblocked. To take away access to this base only, set their roles to
+        `[]`. The answer repeats this in `warning`.
+
+        An access token the user already has may work until it expires.
+      responses:
+        "200":
+          description: The user, and the warning
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/BlockedUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "404": { $ref: "#/components/responses/AppUserNotFound" }
+        "409": { $ref: "#/components/responses/AppUserPending" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /users/{user}/unblock:
+    parameters:
+      - $ref: "#/components/parameters/User"
+    post:
+      tags: [User management]
+      x-user-management: true
+      security:
+        - ApiKey: []
+      summary: Unblock an app user
+      operationId: unblockAppUser
+      description: |
+        **Works on every base of the workspace, not only this one**: the account is shared, so this also undoes a
+        block made from another base. The answer repeats this in `warning`.
+      responses:
+        "200":
+          description: The user, and the warning
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/BlockedUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/UsersForbidden" }
+        "404": { $ref: "#/components/responses/AppUserNotFound" }
+        "409": { $ref: "#/components/responses/AppUserPending" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/LoginUnavailable" }
+
+  /storage/{folder}:
+    parameters:
+      - $ref: "#/components/parameters/StorageFolder"
+    get:
+      tags: [Storage]
+      summary: List the files of a folder
+      operationId: listFiles
+      description: |
+        The files of the folder, by path. A caller whose rules give only **own files** gets those they uploaded.
+      parameters:
+        - { name: prefix, in: query, description: "Only paths that start with this, e.g. `2026/`", schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, description: "`meta.next_cursor` of the previous page, with the same prefix", schema: { type: string } }
+        - { name: link, in: query, description: "`true` adds `url` to each file: a link that works without a key for up to an hour", schema: { type: boolean, default: false } }
+      responses:
+        "200":
+          description: A page of files
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, error, meta]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/StoredFile" } }
+                  error: { type: object, nullable: true }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StorageForbidden" }
+        "404": { $ref: "#/components/responses/FileNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/StorageUnavailable" }
+
+  /storage/{folder}/{path}:
+    parameters:
+      - $ref: "#/components/parameters/StorageFolder"
+      - $ref: "#/components/parameters/FilePath"
+    get:
+      tags: [Storage]
+      summary: Download a file
+      operationId: downloadFile
+      description: |
+        The file itself, not JSON, always sent as a download. Someone else's file is `404` for a caller whose rules
+        give only **own files**.
+
+        An `<img>` tag can't send a key. With `link=true` the answer is JSON about the file, with a `url` that needs no
+        key: put it in `<img src>`. Anyone who has it can open the file until `url_expires_at`, up to an hour. It stops
+        working earlier when the file is replaced or deleted.
+      parameters:
+        - { name: link, in: query, description: "`true` answers with a link to the file instead of the file", schema: { type: boolean, default: false } }
+      responses:
+        "200":
+          description: The file, or with `link=true` its details and link
+          headers:
+            Content-Disposition: { description: "`attachment` with the file's name", schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoredFileEnvelope" }
+            "*/*":
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StorageForbidden" }
+        "404": { $ref: "#/components/responses/FileNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/StorageUnavailable" }
+    put:
+      tags: [Storage]
+      summary: Upload or replace a file
+      operationId: uploadFile
+      description: |
+        The request body is the file itself, not a form. The largest size is set per base in the Developer settings,
+        up to 32 MB. The type is found from the file's content, and from its name where the content says little; the
+        `Content-Type` you send is not used. Every file is checked for viruses before it is stored.
+
+        The user who uploads a file owns it; a file sent with a secret key or as Anonymous has no owner. Replacing a
+        file keeps its owner.
+      requestBody:
+        required: true
+        content:
+          "*/*":
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: The file was replaced
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoredFileEnvelope" }
+        "201":
+          description: The file was created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoredFileEnvelope" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StorageForbidden" }
+        "404": { $ref: "#/components/responses/FileNotFound" }
+        "413": { $ref: "#/components/responses/FileTooLarge" }
+        "422": { $ref: "#/components/responses/FileRefused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/StorageUnavailable" }
+    delete:
+      tags: [Storage]
+      summary: Delete a file
+      operationId: deleteFile
+      responses:
+        "200":
+          description: The file was deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [path, deleted]
+                        properties:
+                          path: { type: string }
+                          deleted: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/StorageForbidden" }
+        "404": { $ref: "#/components/responses/FileNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/StorageUnavailable" }
+
+  /files/{folder}/{path}:
+    parameters:
+      - $ref: "#/components/parameters/StorageFolder"
+      - $ref: "#/components/parameters/FilePath"
+    get:
+      tags: [Storage]
+      summary: Open a file without a key
+      operationId: openFile
+      security: []
+      description: |
+        The address in a file's `url`, for `<img src>` and links. A file of a **public folder** needs nothing else. Any
+        other file needs `exp` and `sig`, which are part of the link the API gives with `link=true`.
+
+        JPEG, PNG, GIF and WebP images and PDF files open in the browser; any other type is downloaded. Browsers keep a
+        public file for 5 minutes. These requests have a limit of their own: 600 per minute for each IP address.
+      parameters:
+        - { name: exp, in: query, description: When the link expires. Part of the link, schema: { type: integer } }
+        - { name: sig, in: query, description: Signature. Part of the link, schema: { type: string } }
+      responses:
+        "200":
+          description: The file
+          content:
+            "*/*":
+              schema: { type: string, format: binary }
+        "304": { description: The browser's copy is still the file }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/StorageForbidden" }
+        "404": { $ref: "#/components/responses/FileNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/StorageUnavailable" }
+
+  /tables:
+    get:
+      tags: [Tables]
+      summary: List tables in a base
+      operationId: listTables
+      description: Works with any key the access rules allow to read, also while base management is off.
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "200":
+          description: The base's tables, in the app's order
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/Table" }
+        "409": { $ref: "#/components/responses/AmbiguousName" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+    post:
+      tags: [Base management]
+      x-base-management: true
+      summary: Create a table
+      operationId: createTable
+      description: |
+        Creates a table, optionally with its first columns. The table never gets a default Title column. If a
+        step fails, the half-built table is removed. Needs base management switched on for the base
+        (`403 feature_disabled` otherwise). Safe to retry with an `Idempotency-Key`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateTable" }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "201":
+          description: The new table and its columns
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/TableWrite" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /tables/{table}:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+    get:
+      tags: [Tables]
+      summary: Get a table with its fields
+      operationId: getTable
+      description: Works with any key the access rules allow to read, also while base management is off.
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "200":
+          description: The table and its fields, in the table's field order
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/TableDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AmbiguousName" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+    patch:
+      tags: [Base management]
+      x-base-management: true
+      summary: Rename a table or change its description
+      operationId: updateTable
+      description: IDs survive renames. Needs base management switched on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { name: { type: string }, description: { type: string } } }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: The changed table
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/TableWrite" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    delete:
+      tags: [Base management]
+      x-base-management: true
+      summary: Delete a table and its records
+      operationId: deleteTable
+      description: |
+        If link columns in other tables point at this table, answers `409 in_use` and lists them in `details`, unless
+        `force=true`.
+      parameters:
+        - name: force
+          in: query
+          schema: { type: boolean }
+          description: Delete the table although other tables link to it.
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: The table is deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/DeletedItem" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /tables/{table}/columns:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+    get:
+      tags: [Tables]
+      summary: Get a table's columns with their database types and constraints
+      operationId: listColumns
+      description: |
+        Every column of the table, system columns, formulas and buttons included, in the table's field order. Each
+        column has the app's metadata (`uidt`, `dt`, `meta`), the physical column (`db_type`, `db_nullable`,
+        `db_default`; null for columns without one, such as lookups), whether it is in the primary key and the
+        constraints it is part of. `primary_key` and `constraints` describe the table as Postgres has it, with the
+        title of each constraint made in the app. Read fresh on every request.
+
+        Works with any key the access rules allow to read, also while base management is off.
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "200":
+          description: The table's primary key, constraints and columns
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/TableColumns" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AmbiguousName" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+    post:
+      tags: [Base management]
+      x-base-management: true
+      summary: Add a column
+      operationId: createColumn
+      description: |
+        Same as the app's create-column: `title`, `uidt` (the app's type), `meta` for options (select choices, link
+        target `relation: {with, type}`, lookup `link_column_id` and `lookup_column_id`), the column's `default` value
+        and `id_generation` (both also go in `meta`) and optional per-column `constraints` (`unique` and `check`).
+        The type `formula` answers `422 type_not_supported`. If a constraint
+        fails, the new column is removed again. Links and lookups take no default, id generation or constraints.
+        Sending `default` or `id_generation` under `constraints` answers `422 validation_failed`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateColumn" }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "201":
+          description: The new column
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ColumnWrite" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /tables/{table}/columns/{column}:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+      - $ref: "#/components/parameters/Column"
+    patch:
+      tags: [Base management]
+      x-base-management: true
+      summary: Change a column
+      operationId: updateColumn
+      description: |
+        Rename, change options, `default` or `id_generation` (all in `meta`, merged into the current meta), add or
+        drop `unique` and `check` (`constraints`), or change the type (`uidt`). A type change must be in the app's allowed conversions, otherwise
+        `409 conversion_not_allowed` lists the allowed targets. Values that can't be cast become empty.
+        `dry_run=true` reports what a type change would do without changing anything; `empty_first: true` empties
+        the column first. System columns answer `403 system_column`.
+      parameters:
+        - name: dry_run
+          in: query
+          schema: { type: boolean }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateColumn" }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: The changed column, or with `dry_run` a preview (`filled_values`, `values_lost`, `exact`)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ColumnWrite" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    delete:
+      tags: [Base management]
+      x-base-management: true
+      summary: Delete a column
+      operationId: deleteColumn
+      description: |
+        `409 in_use` lists constraints and lookups that use the column. A column that holds data needs
+        `force=true`. System columns answer `403 system_column`.
+      parameters:
+        - name: force
+          in: query
+          schema: { type: boolean }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: The column is deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/DeletedItem" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /tables/{table}/columns/reorder:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+    post:
+      tags: [Base management]
+      x-base-management: true
+      summary: Move a column
+      operationId: reorderColumn
+      description: Moves `column` before or after another column. System columns can't be moved (`403 system_column`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [column], properties: { column: { type: string }, before: { type: string }, after: { type: string } } }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: The table's columns in their new order
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/ColumnWrite" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /tables/{table}/constraints:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+    get:
+      tags: [Base management]
+      x-base-management: true
+      summary: List unique and check constraints
+      operationId: listConstraints
+      parameters:
+        - name: type
+          in: query
+          schema: { type: string, enum: [unique, check] }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: The constraints with their columns, status (`ok`, or `missing` in Postgres) and check condition
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/TableConstraint" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    post:
+      tags: [Base management]
+      x-base-management: true
+      summary: Add a unique or check constraint
+      operationId: createConstraint
+      description: |
+        A unique constraint over one or more `columns`, or a check constraint with a structured `check.where`
+        condition (the filter tree of `/records/query`: `all`, `any`, `none`). The server compiles it to SQL; SQL text is
+        never accepted. `422` when existing data already breaks it.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateConstraint" }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "201":
+          description: The new constraint
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/TableConstraint" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /tables/{table}/constraints/check:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+    post:
+      tags: [Base management]
+      x-base-management: true
+      summary: Dry run a constraint
+      operationId: checkConstraint
+      description: Reports duplicates (unique) or how many records break a condition (check), without changing anything.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateConstraint" }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: Whether the constraint could be added
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { type: object, properties: { valid: { type: boolean }, message: { type: string }, violations: { type: integer } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /tables/{table}/constraints/{constraint}:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+      - name: constraint
+        in: path
+        required: true
+        description: Constraint title or ID (`con_...`)
+        schema: { type: string }
+    put:
+      tags: [Base management]
+      x-base-management: true
+      summary: Change a constraint
+      operationId: updateConstraint
+      description: Change title, columns or condition. The type can't change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateConstraint" }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: The changed constraint
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/TableConstraint" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    delete:
+      tags: [Base management]
+      x-base-management: true
+      summary: Drop a constraint
+      operationId: deleteConstraint
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: The constraint is dropped
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/DeletedItem" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /tables/{table}/primary-key:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+    get:
+      tags: [Base management]
+      x-base-management: true
+      summary: Show the primary key
+      operationId: getPrimaryKey
+      description: The key columns in key order, and which columns could be key columns. Needed to address records by key.
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: The primary key
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/PrimaryKey" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    put:
+      tags: [Base management]
+      x-base-management: true
+      summary: Set the primary key
+      operationId: setPrimaryKey
+      description: |
+        Sets the key to one or more columns after checking that existing records are unique on them and have no empty
+        key values. Only text, email, phone number, url, uuid and number fields can be key fields. A table always keeps
+        at least one key column, and its key can't be changed while it has link fields. The default `id` column is only
+        the default key: once it is not in the key it is an ordinary field and can be deleted. Columns in the key can't
+        be deleted or retyped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [columns], properties: { columns: { type: array, items: { type: string }, minItems: 1 } } }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: The new primary key
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/PrimaryKey" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /tables/{table}/records:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+    get:
+      tags: [Records]
+      summary: List records
+      operationId: listRecords
+      description: |
+        Simple filters use `filter[Field]=value` (equals) or `filter[Field][operator]=value` and are combined with AND.
+        Operators: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in` (comma-separated), `contains` (text: case-insensitive
+        substring; multi select: has the option; a user field holding several users: has the user ID; links: links to the
+        record ID), `is_null` (`true`/`false`). A value that can't be read says the format it needs.
+
+        For "or" and "not", send a `where` tree: groups that match **all**, **any** or **none** of their
+        conditions, nested up to 5 deep. It is combined with `filter[...]` using AND.
+        Limits: at most 50 conditions across `filter[...]` and `where`, 100 values in one `in` (200 for `id`),
+        5 sort fields.
+        The same tree can be sent in a JSON body to `POST /records/query`, which is easier for long filters.
+
+        A field of the linked records can be filtered on, as `Link.Field` (`filter[Customer.Country]=India`) or by
+        a lookup's name (`filter[Customer country]=India`): a record matches when at least one of its linked
+        records does, and with `none` or `neq` also when it has no linked record. At most 1000 linked records may
+        match one such condition, and filters follow one link. Lookups can't be sorted by. Formula fields aren't in
+        the API yet.
+        In `select`, `sort` and `filter`, `id`, `created_at` and `updated_at` mean the record's own values.
+
+        `search` finds records where every word of the text is in some text field; `expand` returns linked records' fields
+        inside the link objects. A request that runs longer than 10 seconds is stopped with `query_timeout` (503).
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          description: "`meta.next_cursor` of the previous page; send the same filter and sort. The next page starts after the last record of the previous one, so records added or deleted in between are not skipped or repeated. A record whose sort value changes between pages can move."
+          schema: { type: string }
+        - name: select
+          in: query
+          description: Comma-separated field names or IDs to return. Empty or left out returns all fields.
+          schema: { type: string }
+          example: Name,Price
+        - name: sort
+          in: query
+          description: Comma-separated field names or IDs; `-` for descending. `id` is always the last tie-breaker. Each field once; fields after `id` are ignored.
+          schema: { type: string }
+          example: -created_at
+        - name: count
+          in: query
+          description: "`true` adds `meta.total`: the number of records the filter matches, on every page. It costs one more query; ask on the first page only."
+          schema: { type: boolean, default: false }
+        - name: filter
+          in: query
+          style: deepObject
+          explode: true
+          schema:
+            type: object
+            additionalProperties: true
+          example: { Status: Active }
+        - name: where
+          in: query
+          description: |
+            A filter tree as JSON (URL-encoded): `{"match": "any", "conditions": [{"field": "Status", "value": "Active"},
+            {"field": "Status", "value": "Paused"}]}`. See `WhereGroup`. For long filters use `POST /records/query`.
+            Empty, `null`, `{}` or a group without conditions filters nothing.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Where" }
+        - $ref: "#/components/parameters/Search"
+        - $ref: "#/components/parameters/Expand"
+        - $ref: "#/components/parameters/Keys"
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "200":
+          description: A page of records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, error, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Record" }
+                  error: { type: object, nullable: true }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AmbiguousName" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/QueryTimeout" }
+    post:
+      tags: [Records]
+      summary: Create one or many records
+      operationId: createRecords
+      description: |
+        `{"fields": {...}}` creates one record and returns it; `{"records": [{"fields": {...}}]}` creates up to 100
+        and returns them in order. All or nothing: a link that can't be made also undoes the records.
+        Setting links needs the right to read the linked records.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Keys"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/FieldsInput"
+                - type: object
+                  required: [records]
+                  additionalProperties: false
+                  properties:
+                    records:
+                      type: array
+                      minItems: 1
+                      maxItems: 100
+                      items: { $ref: "#/components/schemas/FieldsInput" }
+            examples:
+              one: { value: { fields: { Name: Asha, Status: Active, Price: 499, Customer: [rec_0190f1a2b3c47d4e8f50123456789a12] } } }
+              many: { value: { records: [{ fields: { Name: Ravi } }, { fields: { Name: Meera } }] } }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "201":
+          description: The created record, or the created records
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        oneOf:
+                          - $ref: "#/components/schemas/Record"
+                          - type: array
+                            items: { $ref: "#/components/schemas/Record" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    patch:
+      tags: [Records]
+      summary: Update many records
+      operationId: updateRecords
+      description: Up to 100 records; only the fields sent change. Each record has an `id` (a record ID, or the row key of the record) or, on a table whose primary key is other fields, a `key` object naming each key field. All or nothing; a record that doesn't exist is 404. `if_updated_at` and `add` work as when updating one record.
+      parameters:
+        - $ref: "#/components/parameters/Keys"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [records]
+              additionalProperties: false
+              properties:
+                records:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    description: Give `id` or `key`, not both.
+                    additionalProperties: false
+                    properties:
+                      id:
+                        type: string
+                        description: A record ID (default primary key), or the record's row key (the value of a one-field primary key, k1.… for several fields)
+                        example: rec_0190f1a2b3c47d4e8f50123456789a42
+                      key: { $ref: "#/components/schemas/RecordKey" }
+                      fields: { $ref: "#/components/schemas/Fields" }
+                      if_updated_at: { $ref: "#/components/schemas/IfUpdatedAt" }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "200":
+          description: The updated records, in order
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/Record" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /tables/{table}/records/query:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+    post:
+      tags: [Records]
+      summary: Find records (filter in the body)
+      operationId: queryRecords
+      description: |
+        The same as listing records, with the options in a JSON body instead of the URL. Use it for filters
+        with "or" and "not": `where` is a group that matches **all**, **any** or **none** of its conditions,
+        and groups can hold groups (up to 5 deep, at most 50 conditions, 100 values in one `in`, 5 sort fields).
+        Nothing is changed; the request only reads.
+        Page with `next_cursor` as usual, sending the same `where` and `sort`.
+
+        The same request also works with the HTTP `QUERY` method (`QUERY /records/query`, same body and answer).
+        Use whichever your client supports; a cursor from one works with the other.
+
+        Every option goes in the body. Options in the URL (such as `?filter[Status]=Open` or `?keys=id`)
+        are rejected with `400 bad_request`, which says where to put them: a `filter[...]` becomes a `where`
+        condition like `{"field": "Status", "value": "Open"}`. Other URL parameters are ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                where: { $ref: "#/components/schemas/Where" }
+                sort:
+                  description: Field names or IDs; `-` for descending. A list, or one comma-separated text.
+                  oneOf:
+                    - type: array
+                      items: { type: string }
+                    - type: string
+                  example: [-Price]
+                select:
+                  description: Field names or IDs to return. A list, or one comma-separated text. An empty list returns all fields.
+                  oneOf:
+                    - type: array
+                      items: { type: string }
+                    - type: string
+                limit: { type: integer, minimum: 1, maximum: 200, default: 50 }
+                cursor: { type: string, description: "`meta.next_cursor` of the previous page." }
+                keys: { type: string, enum: [name, id] }
+                count: { type: boolean, default: false, description: "`true` adds `meta.total`, as `count` on List records." }
+                search:
+                  type: string
+                  maxLength: 200
+                  description: Records where every word of this text is in some text field (see the `search` parameter of List records).
+                expand:
+                  description: Link fields whose linked records' fields to return (see the `expand` parameter of List records). A list, or one comma-separated text.
+                  oneOf:
+                    - type: array
+                      items: { type: string }
+                    - type: string
+                  example: [Customer, Customer.Company]
+            examples:
+              anyOf:
+                summary: Status is Active or Paused
+                value:
+                  where:
+                    match: any
+                    conditions:
+                      - { field: Status, value: Active }
+                      - { field: Status, value: Paused }
+              nested:
+                summary: Price at least 100, Active or Paused, and not paid
+                value:
+                  where:
+                    match: all
+                    conditions:
+                      - { field: Price, op: gte, value: 100 }
+                      - match: any
+                        conditions:
+                          - { field: Status, value: Active }
+                          - { field: Status, value: Paused }
+                      - match: none
+                        conditions:
+                          - { field: Paid, value: true }
+                  sort: [-Price]
+                  limit: 20
+              searchAndExpand:
+                summary: Open records mentioning "acme", with each customer and its company
+                value:
+                  search: acme
+                  where: { field: Status, value: Open }
+                  expand: [Customer, Customer.Company]
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "200":
+          description: A page of records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, error, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Record" }
+                  error: { type: object, nullable: true }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AmbiguousName" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/QueryTimeout" }
+
+  /tables/{table}/records/aggregate:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+    post:
+      tags: [Records]
+      summary: Count, sum and group records
+      operationId: aggregateRecords
+      description: |
+        Counts, sums, averages, minimums and maximums over the records a filter selects, optionally grouped.
+        `where` and `search` work as in Find records, so both select the same records. Nothing is changed.
+
+        - `metrics` (required, 1 to 10): `count` (records), `count_distinct` (different non-empty values),
+          `sum`, `avg` (number fields), `min`, `max` (number, date and date-time fields). `as` names the value
+          in the answer; by default it is `count` or `<op>_<field name>`, like `avg_Price` (with `keys=id`:
+          `<op>_<field ID>`, so a rename doesn't change it).
+        - `group_by` (up to 3, each field once): text, email, URL, phone, single select, checkbox, number and date fields, or
+          `{"field": …, "by": "day" | "week" | "month" | "year"}` for date and date-time fields (`by` is
+          required for date-time, including `created_at` and `updated_at`). Weeks start on Monday. A period
+          is returned as its first day, like `2026-11-01`.
+        - `group_by` also takes link, multi-select and lookup fields: revenue per customer (`Customer` →
+          `{"id": "rec_0190f1a2b3c47d4e8f50123456789a12"}`), count per tag (`Tags` → `"urgent"`), revenue per customer country (a lookup →
+          its value, grouped like the looked-up field, so a looked-up date can use `by`). A record counts once
+          in **each** group it belongs to: an order linked to two customers counts for both, so group totals
+          can add up to more than the overall total. One link or multi-select field per request; lookups
+          through that same link can be added. These fields can't be used in `metrics`.
+        - `timezone` decides which day a date-time belongs to (default `UTC`), e.g. `Asia/Kolkata`. An unknown
+          name is `400`.
+        - Empty values make their own group, `null`; empty text counts as empty and an unchecked checkbox as
+          `false`, as in filters. `sum` of no values is 0; `avg`, `min` and `max` of no values are `null`.
+        - Without `group_by` the answer is one group, `{"group": {}, "values": {...}}`, even when nothing matches.
+        - `sort`: metric names or `group_by` fields, `-` for descending (at most 5, each once). Default: the
+          groups in order.
+        - `limit` (1 to 1000, default 100) is the number of groups returned. When more groups match,
+          `meta.has_more` is true; there is no cursor for groups.
+        - Long text, JSON, attachments, users, created_by, last_modified_by, time, uuid and formula fields can't
+          be grouped or aggregated.
+
+        The same request also works with the HTTP `QUERY` method. Options in the URL are rejected with
+        `400 bad_request`, as for Find records.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [metrics]
+              properties:
+                where: { $ref: "#/components/schemas/Where" }
+                search: { type: string, maxLength: 200 }
+                group_by:
+                  type: array
+                  maxItems: 3
+                  items:
+                    oneOf:
+                      - type: string
+                        description: A field name or ID
+                      - type: object
+                        additionalProperties: false
+                        required: [field]
+                        properties:
+                          field: { type: string }
+                          by: { type: string, enum: [day, week, month, year] }
+                metrics:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [op]
+                    properties:
+                      op: { type: string, enum: [count, count_distinct, sum, avg, min, max] }
+                      field: { type: string, description: Required except for count. }
+                      as: { type: string, maxLength: 100 }
+                timezone: { type: string, default: UTC, example: Asia/Kolkata }
+                sort:
+                  description: Metric names or group_by fields; `-` for descending. A list, or one comma-separated text.
+                  oneOf:
+                    - type: array
+                      items: { type: string }
+                    - type: string
+                limit: { type: integer, minimum: 1, maximum: 1000, default: 100 }
+                keys: { type: string, enum: [name, id] }
+            examples:
+              countByStatus:
+                summary: Records per status
+                value:
+                  group_by: [Status]
+                  metrics: [{ op: count }]
+              perMonth:
+                summary: Orders and revenue per month, India time
+                value:
+                  group_by: [{ field: Ordered at, by: month }]
+                  metrics: [{ op: count }, { op: sum, field: Price, as: revenue }]
+                  timezone: Asia/Kolkata
+              perCustomer:
+                summary: Top 10 customers by revenue (a link field)
+                value:
+                  group_by: [Customer]
+                  metrics: [{ op: sum, field: Price, as: revenue }]
+                  sort: [-revenue]
+                  limit: 10
+              totals:
+                summary: Totals over open orders
+                value:
+                  where: { field: Status, value: Open }
+                  metrics: [{ op: count }, { op: sum, field: Price }, { op: avg, field: Price }, { op: max, field: Price }]
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "200":
+          description: The groups, each with its metric values
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, error, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [group, values]
+                      properties:
+                        group:
+                          type: object
+                          description: The group's value of each group_by field, keyed like record fields; {} without group_by.
+                          additionalProperties: true
+                        values:
+                          type: object
+                          description: Each metric's value, by its name.
+                          additionalProperties: true
+                    example:
+                      - { group: { Status: Open }, values: { count: 12, total: 1840.5 } }
+                      - { group: { Status: null }, values: { count: 1, total: 0 } }
+                  error: { type: object, nullable: true }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AmbiguousName" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/QueryTimeout" }
+
+  /tables/{table}/records/{record}:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+      - name: record
+        in: path
+        required: true
+        description: >-
+          The record ID (`rec_0190f1a2b3c47d4e8f50123456789a42`) with the default primary key. When the table's primary key was changed to
+          other fields, a record ID is refused with a 400 that names the key fields: use the value of a one-field key
+          (`records/A1`), or `by-key` and name each key field with `key[Field]=value` parameters
+          (`records/by-key?key[SKU]=A1&key[Region]=EU`, by name or `fld_` ID, in any order).
+        schema: { type: string }
+        example: rec_0190f1a2b3c47d4e8f50123456789a42
+    get:
+      tags: [Records]
+      summary: Get one record
+      operationId: getRecord
+      parameters:
+        - $ref: "#/components/parameters/Expand"
+        - $ref: "#/components/parameters/Keys"
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "200":
+          description: The record
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Record" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AmbiguousName" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/QueryTimeout" }
+    patch:
+      tags: [Records]
+      summary: Update one record
+      operationId: updateRecord
+      description: |
+        Only the fields sent change. A link field's value replaces its links.
+
+        When several people change the same record, the last one wins for each field sent. Two ways to be safer:
+        send `if_updated_at` to be refused (`409 record_changed`) when someone changed the record since you read
+        it, or send `{"add": -1}` as the value of a number, decimal, currency or percent field to change it by
+        an amount from its current value.
+      parameters:
+        - $ref: "#/components/parameters/Keys"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateInput" }
+            examples:
+              fields: { value: { fields: { Status: Paused } } }
+              unchanged: { summary: Only if nobody changed it, value: { fields: { Status: Paused }, if_updated_at: "2026-11-03T10:15:00.123456Z" } }
+              add: { summary: Take one off, value: { fields: { Price: { add: -1 } } } }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "200":
+          description: The updated record
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Record" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    delete:
+      tags: [Records]
+      summary: Delete one record
+      operationId: deleteRecord
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Deleted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /tables/{table}/records/delete:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+    post:
+      tags: [Records]
+      summary: Delete many records
+      operationId: deleteRecords
+      description: Up to 100 records, as `ids` (record IDs, or values of a one-field key) or, on a table whose primary key is other fields, `keys` (key objects). If any doesn't exist, nothing is deleted and the response is 404 listing the missing ones.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Give `ids` or `keys`, not both.
+              additionalProperties: false
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, example: rec_0190f1a2b3c47d4e8f50123456789a42 }
+                keys:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { $ref: "#/components/schemas/RecordKey" }
+      responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/RulesForbidden" }
+        "200":
+          description: Deleted, in order
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/Deleted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+components:
+  securitySchemes:
+    ApiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: A public key (`pk_live_...`) or, from a server, a secret key (`sk_live_...`) of the base
+    UserToken:
+      type: http
+      scheme: bearer
+      description: The `access_token` of `POST /auth/login`, to act as that app user. Only used with a public key.
+  parameters:
+    StorageFolder:
+      name: folder
+      in: path
+      required: true
+      description: The folder's name
+      schema: { type: string, pattern: "^[a-z0-9][a-z0-9_-]{0,39}$" }
+    FilePath:
+      name: path
+      in: path
+      required: true
+      description: The file's path in the folder, up to 512 characters. It may have slashes, e.g. `2026/invoice.pdf`; send them as they are.
+      schema: { type: string, maxLength: 512 }
+    User:
+      name: user
+      in: path
+      required: true
+      description: The user's ID (`sub` of their access token)
+      schema: { type: string, format: uuid }
+    Table:
+      name: table
+      in: path
+      required: true
+      description: Table name (URL-encoded) or ID (`tbl_...`)
+      schema: { type: string }
+    Column:
+      name: column
+      in: path
+      required: true
+      description: Column name (URL-encoded) or ID (`fld_...`)
+      schema: { type: string }
+    Keys:
+      name: keys
+      in: query
+      description: Key `fields` by field name (default) or by field ID.
+      schema: { type: string, enum: [name, id] }
+    Search:
+      name: search
+      in: query
+      description: |
+        Records where every word of this text is in some text field (text, long text, email, URL, phone,
+        single select), ignoring case. `acme corp` finds "Acme Corporation", "Corp Acme", and a record with
+        "acme" in one field and "corp" in another. Words are split on spaces only. Combined with `filter[...]`
+        and `where` using AND, and part of the cursor: send the same search with `cursor`. At most 200
+        characters and 10 words; empty searches nothing.
+      schema: { type: string, maxLength: 200 }
+      example: acme
+    Expand:
+      name: expand
+      in: query
+      description: |
+        Comma-separated link field names or IDs. Each linked record's object gets a `fields` object with that
+        record's fields. `Customer.Company` also expands the Company link inside each customer (2 levels at most,
+        5 link fields at most, the first 100 linked records of each link and 5,000 in the whole request; the rest
+        keep only their `id`). Inside an expanded record, its own link fields hold only `id`s, without lookups,
+        unless expanded too. An expanded field is returned even when `select` leaves it out. Expanding doesn't
+        change which records are returned.
+      schema: { type: string }
+      example: Customer,Customer.Company
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: A retry with the same key and body replays the first response (24 hours).
+      schema: { type: string, maxLength: 255 }
+
+  headers:
+    RetryAfter:
+      description: Seconds until the next request is allowed
+      schema: { type: integer }
+    RateLimitLimit:
+      description: Requests per minute this caller may make
+      schema: { type: integer }
+    RateLimitRemaining:
+      description: Requests this caller has left in the current 60 seconds
+      schema: { type: integer }
+
+  schemas:
+    StoredFile:
+      type: object
+      example: { folder: photos, path: 2026/cat.png, size: 48213, content_type: image/png, owner_id: 5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11, created_at: "2026-11-03T10:15:00Z", updated_at: "2026-11-03T10:15:00Z" }
+      required: [folder, path, size, content_type, owner_id, created_at, updated_at]
+      properties:
+        folder: { type: string }
+        path: { type: string, description: The path within the folder }
+        size: { type: integer, format: int64, description: In bytes }
+        content_type: { type: string }
+        owner_id: { type: string, nullable: true, description: The app user who uploaded it; null for a secret key or Anonymous }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        url: { type: string, description: "Opens the file without a key. Always there in a public folder; else only with `link=true`" }
+        url_expires_at: { type: string, format: date-time, description: When the link stops working. Not there in a public folder }
+    StoredFileEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          properties:
+            data: { $ref: "#/components/schemas/StoredFile" }
+    LoginDone:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean, example: true }
+    LoginTokens:
+      type: object
+      example: { access_token: eyJhbGciOi..., refresh_token: eyJhbGciOi..., token_type: Bearer, expires_in: 900, refresh_expires_in: 2592000 }
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        id_token: { type: string }
+        token_type: { type: string, example: Bearer }
+        expires_in: { type: integer, description: Seconds the access token works, example: 900 }
+        refresh_expires_in: { type: integer, description: Seconds the refresh token works, example: 2592000 }
+        session_state: { type: string }
+        scope: { type: string }
+    AppUser:
+      type: object
+      example: { id: 5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11, username: asha@example.com, email: asha@example.com, first_name: Asha, last_name: Rao, enabled: true, email_verified: true, pending_activation: false, created_at: "2026-11-03T10:15:00Z" }
+      required: [id, username, enabled, email_verified, pending_activation]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string, example: asha@example.com }
+        email: { type: string, format: email }
+        first_name: { type: string }
+        last_name: { type: string }
+        enabled: { type: boolean }
+        email_verified: { type: boolean }
+        pending_activation: { type: boolean, description: True until the email is verified }
+        attributes: { type: object, additionalProperties: { type: array, items: { type: string } } }
+        created_at: { type: string, format: date-time }
+    ManagedUser:
+      type: object
+      example: { id: 5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11, email: asha@example.com, first_name: Asha, last_name: Rao, status: active, email_verified: true, attributes: {}, roles: [editor], created_at: "2026-11-03T10:15:00Z" }
+      required: [id, email, first_name, last_name, status, email_verified, attributes, roles, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, example: asha@example.com }
+        first_name: { type: string }
+        last_name: { type: string }
+        status: { type: string, enum: [active, pending, blocked], description: "`active`: can sign in, whether or not `email_verified`; `pending`: invited, or signed up and not verified yet" }
+        email_verified: { type: boolean }
+        attributes: { type: object, additionalProperties: { type: array, items: { type: string } } }
+        roles: { type: array, items: { type: string }, description: Roles on this base, example: [editor] }
+        created_at: { type: string, format: date-time, nullable: true }
+    CreatedManagedUser:
+      allOf:
+        - $ref: "#/components/schemas/ManagedUser"
+        - type: object
+          properties:
+            email_status: { type: string, enum: [queued, sent, failed], description: The invite or welcome email; missing when no email is sent }
+    BlockedUser:
+      allOf:
+        - $ref: "#/components/schemas/ManagedUser"
+        - type: object
+          required: [warning]
+          properties:
+            warning: { type: string, example: "The account is shared by every base of the workspace, so the user is blocked on all of them and signed out everywhere." }
+    UserInfo:
+      type: object
+      example: { sub: 5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11, email: asha@example.com, email_verified: true, preferred_username: asha@example.com, given_name: Asha, family_name: Rao }
+      description: The OpenID Connect claims of the user
+      required: [sub]
+      additionalProperties: true
+      properties:
+        sub: { type: string, description: The user's ID }
+        email: { type: string, format: email }
+        email_verified: { type: boolean }
+        preferred_username: { type: string }
+        given_name: { type: string }
+        family_name: { type: string }
+    UserProfile:
+      type: object
+      example: { fields: { first_name: { required: true }, last_name: { required: false } }, attributes: [{ name: city, required: false }] }
+      required: [fields, attributes]
+      properties:
+        fields:
+          type: object
+          additionalProperties: { type: object, properties: { required: { type: boolean } } }
+        attributes:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              name: { type: string }
+              required: { type: boolean }
+    VerifiedEmail:
+      type: object
+      example: { user_id: 5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11, username: asha@example.com, email: asha@example.com, activated: true }
+      properties:
+        user_id: { type: string, format: uuid }
+        username: { type: string }
+        email: { type: string, format: email }
+        activated: { type: boolean }
+    CreateTable:
+      type: object
+      example: { name: Orders, columns: [{ title: Email, uidt: email, constraints: { unique: true } }] }
+      required: [name]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        columns:
+          type: array
+          description: First columns. Optional; the table never gets a default Title column.
+          items: { $ref: "#/components/schemas/CreateColumn" }
+    CreateColumn:
+      type: object
+      description: A column. `title` and `uidt` are required when creating.
+      properties:
+        title: { type: string }
+        description: { type: string }
+        uidt: { type: string, example: email, description: "The app's type, e.g. text, longText, number, decimal, email, select, multiSelect, boolean, date, uuid, links, lookup" }
+        meta:
+          type: object
+          description: |
+            Settings of the column. Select choices, link `relation` {with, type}, lookup `link_column_id` and
+            `lookup_column_id`, and the two below. `default` and `id_generation` are not for links and lookups.
+          properties:
+            default: { description: "The value a new record gets when none is sent. Not combined with `constraints.unique` or `constraints.check`. null removes it on a change." }
+            id_generation:
+              type: object
+              description: uuid columns only
+              properties:
+                mode: { type: string, enum: [auto, manual], description: "auto: the system creates every value and nobody can write it. manual: people enter a valid UUID. Default auto." }
+                version: { type: string, description: Optional }
+                backfill: { type: boolean, description: "On a change to auto: fill the empty cells of existing records. An action, not stored." }
+        constraints:
+          type: object
+          description: Not for links and lookups. Only `unique` and `check`; `default` and `id_generation` go in `meta`.
+          properties:
+            unique: { type: boolean }
+            check:
+              type: object
+              description: A check on this column only. For a condition over several columns use `POST /tables/{table}/constraints`.
+              properties:
+                category: { type: string, description: "Optional, e.g. text or number_date. Default custom." }
+                where: { $ref: "#/components/schemas/CheckCondition" }
+        empty_first: { type: boolean, description: "On a type change, empty the column first" }
+    ColumnWrite:
+      type: object
+      properties:
+        id: { type: string, example: fld_3f2a9c1e5b7d4a0c8e1f2a3b4c5d6e7f }
+        name: { type: string }
+        description: { type: string }
+        type: { type: string }
+        uidt: { type: string }
+        dt: { type: string }
+        meta: { type: object }
+    TableWrite:
+      type: object
+      properties:
+        id: { type: string, example: tbl_3f2a9c1e5b7d4a0c8e1f2a3b4c5d6e7f }
+        name: { type: string }
+        description: { type: string }
+        base_id: { type: string }
+        columns:
+          type: array
+          items: { $ref: "#/components/schemas/ColumnWrite" }
+    DeletedItem:
+      type: object
+      properties:
+        id: { type: string }
+        deleted: { type: boolean, enum: [true] }
+    CreateConstraint:
+      type: object
+      example: { title: Stock not below zero, type: check, check: { where: { all: [{ column: Stock, op: gte, value: 0 }] } } }
+      properties:
+        title: { type: string }
+        type: { type: string, enum: [unique, check], description: Required when creating; can't change }
+        columns: { type: array, items: { type: string }, description: Column names or IDs }
+        check:
+          type: object
+          properties:
+            category: { type: string }
+            where: { $ref: "#/components/schemas/CheckCondition" }
+    CheckCondition:
+      type: object
+      description: |
+        The condition every record must satisfy, as JSON, never SQL. The server turns it into the SQL inside the
+        database's `CHECK (...)`.
+
+        **A group** has exactly one key, a non-empty array:
+
+        - `all`: every item is true (AND)
+        - `any`: at least one item is true (OR)
+        - `none`: no item is true (NOT (a OR b))
+
+        Each item is a condition or another group. Groups nest up to 5 deep; at most 50 conditions in all.
+
+        **A condition** has `column` (a name or `fld_` ID), `op` and, for most operators, `value`. No other keys.
+
+        | op | value | Works on |
+        |---|---|---|
+        | `eq`, `neq`, `gt`, `gte`, `lt`, `lte` | a string, number or true/false | any column |
+        | `in` | an array of 1 to 100 such values | any column |
+        | `contains`, `starts_with`, `ends_with` | a string; `%`, `_` and `\` match themselves | text columns only |
+        | `not_empty` | none | text columns only; true when the value is not null and not blank |
+        | `is_null`, `is_not_null` | none | any column |
+
+        Operators that take no value refuse one (`422`); the others require it. Links and lookups can't be used:
+        they have no value of their own. In a column's own check (`constraints.check` on a column) the condition can
+        use that column only, otherwise `422 validation_failed`. Existing records must already pass, otherwise
+        nothing is added and the answer is `422`. A wrong part is named by its path in `details`, e.g.
+        `where.all[1].op`.
+      minProperties: 1
+      maxProperties: 1
+      additionalProperties: false
+      properties:
+        all: { type: array, minItems: 1, items: { $ref: "#/components/schemas/CheckConditionItem" } }
+        any: { type: array, minItems: 1, items: { $ref: "#/components/schemas/CheckConditionItem" } }
+        none: { type: array, minItems: 1, items: { $ref: "#/components/schemas/CheckConditionItem" } }
+      example:
+        all:
+          - { column: Email, op: contains, value: "@" }
+          - any:
+              - { column: Status, op: in, value: [Open, Paid] }
+              - { column: Notes, op: not_empty }
+    CheckConditionItem:
+      description: A condition, or a nested group
+      oneOf:
+        - type: object
+          required: [column, op]
+          additionalProperties: false
+          properties:
+            column: { type: string, description: Column name or fld_ ID }
+            op: { type: string, enum: [eq, neq, gt, gte, lt, lte, in, contains, starts_with, ends_with, is_null, is_not_null, not_empty] }
+            value: {}
+        - $ref: "#/components/schemas/CheckCondition"
+    TableConstraint:
+      type: object
+      properties:
+        id: { type: string, example: con_3f2a9c1e5b7d4a0c8e1f2a3b4c5d6e7f }
+        title: { type: string }
+        type: { type: string, enum: [unique, check] }
+        columns:
+          type: array
+          items: { type: string }
+          description: Column names, as accepted when creating the constraint
+        check:
+          type: object
+          description: Check constraints only. category and where are the fields a create or change takes, so a constraint can be edited and sent back with PUT.
+          properties:
+            category: { type: string }
+            where:
+              $ref: "#/components/schemas/CheckCondition"
+            condition: { type: string, description: "Read only. The SQL Postgres enforces. A check made in the app has this and no where." }
+        constraint_name: { type: string, description: Read only }
+        status: { type: string, enum: [ok, missing], description: Read only }
+        definition: { type: string, description: Read only }
+    PrimaryKey:
+      type: object
+      properties:
+        columns: { type: array, items: { type: object } }
+        candidates:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              in_key: { type: boolean }
+              eligible: { type: boolean }
+              reason: { type: string }
+    RedirectURL:
+      type: string
+      format: uri
+      description: The page the email's link opens. Must be exactly one of the redirect addresses saved in Developer > Login settings, else `400 redirect_not_allowed`. Without it, the first saved address is used.
+      example: http://localhost:5173/callback
+    ChangedPassword:
+      type: object
+      required: [access_token, refresh_token]
+      properties:
+        access_token: { type: string, nullable: true }
+        refresh_token: { type: string, nullable: true }
+        token_type: { type: string, example: Bearer }
+        expires_in: { type: integer, example: 900 }
+        refresh_expires_in: { type: integer, example: 2592000 }
+    Permissions:
+      type: object
+      required: [user_id, roles, tables, folders]
+      properties:
+        user_id: { type: string, nullable: true, description: null for a visitor }
+        roles: { type: array, items: { type: string }, description: The user's roles on this base }
+        tables:
+          type: array
+          items:
+            type: object
+            required: [id, name, read, write]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              read: { $ref: "#/components/schemas/AccessScope" }
+              write: { $ref: "#/components/schemas/AccessScope" }
+        folders:
+          type: array
+          description: Folders of the Storage API
+          items:
+            type: object
+            required: [name, read, write]
+            properties:
+              name: { type: string }
+              read: { $ref: "#/components/schemas/AccessScope" }
+              write: { $ref: "#/components/schemas/AccessScope" }
+      example:
+        user_id: 5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11
+        roles: [editor]
+        tables:
+          - { id: tbl_3f2a9c1e7b4d4e8a9c3b1d2e3f4a5b6c, name: Orders, read: all, write: own }
+        folders:
+          - { name: photos, read: all, write: none }
+    AccessScope:
+      type: string
+      enum: [all, own, none]
+      description: "`all` records, only the user's `own`, or `none`. `write` covers create, change and delete; with `own`, the user may create records and change and delete their own."
+    RecordID:
+      type: string
+      description: "`rec_…` for the default primary key. On a table with a primary key of its own it is the row key, e.g. `A1` or `k1.…`. Treat it as an opaque text."
+      example: rec_0190f1a2b3c47d4e8f50123456789a42
+    Meta:
+      type: object
+      required: [request_id]
+      properties:
+        request_id: { type: string, example: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    ListMeta:
+      allOf:
+        - $ref: "#/components/schemas/Meta"
+        - type: object
+          required: [next_cursor, has_more, limit]
+          properties:
+            next_cursor: { type: string, nullable: true }
+            has_more: { type: boolean }
+            limit: { type: integer }
+            total: { type: integer, description: "Records the filter matches, on every page; only with `count=true`." }
+    Envelope:
+      type: object
+      required: [data, error, meta]
+      properties:
+        data: {}
+        error: { type: object, nullable: true }
+        meta: { $ref: "#/components/schemas/Meta" }
+    ErrorEnvelope:
+      type: object
+      required: [data, error, meta]
+      properties:
+        data: { type: object, nullable: true }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: A new code can be added later, so treat a code you do not know like others with the same HTTP status.
+              enum:
+                - bad_request
+                - not_found
+                - ambiguous_name
+                - conflict
+                - payload_too_large
+                - validation_failed
+                - rate_limited
+                - internal_error
+                - query_timeout
+                - schema_changed
+                - record_changed
+                - unauthorized
+                - forbidden
+                - app_access_required
+                - feature_disabled
+                - system_column
+                - in_use
+                - conversion_not_allowed
+                - type_not_supported
+                - unavailable
+                - invalid_credentials
+                - invalid_token
+                - session_revoked
+                - token_revoked
+                - user_disabled
+                - account_disabled
+                - account_setup_incomplete
+                - session_limit_exceeded
+                - signup_disabled
+                - user_exists
+                - invalid_one_time_token
+                - invalid_email
+                - invalid_username
+                - authentication_failed
+                - no_redirect_address
+                - redirect_not_allowed
+                - password_policy_violation
+                - missing_required_field
+                - missing_required_attribute
+                - invalid_attribute_value
+                - attribute_not_allowed
+                - attribute_too_large
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  index: { type: integer, description: Position of the record in a bulk request }
+                  field: { type: string }
+                  id: { type: string }
+                  issue: { type: string }
+        meta: { $ref: "#/components/schemas/Meta" }
+    Table:
+      type: object
+      properties:
+        id: { type: string, example: tbl_3f2a9c1e7b4d4e8a9c3b1d2e3f4a5b6c }
+        name: { type: string }
+    Field:
+      type: object
+      required: [id, name, type, read_only]
+      properties:
+        id: { type: string, example: fld_3f2a9c1e7b4d4e8a9c3b1d2e3f4a5b6c }
+        name: { type: string }
+        type:
+          type: string
+          enum: [text, long_text, email, url, phone_number, number, decimal, currency, percent, rating, year, date,
+                 date_time, time, duration, checkbox, single_select, multi_select, json, uuid, links, lookup,
+                 attachment, user, created_time, last_modified_time, created_by, last_modified_by]
+        read_only: { type: boolean }
+        options:
+          type: array
+          items: { type: string }
+          description: Select fields only
+        linked_table_id: { type: string, description: Link fields only }
+        multiple: { type: boolean, description: "Link fields only: whether the field holds several records" }
+        lookups:
+          type: array
+          description: |
+            Link fields only: the lookups through this link, carried in each linked record's object under `key`.
+            Lookup fields are not listed as fields of their own.
+          items:
+            type: object
+            properties:
+              key: { type: string, example: Email }
+              id: { type: string, description: The looked-up field in the linked table }
+              name: { type: string }
+              type: { type: string }
+    TableDetail:
+      allOf:
+        - $ref: "#/components/schemas/Table"
+        - type: object
+          properties:
+            base_id: { type: string }
+            fields:
+              type: array
+              items: { $ref: "#/components/schemas/Field" }
+    ColumnRef:
+      type: object
+      required: [name, column_name]
+      properties:
+        id: { type: string, description: "fld_ ID; missing for a column the app has no metadata for" }
+        name: { type: string }
+        column_name: { type: string, description: Physical column name }
+    Constraint:
+      type: object
+      required: [name, type, columns, definition]
+      properties:
+        name: { type: string, example: uq_products_3f9a2c1b }
+        type: { type: string, enum: [primary_key, unique, check, foreign_key, exclusion] }
+        title: { type: string, description: Set for constraints made in the app }
+        columns:
+          type: array
+          description: In key order
+          items: { $ref: "#/components/schemas/ColumnRef" }
+        definition: { type: string, example: "UNIQUE (note_1790232948)" }
+    Column:
+      type: object
+      required: [id, name, column_name, type, uidt, db_type, db_nullable, db_default, db_identity, primary_key, unique,
+                 constraints, system, virtual, read_only, record_field, order, meta]
+      properties:
+        id: { type: string, example: fld_3f2a9c1e7b4d4e8a9c3b1d2e3f4a5b6c }
+        name: { type: string }
+        column_name: { type: string, description: Physical column name }
+        description: { type: string }
+        type: { type: string, description: "The API type, as in Field; formula and button for those columns" }
+        uidt: { type: string, description: "The app's field type" }
+        dt: { type: string, description: "The app's data type, when set" }
+        db_type: { type: string, nullable: true, example: "character varying(255)" }
+        db_nullable: { type: boolean, nullable: true }
+        db_default: { type: string, nullable: true }
+        db_identity: { type: boolean }
+        primary_key: { type: boolean }
+        primary_key_position: { type: integer, description: "1-based position in the primary key; key columns only" }
+        unique: { type: boolean, description: "Alone, the column is the primary key or a unique key" }
+        constraints:
+          type: array
+          description: Names of the constraints the column is part of
+          items: { type: string }
+        system: { type: boolean }
+        virtual: { type: boolean }
+        read_only: { type: boolean }
+        record_field: { type: boolean, description: "Whether the column is a field of a record's fields object" }
+        order: { type: number }
+        meta: { type: object, additionalProperties: true, description: "The column's settings, as the app stores them" }
+    TableColumns:
+      type: object
+      required: [table_id, table_name, base_id, primary_key, constraints, columns]
+      properties:
+        table_id: { type: string }
+        table_name: { type: string }
+        base_id: { type: string }
+        primary_key:
+          type: array
+          description: The primary key columns, in key order
+          items: { $ref: "#/components/schemas/ColumnRef" }
+        constraints:
+          type: array
+          items: { $ref: "#/components/schemas/Constraint" }
+        columns:
+          type: array
+          items: { $ref: "#/components/schemas/Column" }
+    Fields:
+      type: object
+      description: |
+        Values by field name (or ID). Formats: date `"2026-11-03"`; date and time RFC 3339 (returned in UTC);
+        time `"10:15"`; duration whole minutes; select an option name; multi select an array of option names;
+        json any JSON value. Links are an array of objects, one per linked record: `id` plus each lookup through
+        the link keyed by the looked-up field's name; lookups have no key of their own. With `expand`, the object
+        also has `fields`: the linked record's fields. Links are written as an array of record IDs or of those
+        objects (only `id` is read). Empty values are `null`, or `[]` for lists.
+      additionalProperties: true
+      example: { Name: Asha, Status: Active, Price: 499, Customer: [{ id: rec_0190f1a2b3c47d4e8f50123456789a12, Email: asha@example.com }] }
+    FieldsInput:
+      type: object
+      additionalProperties: false
+      properties:
+        fields: { $ref: "#/components/schemas/Fields" }
+        owner: { $ref: "#/components/schemas/Owner" }
+    UpdateInput:
+      type: object
+      additionalProperties: false
+      properties:
+        fields: { $ref: "#/components/schemas/Fields" }
+        owner: { $ref: "#/components/schemas/Owner" }
+        if_updated_at: { $ref: "#/components/schemas/IfUpdatedAt" }
+    IfUpdatedAt:
+      type: string
+      format: date-time
+      nullable: true
+      description: The record's `updated_at`, exactly as you read it. If the record changed since, nothing is saved and the answer is `409 record_changed`.
+    RecordKey:
+      type: object
+      description: The primary key fields' values, by field name or `fld_` ID, when the table's key is other fields than the record ID. When the record ID is part of the key, name it `id` (`12` or `rec_0190f1a2b3c47d4e8f50123456789a12`).
+      additionalProperties: true
+      example: { SKU: A1, Region: EU }
+    Record:
+      type: object
+      example: { id: rec_0190f1a2b3c47d4e8f50123456789a42, fields: { Name: Asha, Status: Active, Price: 499 }, created_at: "2026-11-03T10:15:00Z", updated_at: "2026-11-03T10:15:00Z", created_by: { id: 5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11, type: app_user }, updated_by: { id: 5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11, type: app_user } }
+      required: [id, fields, created_at, updated_at]
+      properties:
+        id: { $ref: "#/components/schemas/RecordID" }
+        key: { $ref: "#/components/schemas/RecordKey" }
+        fields: { $ref: "#/components/schemas/Fields" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        created_by: { $ref: "#/components/schemas/Actor" }
+        updated_by: { $ref: "#/components/schemas/Actor" }
+        owner: { $ref: "#/components/schemas/Owner" }
+    Actor:
+      type: object
+      nullable: true
+      description: |
+        Who created or last changed the record: a SereniBase user, a signed-in app user, or the API key of a request
+        without a user. `null` for records from before this was saved.
+      required: [id, type]
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [serenibase_user, app_user, api_key] }
+    Owner:
+      type: string
+      nullable: true
+      description: |
+        The ID of the app user who owns the record: the one an "own rows" rule gives it to. An app user owns the
+        records they create. Only answers to a secret key have it, and only a secret key can set it.
+    Where:
+      description: A filter tree (`WhereGroup`), or a single condition (`WhereCondition`) on its own.
+      oneOf:
+        - $ref: "#/components/schemas/WhereGroup"
+        - $ref: "#/components/schemas/WhereCondition"
+    WhereGroup:
+      type: object
+      description: |
+        Records where **all** (default), **any** or **none** of the conditions are true. A condition can itself be
+        a group. `none` counts an empty field as not matching, so `none` of `Price < 100` keeps records without a price.
+      required: [conditions]
+      additionalProperties: false
+      properties:
+        match: { type: string, enum: [all, any, none], default: all }
+        conditions:
+          type: array
+          minItems: 1
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/WhereCondition"
+              - $ref: "#/components/schemas/WhereGroup"
+      example:
+        match: any
+        conditions:
+          - { field: Status, value: Active }
+          - { field: Price, op: lt, value: 100 }
+    WhereCondition:
+      type: object
+      description: |
+        One test of one field. The operators each field type takes are the same as for `filter[...]`;
+        `in` takes a list. `{"field": "Status", "op": "is_null"}` finds empty fields.
+      required: [field]
+      additionalProperties: false
+      properties:
+        field: { type: string, description: "Field name or ID (`fld_...`), or `id`, `created_at`, `updated_at`" }
+        op:
+          type: string
+          enum: [eq, neq, gt, gte, lt, lte, in, contains, is_null]
+          default: eq
+        value:
+          description: Text, a number or true/false; a list for `in`; true or false for `is_null` (default true).
+          oneOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: array
+              items: {}
+    Deleted:
+      type: object
+      example: { id: rec_0190f1a2b3c47d4e8f50123456789a42, deleted: true }
+      properties:
+        id: { $ref: "#/components/schemas/RecordID" }
+        key: { $ref: "#/components/schemas/RecordKey" }
+        deleted: { type: boolean, enum: [true] }
+
+  responses:
+    StorageForbidden:
+      description: "`forbidden` (the access rules don't allow this, the path holds another user's file, or a file link is not valid or has expired) or `feature_disabled` (the Storage API, or this kind of request, is off for this base; turn it on in the Developer settings)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: forbidden
+              message: "The access rules of this base don't allow this."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    FileNotFound:
+      description: "`not_found`: no such folder or file, or the file is another user's and the rules give only own files"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: not_found
+              message: "No file \"2026/cat.png\" in \"photos\"."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    FileTooLarge:
+      description: "`payload_too_large`: the file is larger than this base allows"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: payload_too_large
+              message: "The file is larger than this base allows."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    FileRefused:
+      description: "`validation_failed`: the file's type is not allowed on this base, or the virus scan found a threat. Nothing was stored."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: validation_failed
+              message: "This type of file is not allowed."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    StorageUnavailable:
+      description: "`unavailable`: the file storage, the virus scan or the access rules can't be reached; try again after `Retry-After`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: unavailable
+              message: "File storage is not available right now. Try again shortly."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    Unauthorized:
+      description: "`unauthorized` (no API key, or one that is not valid for this base), `invalid_token`, `session_revoked` or `token_revoked` (the user's token is wrong, expired or logged out), `invalid_credentials` (wrong email or password), `account_disabled` or `user_disabled`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: invalid_token
+              message: "The access token is not valid or has expired."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    RulesForbidden:
+      description: "`forbidden`: the access rules don't allow this. An owner finds the missing rule in Developer > Logs & usage"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: forbidden
+              message: "The access rules of this base don't allow this."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    LoginBadRequest:
+      description: "`bad_request`, or what is wrong with the input: `password_policy_violation`, `missing_required_field`, `missing_required_attribute`, `invalid_attribute_value`, `attribute_not_allowed`, `attribute_too_large`, `invalid_email`, `invalid_username`, `invalid_one_time_token` (used or expired link) or `redirect_not_allowed`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: invalid_one_time_token
+              message: "This link was already used or has expired. Ask for a new one."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    LoginForbidden:
+      description: "`signup_disabled` (sign-up is off in Login settings), `account_setup_incomplete` (the email isn't confirmed yet), `account_disabled` or `user_disabled` (blocked), `app_access_required` (the user may not use this app), or `forbidden` (app login is off for the whole workspace)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: account_setup_incomplete
+              message: "This account isn't active yet. Open the link in the email you got first."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    LoginConflict:
+      description: "`user_exists`, `no_redirect_address` (an owner must add one in Login settings before emails can be sent) or `session_limit_exceeded`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: user_exists
+              message: "This email already has an account. Log in, or reset the password."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    UsersForbidden:
+      description: "`forbidden` (the key is not a secret key allowed to manage app users) or `feature_disabled` (user management is off for this base; turn it on in the Developer settings)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: feature_disabled
+              message: "User management is off for this base."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    AppUserNotFound:
+      description: "`not_found`: no app user with this ID has a role on this base"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: not_found
+              message: "No such app user on this base."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    AppUserPending:
+      description: "`conflict`: the user hasn't accepted their invite or verified their email yet"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: conflict
+              message: "This user has not finished signing up yet."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    RolesInvalid:
+      description: "`validation_failed`: a role doesn't exist on this base or is built in; `details` lists them. Nothing was changed."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: validation_failed
+              message: "Some roles can't be given."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    LoginUnavailable:
+      description: "`unavailable`: app login can't be reached or isn't set up on this server; try again after `Retry-After`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: unavailable
+              message: "App login is not available right now. Try again shortly."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    Forbidden:
+      description: "`forbidden` (the key is not a secret key allowed to make schema changes), `feature_disabled` (base management is off for this base; turn it on in the Developer settings) or `system_column` (system columns can't be changed or deleted)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: feature_disabled
+              message: "Base management is off for this base."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    BadRequest:
+      description: Malformed JSON, a bad query parameter or where tree, a value in the wrong format, a cursor made for another filter or edited, the same ID twice, a record ID on a table addressed by key, or an Idempotency-Key longer than 255 characters
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: bad_request
+              message: "if_updated_at must be the record's updated_at, exactly as you read it."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    NotFound:
+      description: Base (or its API is off), table, field or record not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: not_found
+              message: "No record with this ID."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    AmbiguousName:
+      description: A name matches several items; `details` lists their IDs (`ambiguous_name`). Or the table's fields changed while the request was being answered (`schema_changed`); try again.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: ambiguous_name
+              message: "Several fields are named \"Name\". Use the ID."
+              details:
+                - { id: fld_3f2a9c1e7b4d4e8a9c3b1d2e3f4a5b6c }
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    Conflict:
+      description: An Idempotency-Key reused with a different body, or still running; the table was busy with other changes (nothing was saved, try again); a name matches several items (`ambiguous_name`); the record changed since the `if_updated_at` you sent (`record_changed`); or the table's fields changed while the request was being answered (`schema_changed`, try again). Base management adds `in_use` (other tables, constraints or lookups depend on it; `details` lists them), `conversion_not_allowed` (the type change is not allowed; `details` lists the allowed types) and `conflict` for a name that is already taken.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: record_changed
+              message: "Someone else changed this record after you read it. Nothing was saved. Read it again and repeat your change."
+              details:
+                - { index: 0, id: rec_0190f1a2b3c47d4e8f50123456789a42, issue: updated_at is no longer the one in if_updated_at }
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    PayloadTooLarge:
+      description: More than 100 records in one request, or a request body over 10 MB
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: payload_too_large
+              message: "At most 100 records per request; this one has 101."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    ValidationFailed:
+      description: Invalid or read-only fields, unknown fields, unknown select options, links to records that don't exist or that the caller can't use, duplicate keys, failed check constraints, or a table automation that rejected the change (its own message is shown). `details` says which record and field. Nothing was written.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: validation_failed
+              message: "Some fields have invalid values. Nothing was saved."
+              details:
+                - { field: Price, issue: must be a number }
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    RateLimited:
+      description: "`rate_limited`: over the caller's limit per minute (visitors per IP address, app users per user, secret keys per key), or over the base's safety limit"
+      headers:
+        X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        X-RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: rate_limited
+              message: "Too many requests. Try again after the time in Retry-After."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    InternalError:
+      description: A server error (`internal_error`); quote `meta.request_id` when reporting it. If a table automation failed, the message says so.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: internal_error
+              message: "Something went wrong on our side. Please try again."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
+    QueryTimeout:
+      description: The request ran longer than 10 seconds and was stopped (`query_timeout`). Narrow the filter or search, expand fewer fields, or ask for a smaller page.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+          example:
+            data: null
+            error:
+              code: query_timeout
+              message: "The request ran longer than 10 seconds and was stopped."
+            meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }

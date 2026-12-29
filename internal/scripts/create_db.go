@@ -44,6 +44,16 @@ func createTableUsingSchema(repo *pkg.DatabaseService, schema models.CreateTable
 	}
 }
 
+// addCheckConstraints runs ALTER TABLE ... ADD CONSTRAINT statements, ignoring constraints that
+// already exist from an earlier start.
+func addCheckConstraints(repo *pkg.DatabaseService, statements []string) {
+	for _, stmt := range statements {
+		if _, err := repo.DB.Exec(stmt); err != nil && !contains(err.Error(), "already exists") {
+			fmt.Printf("Error adding constraint: %v\n", err)
+		}
+	}
+}
+
 // createFunctions installs DefinedFunctions with CREATE OR REPLACE, so changed function bodies reach
 // existing databases on the next start. Superseded signatures are dropped first.
 func createFunctions(repo *pkg.DatabaseService, schemaName string) error {
@@ -91,10 +101,53 @@ func CreateMasterSchema(dbService *pkg.DatabaseService) {
 	// serenibase tables
 	createTableUsingSchema(dbService, tenant.Assets{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.Workspace{}.TableSchema(appConstant.MasterDatabase))
+	// The public API moved from workspaces to bases: drop the old-shaped tables before the new ones are created
+	MigratePublicAPIToBase(dbService, appConstant.MasterDatabase)
 	createTableUsingSchema(dbService, tenant.Base{}.TableSchema(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.BaseAPI{}.TableSchema(appConstant.MasterDatabase))
+	addCheckConstraints(dbService, tenant.BaseAPI{}.CheckConstraints(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.APIIdempotencyKey{}.TableSchema(appConstant.MasterDatabase))
+	// App login registry (sereni-auth): one realm per workspace, one application per base
+	createTableUsingSchema(dbService, tenant.WorkspaceAuthRealm{}.TableSchema(appConstant.MasterDatabase))
+	addCheckConstraints(dbService, tenant.WorkspaceAuthRealm{}.CheckConstraints(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.WorkspaceAuthSettings{}.TableSchema(appConstant.MasterDatabase))
+	addCheckConstraints(dbService, tenant.WorkspaceAuthSettings{}.CheckConstraints(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.WorkspaceAppRole{}.TableSchema(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.BaseAuthApp{}.TableSchema(appConstant.MasterDatabase))
+	addCheckConstraints(dbService, tenant.BaseAuthApp{}.CheckConstraints(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.BaseAuthSettings{}.TableSchema(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.BaseAuthAppDeletion{}.TableSchema(appConstant.MasterDatabase))
+	for _, stmt := range (tenant.BaseAuthAppDeletion{}).DeletionStatements(appConstant.MasterDatabase) {
+		if _, err := dbService.DB.Exec(stmt); err != nil {
+			fmt.Printf("⚠ Warning: deleted workspaces and bases will keep their app login in sereni-auth: %v\n", err)
+			break
+		}
+	}
+	createTableUsingSchema(dbService, tenant.AuthEmailTemplate{}.TableSchema(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.BaseStorage{}.TableSchema(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.BaseStorageFolder{}.TableSchema(appConstant.MasterDatabase))
+	for _, stmt := range (tenant.BaseStorageFolder{}).Statements(appConstant.MasterDatabase) {
+		if _, err := dbService.DB.Exec(stmt); err != nil {
+			fmt.Printf("⚠ Warning: the Storage API will not work until this column is added: %v\n", err)
+		}
+	}
+	createTableUsingSchema(dbService, tenant.BaseStorageDeletion{}.TableSchema(appConstant.MasterDatabase))
+	createTableUsingSchema(dbService, tenant.BaseStorageFile{}.TableSchema(appConstant.MasterDatabase))
+	for _, stmt := range (tenant.BaseStorageFile{}).Statements(appConstant.MasterDatabase) {
+		if _, err := dbService.DB.Exec(stmt); err != nil {
+			fmt.Printf("⚠ Warning: stored files will not be deleted with their records: %v\n", err)
+			break
+		}
+	}
+	// Base API keys (pk_ and sk_) reuse the api_tokens model
+	createTableUsingSchema(dbService, tenant.APIToken{}.TableSchema(appConstant.MasterDatabase))
+	addCheckConstraints(dbService, tenant.APIToken{}.CheckConstraints(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.WorkspaceMember{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.Model{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.Column{}.TableSchema(appConstant.MasterDatabase))
+	if err := MigrateColumnOrderType(dbService, appConstant.MasterDatabase); err != nil {
+		fmt.Printf("⚠ Warning: column order migration failed: %v\n", err)
+	}
 	createTableUsingSchema(dbService, tenant.View{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.Relation{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.Automation{}.TableSchema(appConstant.MasterDatabase))
@@ -103,7 +156,54 @@ func CreateMasterSchema(dbService *pkg.DatabaseService) {
 
 	createFunctions(dbService, appConstant.MasterDatabase)
 
+	if err := InstallSchemaVersionTriggers(dbService, appConstant.MasterDatabase); err != nil {
+		fmt.Printf("⚠ Warning: %v\n", err)
+	}
+
 	if err := MigrateLinkKeys(dbService, appConstant.MasterDatabase); err != nil {
 		fmt.Printf("⚠ Warning: link key migration failed: %v\n", err)
 	}
+
+	if err := MigrateFileLinks(dbService, appConstant.MasterDatabase); err != nil {
+		fmt.Printf("⚠ Warning: file link migration failed, it is tried again at the next start: %v\n", err)
+	}
+}
+
+// CreateEmailOutbox creates the email outbox. It may be on a server of its own, so it also creates the schema.
+func CreateEmailOutbox(db *pkg.DatabaseService, schemaName string) error {
+	if _, err := db.DB.Exec("CREATE SCHEMA IF NOT EXISTS " + quoteIdent(schemaName)); err != nil {
+		return fmt.Errorf("create the schema of the email outbox: %w", err)
+	}
+	table := tenant.EmailOutbox{}
+	if err := db.TableService.CreateTable(table.TableSchema(schemaName)); err != nil && !contains(err.Error(), "already exists") {
+		return fmt.Errorf("create the email outbox: %w", err)
+	}
+	for _, stmt := range table.Statements(schemaName) {
+		if _, err := db.DB.Exec(stmt); err != nil {
+			return fmt.Errorf("index the email outbox: %w", err)
+		}
+	}
+	return nil
+}
+
+// MigrateColumnOrderType widens columns.order_index from real to double precision. A real holds about 7
+// significant digits, so after ~20 moves into the same gap two columns got the same position. Runs only while
+// the column is still real; safe on every start.
+func MigrateColumnOrderType(repo *pkg.DatabaseService, schemaName string) error {
+	if repo == nil || repo.DB == nil {
+		return nil
+	}
+	_, err := repo.DB.Exec(fmt.Sprintf(`DO $$
+		BEGIN
+			IF EXISTS (SELECT 1 FROM information_schema.columns
+				WHERE table_schema = '%[1]s' AND table_name = 'columns' AND column_name = 'order_index' AND data_type = 'real') THEN
+				-- Its WHEN clause reads order_index; InstallSchemaVersionTriggers puts it back right after
+				DROP TRIGGER IF EXISTS sb_schema_version_update ON %[2]s.columns;
+				ALTER TABLE %[2]s.columns ALTER COLUMN order_index TYPE double precision;
+			END IF;
+		END $$;`, escapeLiteral(schemaName), quoteIdent(schemaName)))
+	if err != nil {
+		return fmt.Errorf("widen columns.order_index: %w", err)
+	}
+	return nil
 }

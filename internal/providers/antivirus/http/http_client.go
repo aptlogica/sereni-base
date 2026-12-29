@@ -157,7 +157,7 @@ func (c *Client) ScanReader(ctx context.Context, fileName string, r io.Reader) (
 			FileName: result.FileName,
 			Clean:    false,
 			Threat:   result.Threat,
-		}, fmt.Errorf("virus detected in file '%s': %s", result.FileName, result.Threat)
+		}, fmt.Errorf("%w in file '%s': %s", interfaces.ErrVirusDetected, result.FileName, result.Threat)
 	}
 
 	return interfaces.ScanResult{

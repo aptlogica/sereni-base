@@ -265,10 +265,14 @@ type recordingMailer struct {
 
 func (r *recordingMailer) Start(int) {}
 func (r *recordingMailer) Stop()     {}
-func (r *recordingMailer) Enqueue(j email.EmailJob) {
+func (r *recordingMailer) Enqueue(j email.EmailJob) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sent = append(r.sent, j)
+	return nil
+}
+func (r *recordingMailer) Latest(context.Context, string) (email.Latest, bool, error) {
+	return email.Latest{}, false, nil
 }
 
 func (r *recordingMailer) emails() []email.EmailJob {
@@ -779,8 +783,8 @@ func TestStorageServiceTransferFileStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if link != "https://files.example.com/bucket/exports/a.zip" {
-		t.Fatalf("Put must return the link the storage service gave: %q", link)
+	if link != "" {
+		t.Fatalf("the storage is private, so Put must not give a link: %q", link)
 	}
 	r, err := files.Open(ctx, "exports/a.zip")
 	if err != nil {
@@ -832,32 +836,25 @@ func TestTransferJobOnTheStorageService(t *testing.T) {
 	}
 }
 
-// The link the storage service gives to the zip when it is uploaded (the same kind of link an attachment gets) goes
-// into the job, the status response and the email
-func TestExportJobUsesTheLinkTheStorageServiceGave(t *testing.T) {
+// The storage is private: no link to the file itself is given, and the email leads to the page of the web app, where
+// the user logs in to download
+func TestExportOnTheStorageServiceLinksToTheWebAppPage(t *testing.T) {
 	f := newJobFixture(t, transfer.TransferJobSettings{}, nil)
 	f.svc.(interface{ Stop() }).Stop()
 	f.files = transfer.NewStorageTransferFileStore(&fakeStorage{})
 	f.svc = f.newService(t, transfer.TransferJobSettings{}, nil)
 
 	job := startBase(t, f.svc, "user-1", "base-1")
-	if job.FileURL != "" {
-		t.Fatalf("there is no file yet: %+v", job)
-	}
 	done := f.waitFor(t, job.ID, "user-1", completed)
-	want := "https://files.example.com/bucket/exports/" + job.ID + "/My_CRM_2026.sbase.zip"
-	if done.FileURL != want {
-		t.Fatalf("file_url = %q, want %q", done.FileURL, want)
-	}
-	if stored, _ := f.store.Get(context.Background(), constant.MasterDatabase, job.ID); stored.FileURL != want {
-		t.Fatalf("the link must be saved in the job: %q", stored.FileURL)
+	if done.FileURL != "" {
+		t.Fatalf("a private file has no public link: %q", done.FileURL)
 	}
 	mails := f.waitEmails(t, 1)
-	if !strings.Contains(mails[0].Body, want) {
-		t.Fatalf("the email must carry the link to the file: %s", mails[0].Body)
+	if !strings.Contains(mails[0].Body, "https://app.example.com/exports/"+job.ID) {
+		t.Fatalf("the email must link to the web app page: %s", mails[0].Body)
 	}
-	if strings.Contains(mails[0].Body, "app.example.com") {
-		t.Fatal("the web app page must not be used when the storage service gave a link")
+	if strings.Contains(mails[0].Body, "files.example.com") {
+		t.Fatal("the email must not carry the storage service's link")
 	}
 }
 

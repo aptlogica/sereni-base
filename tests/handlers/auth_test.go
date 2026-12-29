@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/handlers"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
@@ -1768,6 +1769,31 @@ func TestAuthHandler_ActivateUser_InvalidJSON(t *testing.T) {
 
 	handler.ActivateUser(c)
 	assert.NotEqual(t, http.StatusOK, w.Code)
+}
+
+func TestAuthHandler_ResendInvite(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		body string
+		err  error
+		want int
+	}{
+		{`{"user_id":"u1"}`, nil, http.StatusOK},
+		{`{"user_id":"u1"}`, app_errors.UserNotPending, http.StatusConflict},
+		{`{"user_id":"u1"}`, app_errors.EmailNotQueued, http.StatusServiceUnavailable},
+		{`{}`, nil, http.StatusBadRequest},
+	} {
+		service := mocks.NewMockAuthManagementService(gomock.NewController(t))
+		service.EXPECT().ResendInvite(gomock.Any(), "test", "u1", gomock.Any()).Return(tc.err).AnyTimes()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest("POST", "/user/resend-invite", bytes.NewBufferString(tc.body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("schema", "test")
+		c.Set("user_id", "requester_id")
+		handlers.NewAuthHandler(service).ResendInvite(c)
+		assert.Equal(t, tc.want, w.Code, w.Body.String())
+	}
 }
 
 func TestAuthHandler_DeactivateUser_Success(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	dbModels "github.com/aptlogica/go-postgres-rest/pkg/models"
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
@@ -113,11 +114,15 @@ func FillGeneratedUUIDs(cols []AutoUUIDColumn, record map[string]interface{}) er
 // It returns how many records were filled.
 func (s tableManagementService) backfillUUIDs(ctx context.Context, schemaName, alias string, col AutoUUIDColumn) (int, error) {
 	tableName := fmt.Sprintf(SchemaTableFormat, schemaName, alias)
+	key, err := s.tableKey(ctx, tableName)
+	if err != nil {
+		return 0, err
+	}
 	limit := constant.UUIDBackfillBatchSize
 	filled := 0
 	for {
 		rows, err := s.repo.TableService.GetTableData(tableName, dbModels.QueryParams{
-			Select:  []string{"id"},
+			Select:  []string(key),
 			Filters: []dbModels.QueryFilter{{Column: col.ColumnName, Operator: "is_null"}},
 			Limit:   &limit,
 		})
@@ -128,10 +133,15 @@ func (s tableManagementService) backfillUUIDs(ctx context.Context, schemaName, a
 			return filled, nil
 		}
 
-		ids := make([]int64, 0, len(rows))
+		// The key values of the batch, one list per key column, and a new value for each record
+		keyValues := make([][]string, len(key))
 		values := make([]string, 0, len(rows))
 		for _, row := range rows {
-			id, err := ExtractCreatedRowID(row)
+			rowKey, err := key.EncodeRow(row)
+			if err != nil {
+				return filled, err
+			}
+			parts, err := key.Decode(rowKey)
 			if err != nil {
 				return filled, err
 			}
@@ -139,17 +149,31 @@ func (s tableManagementService) backfillUUIDs(ctx context.Context, schemaName, a
 			if err != nil {
 				return filled, err
 			}
-			ids = append(ids, int64(id))
+			for i, p := range parts {
+				keyValues[i] = append(keyValues[i], p)
+			}
 			values = append(values, u.String())
 		}
-		// One statement per batch; values are parameters, the column name is quoted
+		// One statement per batch; values are parameters, the column names are quoted. The records are matched
+		// through the primary key columns.
+		args := make([]interface{}, 0, len(key)+1)
+		selects := make([]string, 0, len(key)+1)
+		conds := make([]string, 0, len(key)+1)
+		for i, c := range key {
+			args = append(args, pq.Array(keyValues[i]))
+			selects = append(selects, fmt.Sprintf("unnest($%d::text[]) AS k%d", i+1, i))
+			conds = append(conds, fmt.Sprintf("t.%s::text = v.k%d", pq.QuoteIdentifier(c), i))
+		}
+		args = append(args, pq.Array(values))
+		selects = append(selects, fmt.Sprintf("unnest($%d::text[]) AS value", len(args)))
 		query := fmt.Sprintf(`UPDATE %[1]s AS t SET %[2]s = v.value::uuid
-			FROM (SELECT unnest($1::bigint[]) AS id, unnest($2::text[]) AS value) AS v
-			WHERE t.id = v.id AND t.%[2]s IS NULL`, tableName, pq.QuoteIdentifier(col.ColumnName))
-		if _, err := s.repo.DB.ExecContext(ctx, query, pq.Array(ids), pq.Array(values)); err != nil {
+			FROM (SELECT %[3]s) AS v
+			WHERE %[4]s AND t.%[2]s IS NULL`, tableName, pq.QuoteIdentifier(col.ColumnName),
+			strings.Join(selects, ", "), strings.Join(conds, " AND "))
+		if _, err := s.repo.DB.ExecContext(ctx, query, args...); err != nil {
 			return filled, app_errors.LogDatabaseError(err, "failed to fill empty uuid values")
 		}
-		filled += len(ids)
+		filled += len(rows)
 		// A short batch was the last one; this also stops a loop if the update didn't take
 		if len(rows) < limit {
 			return filled, nil

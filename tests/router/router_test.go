@@ -75,6 +75,7 @@ func createMockHandlers() router.Handlers {
 	tableHandler := &handlers.TableHandler{}
 	userHandler := &handlers.UserHandler{}
 	organizationHandler := &handlers.OrganizationHandler{}
+	baseAPIHandler := &handlers.BaseAPIHandler{}
 
 	return router.Handlers{
 		Auth:         authHandler,
@@ -84,6 +85,7 @@ func createMockHandlers() router.Handlers {
 		Table:        tableHandler,
 		User:         userHandler,
 		Organization: organizationHandler,
+		BaseAPI: baseAPIHandler,
 	}
 }
 
@@ -296,6 +298,8 @@ func TestBaseRoutesSetup(t *testing.T) {
 		"/api/v1/base/:id/members",
 		"/api/v1/base/:id/members-with-roles",
 		"/api/v1/base/:id/bulk-add-members",
+		"/api/v1/base/:id/api",
+		"/api/v1/base/:id/api/enable",
 		"/api/v1/base/access/:id",
 		"/api/v1/base/:id/image",
 		"/api/v1/base/:id",

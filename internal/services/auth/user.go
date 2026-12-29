@@ -126,7 +126,6 @@ func (u *userService) GetUserByEmail(ctx context.Context, schema string, email s
 	// 	*user.DateOfBirth = user.DateOfBirth
 	// }
 
-	fmt.Printf("Retrieved user by email %s: %+v\n", email, user)
 	return user, nil
 }
 

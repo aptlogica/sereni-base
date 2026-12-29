@@ -19,6 +19,7 @@ type Config struct {
 	Auth                       AuthConfig                       `mapstructure:"auth"`
 	Email                      EmailConfig                      `mapstructure:"email"`
 	Storage                    StorageConfig                    `mapstructure:"storage"`
+	FileLink                   FileLinkConfig                   `mapstructure:"file_link"`
 	Log                        LogConfig                        `mapstructure:"log"`
 	Asset                      AssetConfig                      `mapstructure:"asset"`
 	Import                     ImportConfig                     `mapstructure:"import"`
@@ -28,6 +29,16 @@ type Config struct {
 	OwnerRegistration          OwnerRegistrationConfig          `mapstructure:"owner_registration"`
 	CORS                       CORSConfig                       `mapstructure:"cors"`
 	Database                   DatabaseConfig                   `mapstructure:"database"`
+	PublicAPI                  PublicAPIConfig                  `mapstructure:"public_api"`
+	SereniAuth                 SereniAuthConfig                 `mapstructure:"sereni_auth"`
+}
+
+// SereniAuthConfig points at sereni-auth, which holds app users: one realm per workspace, one application per
+// base. Empty URL or credential: app login cannot be turned on, everything else works.
+type SereniAuthConfig struct {
+	URL               string `mapstructure:"url"`                // SERENI_AUTH_SVC_URL, the Admin and Auth APIs
+	ServiceCredential string `mapstructure:"service_credential"` // SERENI_AUTH_SERVICE_CREDENTIAL, sent as Bearer
+	Timeout           string `mapstructure:"timeout"`            // SERENI_AUTH_TIMEOUT, a Go duration, default 2s
 }
 
 type ServerConfig struct {
@@ -38,6 +49,13 @@ type ServerConfig struct {
 	Scheme       string `mapstructure:"scheme"` // "http" or "https"
 	Env          string `mapstructure:"env"`    // "dev" or "prod"
 	Version      string `mapstructure:"version"`
+	// TrustedProxies are the comma-separated addresses or CIDR ranges of the proxies in front of the server.
+	// Only their X-Forwarded-For is believed; empty: nobody's, and a client is the address it connects from.
+	TrustedProxies string `mapstructure:"trusted_proxies"`
+	// SwaggerDisabled hides /swagger, the docs of the dashboard's own API. The docs of the bases aren't affected.
+	SwaggerDisabled bool `mapstructure:"swagger_disabled"`
+	// UserRateLimitPerMinute is how many requests one signed-in SereniBase user may make to the app's own API
+	UserRateLimitPerMinute int `mapstructure:"user_rate_limit_per_minute"`
 }
 
 type DatabaseConfig struct {
@@ -54,6 +72,10 @@ type DatabaseConfig struct {
 
 type EmailConfig struct {
 	URL string `mapstructure:"url"`
+	// APIKey is sent to email-service as X-API-Key; the same EMAIL_API_KEY is set there
+	APIKey string `mapstructure:"api_key"`
+	// OutboxDatabaseURL puts the email_outbox table on another Postgres server; empty uses the main database
+	OutboxDatabaseURL string `mapstructure:"outbox_database_url"`
 	// SMTPHost     string `mapstructure:"smtp_host"`
 	// SMTPPort     string `mapstructure:"smtp_port"`
 	// SMTPUsername string `mapstructure:"smtp_username"`
@@ -77,6 +99,16 @@ type AuthConfig struct {
 
 type StorageConfig struct {
 	URL string `mapstructure:"url"`
+	// APIKey is sent to the storage service as X-API-Key; the same STORAGE_API_KEY is set there
+	APIKey string `mapstructure:"api_key"`
+}
+
+// FileLinkConfig holds the settings of the links browsers load stored files with
+type FileLinkConfig struct {
+	Secret string `mapstructure:"secret"`
+	// PublicURL is this server's address for browsers, e.g. https://api.example.com. Empty uses the address
+	// each request came to.
+	PublicURL string `mapstructure:"public_url"`
 }
 
 type AntivirusConfig struct {
@@ -132,6 +164,37 @@ type CORSConfig struct {
 	AllowCredentials bool   `mapstructure:"allow_credentials"`
 }
 
+// PublicAPIConfig holds the base public API (/api/v1/{bs}) settings
+type PublicAPIConfig struct {
+	// Requests per minute. Each caller has a limit of their own; LimitBase is a safety limit on all of a
+	// base's callers together. 0 takes the default.
+	LimitVisitor int `mapstructure:"limit_visitor"` // not signed in, per IP address
+	LimitUser    int `mapstructure:"limit_user"`    // per signed-in app user
+	LimitKey     int `mapstructure:"limit_key"`     // per secret key
+	LimitBase    int `mapstructure:"limit_base"`
+	// SchemaWritesDisabled is the kill switch of base management: on, every schema write through the API
+	// answers 403 feature_disabled on every base, whatever the base's own setting says. Reads still work.
+	SchemaWritesDisabled bool `mapstructure:"schema_writes_disabled"`
+	// Comma-separated workspace slugs whose bases all get the API enabled at startup
+	SeedWorkspaces string `mapstructure:"seed_workspaces"`
+	// LogMode is "all" (default): every request is logged; "errors": only those that end with status 400 or
+	// higher; "off": none
+	LogMode string `mapstructure:"log_mode"`
+
+	// Log service (sereni-log). Empty LogServiceURL turns shipping off: only the local log line is written.
+	LogServiceURL    string `mapstructure:"log_service_url"`     // including /api/v1, like STORAGE_URL
+	LogServiceAPIKey string `mapstructure:"log_service_api_key"` // sent as X-API-Key only when set
+	// LogBodies is "errors" (default): request and response bodies are stored only for status 400 and up,
+	// "all" or "off"
+	LogBodies       string `mapstructure:"log_bodies"`
+	LogMaxBodyBytes int    `mapstructure:"log_max_body_bytes"` // cap of one body
+	// LogRedactFields are comma-separated field names masked in bodies, added to the built-in secret names
+	LogRedactFields string `mapstructure:"log_redact_fields"`
+	LogQueueSize    int    `mapstructure:"log_queue_size"`    // entries buffered before dropping
+	LogBatchSize    int    `mapstructure:"log_batch_size"`    // entries per push, at most 1000
+	LogFlushSeconds int    `mapstructure:"log_flush_seconds"` // longest wait before a partial batch is sent
+}
+
 func Load() (*Config, error) {
 	// Load .env file
 	_ = godotenv.Load()
@@ -151,6 +214,9 @@ func Load() (*Config, error) {
 	viper.BindEnv("server.scheme", "SERVER_SCHEME")
 	viper.BindEnv("server.env", "SERVER_ENV")
 	viper.BindEnv("server.version", "SERVER_VERSION")
+	viper.BindEnv("server.trusted_proxies", "TRUSTED_PROXIES")
+	viper.BindEnv("server.swagger_disabled", "SWAGGER_DISABLED")
+	viper.BindEnv("server.user_rate_limit_per_minute", "USER_RATE_LIMIT_PER_MINUTE")
 
 	// Database Config
 	viper.BindEnv("database.host", "DATABASE_HOST")
@@ -166,6 +232,7 @@ func Load() (*Config, error) {
 	// Base export and import jobs
 	viper.BindEnv("transfer.max_per_user", "TRANSFER_MAX_PER_USER")
 	viper.BindEnv("transfer.ttl_minutes", "TRANSFER_TTL_MINUTES")
+	viper.BindEnv("transfer.download_url", "TRANSFER_DOWNLOAD_URL")
 
 	// Auth Config
 	viper.BindEnv("auth.url", "AUTH_URL")
@@ -177,12 +244,19 @@ func Load() (*Config, error) {
 
 	// Email Config
 	viper.BindEnv("email.url", "EMAIL_URL")
+	viper.BindEnv("email.api_key", "EMAIL_API_KEY")
+	viper.BindEnv("email.outbox_database_url", "EMAIL_OUTBOX_DATABASE_URL")
 
 	// Antivirus Config
 	viper.BindEnv("antivirus.url", "ANTIVIRUS_URL")
 
 	// Storage Config
 	viper.BindEnv("storage.url", "STORAGE_URL")
+	viper.BindEnv("storage.api_key", "STORAGE_API_KEY")
+
+	// Links to stored files
+	viper.BindEnv("file_link.secret", "FILE_LINK_SECRET")
+	viper.BindEnv("file_link.public_url", "FILE_PUBLIC_URL")
 
 	// Log Config
 	viper.BindEnv("log.level", "LOG_LEVEL")
@@ -211,6 +285,28 @@ func Load() (*Config, error) {
 	viper.BindEnv("cors.allowed_headers", "CORS_ALLOWED_HEADERS")
 	viper.BindEnv("cors.allow_credentials", "CORS_ALLOW_CREDENTIALS")
 
+	// Public API Config
+	viper.BindEnv("public_api.limit_visitor", "PUBLIC_API_LIMIT_VISITOR")
+	viper.BindEnv("public_api.limit_user", "PUBLIC_API_LIMIT_USER")
+	viper.BindEnv("public_api.limit_key", "PUBLIC_API_LIMIT_KEY")
+	viper.BindEnv("public_api.limit_base", "PUBLIC_API_LIMIT_BASE")
+	viper.BindEnv("public_api.schema_writes_disabled", "PUBLIC_API_SCHEMA_WRITES_DISABLED")
+	viper.BindEnv("public_api.seed_workspaces", "PUBLIC_API_SEED_WORKSPACES")
+	viper.BindEnv("public_api.log_mode", "PUBLIC_API_LOG_MODE")
+	viper.BindEnv("public_api.log_service_url", "LOG_SERVICE_URL")
+	viper.BindEnv("public_api.log_service_api_key", "LOG_SERVICE_API_KEY")
+	viper.BindEnv("public_api.log_bodies", "PUBLIC_API_LOG_BODIES")
+	viper.BindEnv("public_api.log_max_body_bytes", "PUBLIC_API_LOG_MAX_BODY_BYTES")
+	viper.BindEnv("public_api.log_redact_fields", "PUBLIC_API_LOG_REDACT_FIELDS")
+	viper.BindEnv("public_api.log_queue_size", "PUBLIC_API_LOG_QUEUE_SIZE")
+	viper.BindEnv("public_api.log_batch_size", "PUBLIC_API_LOG_BATCH_SIZE")
+	viper.BindEnv("public_api.log_flush_seconds", "PUBLIC_API_LOG_FLUSH_SECONDS")
+
+	// sereni-auth (app login). Not AUTH_*: those belong to the dashboard login.
+	viper.BindEnv("sereni_auth.url", "SERENI_AUTH_SVC_URL")
+	viper.BindEnv("sereni_auth.service_credential", "SERENI_AUTH_SERVICE_CREDENTIAL")
+	viper.BindEnv("sereni_auth.timeout", "SERENI_AUTH_TIMEOUT")
+
 	// Set defaults
 	viper.SetDefault("server.port", "8080")
 	viper.SetDefault("server.host", "0.0.0.0")
@@ -219,6 +315,8 @@ func Load() (*Config, error) {
 	viper.SetDefault("server.scheme", "http")
 	viper.SetDefault("server.env", "dev")
 	viper.SetDefault("server.version", "dev")
+	viper.SetDefault("server.trusted_proxies", "")
+	viper.SetDefault("server.user_rate_limit_per_minute", 300)
 
 	viper.SetDefault("database.host", "localhost")
 	viper.SetDefault("database.port", "5432")
@@ -280,8 +378,27 @@ func Load() (*Config, error) {
 
 	viper.SetDefault("cors.allowed_origins", "*")
 	viper.SetDefault("cors.allowed_methods", "GET,POST,PUT,DELETE,OPTIONS,PATCH")
-	viper.SetDefault("cors.allowed_headers", "Content-Type,Content-Length,Accept-Encoding,X-CSRF-Token,Authorization,accept,origin,Cache-Control,X-Requested-With,schema,workspace,base")
+	viper.SetDefault("cors.allowed_headers", "Content-Type,Content-Length,Accept-Encoding,X-CSRF-Token,Authorization,accept,origin,Cache-Control,X-Requested-With,schema,workspace,base,Idempotency-Key,X-Request-Id")
 	viper.SetDefault("cors.allow_credentials", true)
+
+	viper.SetDefault("public_api.limit_visitor", 60)
+	viper.SetDefault("public_api.limit_user", 120)
+	viper.SetDefault("public_api.limit_key", 600)
+	viper.SetDefault("public_api.limit_base", 3000)
+	viper.SetDefault("public_api.seed_workspaces", "")
+	viper.SetDefault("public_api.log_mode", "all")
+	viper.SetDefault("public_api.log_service_url", "")
+	viper.SetDefault("public_api.log_service_api_key", "")
+	viper.SetDefault("public_api.log_bodies", "errors")
+	viper.SetDefault("public_api.log_max_body_bytes", 8192)
+	viper.SetDefault("public_api.log_redact_fields", "password,token,secret,authorization,api_key")
+	viper.SetDefault("public_api.log_queue_size", 10000)
+	viper.SetDefault("public_api.log_batch_size", 500)
+	viper.SetDefault("public_api.log_flush_seconds", 2)
+
+	viper.SetDefault("sereni_auth.url", "")
+	viper.SetDefault("sereni_auth.service_credential", "")
+	viper.SetDefault("sereni_auth.timeout", "2s")
 
 	var config Config
 	if err := viper.Unmarshal(&config); err != nil {

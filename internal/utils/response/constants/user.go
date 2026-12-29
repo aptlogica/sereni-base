@@ -31,6 +31,8 @@ var UserError = struct {
 	UserIDInvalid            ResponseCode
 	EmailVerificationPending ResponseCode
 	ProfileFieldTooLong      ResponseCode
+	UserNotPending           ResponseCode
+	EmailNotQueued           ResponseCode
 }{
 	ErrNotFound:          "USR_2006",
 	UserAlreadyExists:    "USR_2005",
@@ -56,6 +58,8 @@ var UserError = struct {
 	UserIDInvalid:            "USR_2025",
 	EmailVerificationPending: "USR_2026",
 	ProfileFieldTooLong:      "USR_2027",
+	UserNotPending:           "USR_2028",
+	EmailNotQueued:           "USR_2029",
 }
 
 var UserErrorCodes = map[ResponseCode]MetaResponse{
@@ -169,6 +173,16 @@ var UserErrorCodes = map[ResponseCode]MetaResponse{
 		Message:     "Email verification is pending. User status cannot be updated.",
 		Description: "Email verification is pending. User status cannot be updated.",
 	},
+	UserError.UserNotPending: {
+		HTTPStatus:  http.StatusConflict,
+		Message:     "This user has no open invitation",
+		Description: "Only a user who has not accepted their invitation yet can be invited again",
+	},
+	UserError.EmailNotQueued: {
+		HTTPStatus:  http.StatusServiceUnavailable,
+		Message:     "The email could not be queued. Try again later.",
+		Description: "The email could not be saved to the outbox, so it will not be sent",
+	},
 	UserError.ProfileFieldTooLong: {
 		HTTPStatus:  http.StatusUnprocessableEntity,
 		Message:     "Maximum 100 characters allowed.",
@@ -194,6 +208,7 @@ var UserSuccess = struct {
 	UserDeactivated          ResponseCode
 	UserActivated            ResponseCode
 	UserRemovedFromBase      ResponseCode
+	InviteResent             ResponseCode
 }{
 	UserCreated:              "USR_SUCCESS_2001",
 	UserUpdated:              "USR_SUCCESS_2002",
@@ -212,6 +227,7 @@ var UserSuccess = struct {
 	UserDeactivated:          "USR_SUCCESS_2015",
 	UserActivated:            "USR_SUCCESS_2016",
 	UserRemovedFromBase:      "USR_SUCCESS_2017",
+	InviteResent:             "USR_SUCCESS_2018",
 }
 
 var UserSuccessCodes = map[ResponseCode]MetaResponse{
@@ -289,6 +305,11 @@ var UserSuccessCodes = map[ResponseCode]MetaResponse{
 		HTTPStatus:  http.StatusOK,
 		Message:     "User deactivated successfully",
 		Description: "The user has been deactivated successfully",
+	},
+	UserSuccess.InviteResent: {
+		HTTPStatus:  http.StatusOK,
+		Message:     "Invitation queued",
+		Description: "A new invitation email is on its way; the earlier link no longer works",
 	},
 	UserSuccess.UserActivated: {
 		HTTPStatus:  http.StatusOK,

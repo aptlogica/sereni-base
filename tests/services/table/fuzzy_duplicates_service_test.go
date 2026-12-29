@@ -29,12 +29,22 @@ func (c *fuzzyExecCapture) record(query string, args []any) {
 	c.args = append(c.args, args)
 }
 
-// captureFuzzyExec makes every DELETE/UPDATE report 1 affected row per bound id.
+// textArrayItems reads the row keys bound as one Postgres text[] literal, {"a","b"}.
+func textArrayItems(arg any) []string {
+	lit, _ := arg.(string)
+	lit = strings.TrimSuffix(strings.TrimPrefix(lit, "{"), "}")
+	if lit == "" {
+		return nil
+	}
+	return strings.Split(strings.Trim(lit, `"`), `","`)
+}
+
+// captureFuzzyExec makes every DELETE/UPDATE report 1 affected row per bound row key.
 func captureFuzzyExec(f *enhancementTestFixture) *fuzzyExecCapture {
 	capture := &fuzzyExecCapture{}
 	f.dbHooks.execFn = func(_ context.Context, query string, args ...any) (int64, error) {
 		capture.record(query, args)
-		return int64(len(args)), nil
+		return int64(len(textArrayItems(args[0]))), nil
 	}
 	return capture
 }
@@ -71,7 +81,9 @@ func TestFuzzyDuplicates_RemoveRow(t *testing.T) {
 	assert.Equal(t, int64(2), res.TotalRowsAffected)
 	require.Len(t, capture.queries, 1)
 	assert.True(t, strings.HasPrefix(capture.queries[0], "DELETE FROM "+f.tableName()))
-	assert.ElementsMatch(t, []any{int64(2), int64(4)}, capture.args[0])
+	assert.Contains(t, capture.queries[0], `"id"::text = ANY($1)`)
+	require.Len(t, capture.args[0], 1)
+	assert.ElementsMatch(t, []string{"2", "4"}, textArrayItems(capture.args[0][0]))
 }
 
 func TestFuzzyDuplicates_RemoveDuplicatesClearsColumns(t *testing.T) {
@@ -194,10 +206,9 @@ func TestFuzzyDuplicates_ChunksLargeIDLists(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1001), res.TotalRowsAffected)
 	require.Len(t, capture.queries, 3) // 500 + 500 + 1
-	sizes := []int{len(capture.args[0]), len(capture.args[1]), len(capture.args[2])}
+	sizes := []int{len(textArrayItems(capture.args[0][0])), len(textArrayItems(capture.args[1][0])), len(textArrayItems(capture.args[2][0]))}
 	assert.ElementsMatch(t, []int{500, 500, 1}, sizes)
-	assert.Contains(t, capture.queries[0], "$500")
-	assert.NotContains(t, capture.queries[0], "$501")
+	assert.Contains(t, capture.queries[0], "ANY($1)")
 }
 
 func TestFuzzyDuplicates_KeepLatestUpdated(t *testing.T) {
@@ -218,7 +229,7 @@ func TestFuzzyDuplicates_KeepLatestUpdated(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), res.TotalDuplicateRows)
 	require.Len(t, capture.queries, 1)
-	assert.Equal(t, []any{int64(1)}, capture.args[0])
+	assert.Equal(t, []any{`{"1"}`}, capture.args[0])
 }
 
 func TestFuzzyDuplicates_KeepLatestUpdatedRequiresTimestampColumn(t *testing.T) {
@@ -331,7 +342,7 @@ func TestFuzzyDuplicates_ExecFailures(t *testing.T) {
 			if strings.HasPrefix(query, "UPDATE") {
 				return 0, errors.New("update failed")
 			}
-			return int64(len(args)), nil
+			return int64(len(textArrayItems(args[0]))), nil
 		}
 
 		req := fuzzyRequest(f)

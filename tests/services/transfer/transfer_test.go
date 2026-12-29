@@ -117,7 +117,7 @@ func seedCRM(t *testing.T) *crm {
 	must(t, err)
 	_, err = db.UpdateRawDataForLinks(ctx, "s", dto.UpdateRowDataLinksRequest{ModelID: cust.Model.ID.String(), ColumnId: referrals.ID.String(), SourceRowId: c1, TargetRowId: c2, Action: "link"})
 	must(t, err)
-	for _, o := range []int{o1, o2} {
+	for _, o := range []string{o1, o2} {
 		_, err = db.UpdateRawDataForLinks(ctx, "s", dto.UpdateRowDataLinksRequest{ModelID: cust.Model.ID.String(), ColumnId: orderLink.ID.String(), SourceRowId: c1, TargetRowId: o, Action: "link"})
 		must(t, err)
 	}
@@ -1129,7 +1129,7 @@ func TestFieldsCarryTheDatabaseTypeButImportIgnoresIt(t *testing.T) {
 	must(t, err)
 
 	// the exporter writes the type the field had in the database
-	want := map[string]string{"Name": "TEXT", "Amount": "NUMERIC", "Status": "TEXT", "Orders": "JSONB", "Files": "JSONB[]", "Labels": "TEXT[]", "Customer name": "lookup", "Id": "BIGSERIAL"}
+	want := map[string]string{"Name": "TEXT", "Amount": "NUMERIC", "Status": "TEXT", "Orders": "JSONB", "Files": "JSONB[]", "Labels": "TEXT[]", "Customer name": "lookup", "Id": "UUID"}
 	seen := ttCountFieldsWithExpectedDT(t, file, want)
 	if seen < len(want) {
 		t.Fatalf("only %d of the expected fields were found", seen)
@@ -2084,7 +2084,7 @@ func TestExportWithSourceColumns(t *testing.T) {
 	on, err := svc.svc.ExportBase(ctx, "s", c.baseID, dto.ExportBaseOptions{IncludeData: true, IncludeSystemColumns: true})
 	must(t, err)
 	first := on.Data.Tables["t_customers"].Rows[0].Values
-	if first["f_id"] != int64(1) || first["f_created_time"] != "2024-01-02T10:00:00Z" || first["f_created_by"] != "source-user" {
+	if first["f_id"] != c.db.rows[c.customers][0]["id"] || first["f_created_time"] != "2024-01-02T10:00:00Z" || first["f_created_by"] != "source-user" {
 		t.Fatalf("source values = %#v", first)
 	}
 	if problems := transfer.ValidateBaseFile(roundTrip(t, on)); len(problems) > 0 {
@@ -2102,8 +2102,23 @@ func TestExportWithSourceColumns(t *testing.T) {
 func TestImportRestoresSourceColumnsOnlyWhenAsked(t *testing.T) {
 	c := seedCRM(t)
 	setSourceValues(c.db, c.customers)
-	// a row id the new base would not hand out by itself
-	c.db.rows[c.customers][1]["id"] = 40
+	oldIDs := map[interface{}]bool{}
+	for _, row := range c.db.rows[c.customers] {
+		oldIDs[row["id"]] = true
+	}
+	// the id is never restored: every imported row gets an auto-generated uuid of its own
+	checkNewIDs := func(rows []map[string]interface{}) {
+		t.Helper()
+		if len(rows) != 2 {
+			t.Fatalf("rows = %v", rows)
+		}
+		for _, row := range rows {
+			id, _ := row["id"].(string)
+			if uuid.Validate(id) != nil || oldIDs[id] {
+				t.Fatalf("id %v is not a new uuid", row["id"])
+			}
+		}
+	}
 	svc := newService(c.db)
 	ctx := context.Background()
 	file, err := svc.svc.ExportBase(ctx, "s", c.baseID, dto.ExportBaseOptions{IncludeData: true, IncludeSystemColumns: true})
@@ -2122,9 +2137,7 @@ func TestImportRestoresSourceColumnsOnlyWhenAsked(t *testing.T) {
 	res, err := svc.svc.ImportBase(ctx, "s", workspace, "importer", roundTrip(t, file), dto.ImportBaseOptions{IncludeData: true, IncludeSystemColumns: true})
 	must(t, err)
 	rows := newCustomers(res.BaseID)
-	if len(rows) != 2 || rows[1]["id"] != 40 {
-		t.Fatalf("ids were not restored: %v", rows)
-	}
+	checkNewIDs(rows)
 	if rows[0]["created_time"] != time.Date(2024, 1, 2, 10, 0, 0, 0, time.UTC) || rows[0]["created_by"] != "source-user" {
 		t.Fatalf("source values were not restored: %v", rows[0])
 	}
@@ -2132,7 +2145,8 @@ func TestImportRestoresSourceColumnsOnlyWhenAsked(t *testing.T) {
 	res, err = svc.svc.ImportBase(ctx, "s", workspace, "importer", roundTrip(t, file), dto.ImportBaseOptions{IncludeData: true})
 	must(t, err)
 	rows = newCustomers(res.BaseID)
-	if rows[1]["id"] == 40 || rows[0]["created_by"] != nil {
+	checkNewIDs(rows)
+	if rows[0]["created_by"] != nil {
 		t.Fatalf("source columns were restored although the option was off: %v", rows)
 	}
 }

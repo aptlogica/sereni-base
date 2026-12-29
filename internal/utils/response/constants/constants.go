@@ -51,6 +51,8 @@ var ErrorCodes = MergeMaps(
 	PrimaryKeyErrorCodes,
 	TableConstraintErrorCodes,
 	UUIDErrorCodes,
+	BaseAPIErrorCodes,
+	AppAuthErrorCodes,
 )
 
 var SuccessCodes = MergeMaps(
@@ -66,6 +68,8 @@ var SuccessCodes = MergeMaps(
 	AutomationSuccessCodes,
 	PrimaryKeySuccessCodes,
 	TableConstraintSuccessCodes,
+	BaseAPISuccessCodes,
+	AppAuthSuccessCodes,
 )
 
 // 	CoreErrorCodes,

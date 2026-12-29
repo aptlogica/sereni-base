@@ -9,14 +9,16 @@ const (
 	// UIDTLinks is the uidt of link fields
 	UIDTLinks = "links"
 
-	// PrimaryKeyIDColumn is the system id column; rows are addressed by it even when it is not in the key
+	// PrimaryKeyIDColumn is the name of the uuid id column a new table is created with as its default primary key.
+	// Only table creation relies on it: a record is addressed by the table's current key columns, which may not include id.
 	PrimaryKeyIDColumn = "id"
 )
 
-// PrimaryKeyEligibleUIDTs are the field types that hold one short value and may be primary key fields
+// PrimaryKeyEligibleUIDTs are the field types that may be primary key fields: text-like fields, uuid, and
+// number as the only numeric type. Dates, times, booleans, decimals and the like are left out because their
+// text form in a row key (and in the API) is not the same as the database's.
 var PrimaryKeyEligibleUIDTs = []string{
-	"text", "number", "decimal", "currency", "percent", "duration", "year", "rating",
-	"date", "datetime", "time", "email", "phoneNumber", "url", "select", "boolean", "uuid",
+	"text", "email", "phoneNumber", "url", "uuid", "number",
 }
 
 // LinkIsMulti reports whether the link field on this side of a relation holds many linked records

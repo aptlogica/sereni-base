@@ -49,6 +49,8 @@ var errorMappings = []ErrorMappingEntry{
 	// user management
 	{app_errors.UserAlreadyExists, UserError.UserAlreadyExists},
 	{app_errors.UserNotFound, UserError.ErrNotFound},
+	{app_errors.UserNotPending, UserError.UserNotPending},
+	{app_errors.EmailNotQueued, UserError.EmailNotQueued},
 	{app_errors.EmailAlreadyVerified, UserError.EmailAlreadyVerified},
 	{app_errors.InvalidOldPassword, UserError.InvalidOldPassword},
 	{app_errors.NewPasswordInvalid, UserError.NewPasswordInvalid},
@@ -92,6 +94,14 @@ var errorMappings = []ErrorMappingEntry{
 	{app_errors.ErrWorkspaceInsertion, WorkspaceError.ErrWorkspaceInsertion},
 	{app_errors.WorkspaceMemberNotFound, WorkspaceError.WorkspaceMemberNotFound},
 	{app_errors.ErrUserAlreadyInWorkspace, WorkspaceError.ErrUserAlreadyInWorkspace},
+	{app_errors.WorkspaceNotFound, WorkspaceError.ErrNotFound},
+	{app_errors.BaseAPIPublicIDFailed, BaseAPIError.PublicIDFailed},
+	{app_errors.AppAuthNotConfigured, AppAuthError.NotConfigured},
+	{app_errors.AppAuthUnavailable, AppAuthError.Unavailable},
+	{app_errors.AppAuthEnableFailed, AppAuthError.EnableFailed},
+	{app_errors.AppAuthNotOn, AppAuthError.NotOn},
+	{app_errors.WorkspaceAppAuthOff, AppAuthError.WorkspaceOff},
+	{app_errors.WorkspaceAuthPublicIDFailed, AppAuthError.PublicIDFailed},
 
 	// base management
 	{app_errors.BaseNotFound, BaseError.BaseNotFound},
@@ -111,6 +121,7 @@ var errorMappings = []ErrorMappingEntry{
 	{app_errors.ViewNotFound, TableError.ViewNotFound},
 	{app_errors.ViewUploadFailed, TableError.ViewUploadFailed},
 	{app_errors.UpdateNotAllowed, TableError.UpdateNotAllowed},
+	{app_errors.InvalidFieldValue, TableError.InvalidFieldValue},
 	{app_errors.DeleteNotAllowed, TableError.DeleteNotAllowed},
 	{app_errors.ColumnNotFound, TableError.ColumnNotFound},
 	{app_errors.ColumnUpdateFailed, TableError.ColumnUpdateFailed},
@@ -136,6 +147,9 @@ var errorMappings = []ErrorMappingEntry{
 	{app_errors.InvalidFunctionQuery, AutomationError.InvalidFunctionQuery},
 	{app_errors.TriggerFailed, AutomationError.TriggerFailed},
 	{app_errors.TriggerHasFunction, AutomationError.TriggerHasFunction},
+	{app_errors.AutomationRejected, AutomationError.RecordRejected},
+	{app_errors.AutomationFailed, AutomationError.AutomationFailed},
+	{app_errors.DatabaseBusy, AutomationError.TableBusy},
 	{app_errors.InvalidTriggerEvent, AutomationError.InvalidTriggerEvent},
 	{app_errors.DuplicateAutomationTitle, AutomationError.DuplicateTitle},
 
@@ -148,6 +162,7 @@ var errorMappings = []ErrorMappingEntry{
 	{app_errors.ColumnInPrimaryKey, PrimaryKeyError.ColumnInKey},
 	// uuid fields
 	{app_errors.UUIDInvalid, UUIDError.Invalid},
+	{app_errors.RowIDInvalid, TableError.RowIdInvalid},
 	{app_errors.UUIDReadOnly, UUIDError.ReadOnly},
 	{app_errors.UUIDConfigInvalid, UUIDError.ConfigInvalid},
 	// table constraints (unique keys)
@@ -164,6 +179,8 @@ var errorMappings = []ErrorMappingEntry{
 	{app_errors.CheckConditionInvalid, TableConstraintError.CheckConditionInvalid},
 	{app_errors.CheckCategoryUnknown, TableConstraintError.CheckCategoryUnknown},
 	{app_errors.CheckExistingRows, TableConstraintError.CheckExistingRows},
+	{app_errors.TableLimitReached, TableConstraintError.TableLimitReached},
+	{app_errors.ColumnLimitReached, TableConstraintError.ColumnLimitReached},
 	{app_errors.CheckConstraintViolation, TableConstraintError.CheckViolation},
 
 	// New mappings

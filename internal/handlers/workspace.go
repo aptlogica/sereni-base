@@ -22,6 +22,13 @@ import (
 type WorkspaceHandler struct {
 	workspaceManagementService interfaces.WorkspaceManagementService
 	authManagementService      interfaces.AuthManagementService
+	authCleanup                AuthCleanup // nil: nothing to delete in sereni-auth
+}
+
+// WithAuthCleanup makes deleting a workspace delete its realm in sereni-auth right after
+func (h *WorkspaceHandler) WithAuthCleanup(c AuthCleanup) *WorkspaceHandler {
+	h.authCleanup = c
+	return h
 }
 
 func NewWorkspaceHandler(workspaceManagementService interfaces.WorkspaceManagementService, authManagementService interfaces.AuthManagementService) *WorkspaceHandler {
@@ -225,6 +232,9 @@ func (h *WorkspaceHandler) DeleteWorkspace(c *gin.Context) {
 	if err := h.workspaceManagementService.Delete(c.Request.Context(), schemaName, id); err != nil {
 		response.CheckAndSendError(c, err)
 		return
+	}
+	if h.authCleanup != nil {
+		h.authCleanup.KickCleanup()
 	}
 
 	response.SendSuccess(c, "Workspace deleted successfully", nil)

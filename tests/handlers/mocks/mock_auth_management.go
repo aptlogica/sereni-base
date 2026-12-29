@@ -15,7 +15,6 @@ import (
 
 	dto "github.com/aptlogica/sereni-base/internal/dto"
 	tenant "github.com/aptlogica/sereni-base/internal/models/tenant"
-
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -407,6 +406,20 @@ func (m *MockAuthManagementService) RemoveUserFromWorkspace(ctx context.Context,
 func (mr *MockAuthManagementServiceMockRecorder) RemoveUserFromWorkspace(ctx, schema, workspaceID, userID, reqBy any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RemoveUserFromWorkspace", reflect.TypeOf((*MockAuthManagementService)(nil).RemoveUserFromWorkspace), ctx, schema, workspaceID, userID, reqBy)
+}
+
+// ResendInvite mocks base method.
+func (m *MockAuthManagementService) ResendInvite(ctx context.Context, schema, userID, reqBy string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResendInvite", ctx, schema, userID, reqBy)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ResendInvite indicates an expected call of ResendInvite.
+func (mr *MockAuthManagementServiceMockRecorder) ResendInvite(ctx, schema, userID, reqBy any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResendInvite", reflect.TypeOf((*MockAuthManagementService)(nil).ResendInvite), ctx, schema, userID, reqBy)
 }
 
 // ResendOTP mocks base method.

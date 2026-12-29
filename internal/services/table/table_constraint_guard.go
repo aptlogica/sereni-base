@@ -77,6 +77,9 @@ func (s tableManagementService) ensureTypeFitsKey(schemaName string, column dto.
 // recordWriteError turns a duplicate rejected by a unique key into a message naming the values;
 // other errors are logged and reported as database errors
 func (s tableManagementService) recordWriteError(ctx context.Context, schemaName string, err error, msg string) error {
+	if stopped, ok := writeStoppedError(err); ok {
+		return stopped
+	}
 	if name, ok := app_errors.CheckViolation(err); ok {
 		return s.checkViolationError(schemaName, name)
 	}
@@ -85,25 +88,26 @@ func (s tableManagementService) recordWriteError(ctx context.Context, schemaName
 		return app_errors.LogDatabaseError(err, msg)
 	}
 	logger.Get().Info().Str("constraint", name).Msg("record rejected by unique key")
-	return app_errors.WithMessage(app_errors.UniqueKeyViolation, s.uniqueViolationMessage(ctx, schemaName, name, detail))
+	message, columns := s.uniqueViolationMessage(ctx, schemaName, name, detail)
+	return app_errors.WithFields(app_errors.UniqueKeyViolation, message, columns)
 }
 
 // uniqueViolationMessage says that the unique key doesn't allow duplicates, naming the key and its
 // columns by title, e.g. Duplicate value not allowed. The unique key "Unique code" does not allow
-// two records with the same Department and Emp Code.
-func (s tableManagementService) uniqueViolationMessage(ctx context.Context, schemaName, constraintName, detail string) string {
+// two records with the same Department and Emp Code. It also returns the titles.
+func (s tableManagementService) uniqueViolationMessage(ctx context.Context, schemaName, constraintName, detail string) (string, []string) {
 	const prefix = "Duplicate value not allowed. "
 	key := s.constraintByName(schemaName, constraintName)
 	columns := s.duplicateColumnTitles(ctx, schemaName, key, detail)
 	switch {
 	case key != nil && len(columns) > 0:
-		return fmt.Sprintf("%sThe unique key %q does not allow two records with the same %s.", prefix, key.Title, joinTitles(columns))
+		return fmt.Sprintf("%sThe unique key %q does not allow two records with the same %s.", prefix, key.Title, joinTitles(columns)), columns
 	case key != nil:
-		return fmt.Sprintf("%sThe unique key %q does not allow duplicate values.", prefix, key.Title)
+		return fmt.Sprintf("%sThe unique key %q does not allow duplicate values.", prefix, key.Title), nil
 	case len(columns) > 0:
-		return fmt.Sprintf("%sTwo records can't have the same %s.", prefix, joinTitles(columns))
+		return fmt.Sprintf("%sTwo records can't have the same %s.", prefix, joinTitles(columns)), columns
 	}
-	return prefix + "This record repeats the values of a unique key."
+	return prefix + "This record repeats the values of a unique key.", nil
 }
 
 // checkViolationError says which check constraint rejected the record and its condition, e.g.
@@ -121,7 +125,7 @@ func (s tableManagementService) checkViolationError(schemaName, constraintName s
 	} else {
 		message += "."
 	}
-	return app_errors.WithMessage(app_errors.CheckConstraintViolation, message)
+	return app_errors.WithFields(app_errors.CheckConstraintViolation, message, s.duplicateColumnTitles(context.Background(), schemaName, check, ""))
 }
 
 // checkConditionText is the condition of a check constraint as the user wrote it (kept in the
@@ -160,6 +164,9 @@ func (s tableManagementService) constraintByName(schemaName, constraintName stri
 func (s tableManagementService) duplicateColumnTitles(ctx context.Context, schemaName string, key *tenant.TableConstraint, detail string) []string {
 	if key == nil {
 		return detailColumnNames(detail)
+	}
+	if len(key.ColumnIDs) == 0 {
+		return nil
 	}
 	byID := map[string]string{}
 	if columns, err := s.columnsService.GetColumnByModelID(ctx, schemaName, key.ModelID); err == nil {

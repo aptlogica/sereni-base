@@ -15,6 +15,7 @@ An ADR is a document that captures an important architectural decision made alon
 | [ADR-0003](0003-gin-web-framework.md) | Use Gin Web Framework | Accepted |
 | [ADR-0004](0004-jwt-authentication.md) | Use JWT for Authentication | Accepted |
 | [ADR-0005](0005-rbac-authorization.md) | Implement RBAC for Authorization | Accepted |
+| [ADR-0006](0006-base-api-path-prefix.md) | Keep the Base ID in the Path of the Base API | Accepted |
 
 ## Template
 

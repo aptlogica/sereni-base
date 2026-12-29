@@ -255,7 +255,15 @@ EMAIL_SMTP_HOST=
 EMAIL_SMTP_PORT=
 EMAIL_SMTP_USERNAME=
 EMAIL_SMTP_PASSWORD=
+# Connection security: starttls (port 587) or implicit (port 465)
+EMAIL_SMTP_TLS_MODE=starttls
 EMAIL_FROM_EMAIL=
+# Sender name of emails that don't set their own, e.g. SereniBase
+EMAIL_FROM_NAME=
+# Shared by serenibase and email-service. Setup generates it; make one by hand with: openssl rand -hex 32
+EMAIL_API_KEY=
+# Database of the email queue; empty: the main one. Example: postgres://user:password@host:5432/db?sslmode=require
+EMAIL_OUTBOX_DATABASE_URL=
 
 # ------------------------------------------------------------------------------
 #                           STORAGE CONFIGURATION
@@ -277,6 +285,16 @@ RUSTFS_SECRET_KEY=rustfsadmin
 RUSTFS_BUCKET=serenibase
 RUSTFS_USE_SSL=false
 STORAGE_ALLOWED_ORIGINS=http://localhost:8080,http://localhost:5050,http://serenibase:8080,http://base-ui:5050
+# Shared by serenibase and the storage service. Setup generates it; make one by hand with: openssl rand -hex 32
+STORAGE_API_KEY=
+# Largest file the storage service takes (bytes). Exports of a whole base go there too, so keep it large.
+STORAGE_MAX_UPLOAD_SIZE_BYTES=1073741824
+# Signs the links browsers load files with. Setup generates it. Changing it ends the links already given out.
+FILE_LINK_SECRET=
+# Address of serenibase as browsers reach it, used in file links: the same host as BASEUI_VITE_API_BASE_URL
+FILE_PUBLIC_URL=http://localhost:8080
+# Page of the web app that the export-ready email links to; %s is the export's ID
+TRANSFER_DOWNLOAD_URL=http://localhost:5050/exports/%s
 
 # ------------------------------------------------------------------------------
 #                           ANTIVIRUS CONFIGURATION
@@ -291,6 +309,52 @@ ANTIVIRUS_DRIVER=clamav
 ANTIVIRUS_CLAMAV_ADDRESS=clamav:3310
 ANTIVIRUS_CLAMAV_TIMEOUT_SECONDS=30
 ANTIVIRUS_MAX_UPLOAD_SIZE_MB=32
+
+# ------------------------------------------------------------------------------
+#                           LOG SERVICE CONFIGURATION
+# ------------------------------------------------------------------------------
+
+LOG_SERVICE_URL=http://sereni-log:8089/api/v1
+LOG_SERVICE_API_KEY=
+
+LOGSERVICE_HOST=0.0.0.0
+LOGSERVICE_PORT=8089
+LOGSERVICE_GRPC_PORT=9090
+LOGSERVICE_GIN_MODE=release
+LOGSERVICE_LOG_LEVEL=info
+LOGSERVICE_PROVIDER=loki
+LOGSERVICE_LOKI_URL=http://loki:3100
+LOGSERVICE_LOKI_TENANT_ID=
+LOGSERVICE_LOKI_TIMEOUT_SECONDS=10
+LOGSERVICE_API_KEY=
+LOGSERVICE_CORS_ALLOWED_ORIGINS=
+LOGSERVICE_CORS_ALLOWED_METHODS=GET,POST,OPTIONS
+LOGSERVICE_CORS_ALLOWED_HEADERS=Origin,Content-Type,X-API-Key
+LOGSERVICE_RETENTION=14d
+LOGSERVICE_MAX_ENTRY_BYTES=32768
+LOGSERVICE_MAX_REQUEST_BYTES=4194304
+LOGSERVICE_ALLOWED_LABELS=env
+
+# ------------------------------------------------------------------------------
+#                 APP LOGIN - SERENI-AUTH - for the Developer section
+# ------------------------------------------------------------------------------
+# sereni-base calls sereni-auth here when run with go run. In docker-compose.all.yaml
+# the serenibase container uses SERENI_AUTH_INTERNAL_URL instead. Empty URL: app login is off.
+SERENI_AUTH_SVC_URL=http://localhost:8091
+SERENI_AUTH_INTERNAL_URL=http://sereni-auth:8081
+SERENI_AUTH_TIMEOUT=2s
+# The sereni-auth stack in services/sereni-auth: Auth, Keycloak 26.8.2 and its own Postgres.
+SERENI_AUTH_PORT=8091
+SERENI_AUTH_KEYCLOAK_CONSOLE_PORT=8281
+SERENI_AUTH_KEYCLOAK_ADMIN_USER=admin
+# Secrets: setup fills them in once with build/scripts/sereni-auth-secrets. Do not change them later:
+# the passwords are fixed when the sereni_auth_postgres_data volume is first created.
+SERENI_AUTH_SERVICE_CREDENTIAL=
+SERENI_AUTH_KEYCLOAK_CLIENT_SECRET=
+SERENI_AUTH_KEYCLOAK_ADMIN_PASSWORD=
+SERENI_AUTH_DB_ROOT_PASSWORD=
+SERENI_AUTH_DB_PASSWORD=
+SERENI_AUTH_KEYCLOAK_DB_PASSWORD=
 
 # ------------------------------------------------------------------------------
 #                           FRONTEND CONFIGURATION
@@ -639,6 +703,9 @@ Write-Host "[OK] JWT Secret configured" -ForegroundColor Green
 
 } # End of JWT configuration else block
 
+# App login (SERENI-AUTH): generate its stack's secrets once; existing values are kept
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $ProjectRoot "build\scripts\sereni-auth-secrets.ps1") -EnvPath $script:envPath
+
 # ========================================================================
 #                      EMAIL CONFIGURATION
 # ========================================================================
@@ -735,6 +802,11 @@ if (-not [string]::IsNullOrWhiteSpace($SmtpFromEmail)) {
 
 Update-EnvVarIfChanged -Key "EMAIL_SMTP_HOST" -Value $EMAIL_SMTP_HOST
 Update-EnvVarIfChanged -Key "EMAIL_SMTP_PORT" -Value $EMAIL_SMTP_PORT
+# Other ports keep the value in .env
+switch ($EMAIL_SMTP_PORT) {
+    "465" { Update-EnvVarIfChanged -Key "EMAIL_SMTP_TLS_MODE" -Value "implicit" }
+    "587" { Update-EnvVarIfChanged -Key "EMAIL_SMTP_TLS_MODE" -Value "starttls" }
+}
 Update-EnvVarIfChanged -Key "EMAIL_SMTP_USERNAME" -Value $EMAIL_SMTP_USERNAME
 Update-EnvVarIfChanged -Key "EMAIL_SMTP_PASSWORD" -Value $EMAIL_SMTP_PASSWORD
 Update-EnvVarIfChanged -Key "EMAIL_FROM_EMAIL" -Value $EMAIL_FROM_EMAIL
@@ -913,11 +985,14 @@ Update-EnvVarIfChanged -Key "BASEUI_VITE_API_BASE_URL" -Value "http://${PUBLIC_H
 Update-EnvVarIfChanged -Key "CORS_ALLOWED_ORIGINS" -Value "http://localhost:5050,http://127.0.0.1:5050,http://${PUBLIC_HOST}:5050,http://base-ui:5050,http://serenibase:8080"
 Update-EnvVarIfChanged -Key "STORAGE_SERVER_IP" -Value $PUBLIC_HOST
 Update-EnvVarIfChanged -Key "AUTH_RESET_PASSWORD_URL" -Value "http://${PUBLIC_HOST}:5050/reset-password?token=%s"
+Update-EnvVarIfChanged -Key "FILE_PUBLIC_URL" -Value "http://${PUBLIC_HOST}:8080"
+Update-EnvVarIfChanged -Key "TRANSFER_DOWNLOAD_URL" -Value "http://${PUBLIC_HOST}:5050/exports/%s"
 
 Write-Host "[OK] Configured PUBLIC_HOST" -ForegroundColor Green
 Write-Host "[OK] Configured SERVER_IP" -ForegroundColor Green
 Write-Host "[OK] Configured BASEUI_VITE_API_BASE_URL" -ForegroundColor Green
 Write-Host "[OK] Configured AUTH_RESET_PASSWORD_URL" -ForegroundColor Green
+Write-Host "[OK] Configured FILE_PUBLIC_URL and TRANSFER_DOWNLOAD_URL" -ForegroundColor Green
 
 # ========================================================================
 #                   OWNER REGISTRATION CONFIGURATION

@@ -2,11 +2,13 @@ package base_test
 
 import (
 	"context"
+	"strings"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/aptlogica/go-postgres-rest/pkg"
+	servicesInterface "github.com/aptlogica/go-postgres-rest/pkg/services/interfaces"
 	dbModels "github.com/aptlogica/go-postgres-rest/pkg/models"
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
@@ -446,6 +448,18 @@ func TestUpdateBase(t *testing.T) {
 	})
 }
 
+// recordingSchema keeps the statements of the transaction. tests/step1a runs them on Postgres.
+type recordingSchema struct {
+	servicesInterface.Schema
+	statements []string
+	err        error
+}
+
+func (s *recordingSchema) ApplySQL(_ context.Context, statements ...string) error {
+	s.statements = statements
+	return s.err
+}
+
 func TestDeleteBase(t *testing.T) {
 	t.Run("get base error", func(t *testing.T) {
 		db, mockTable := setupMockDB()
@@ -468,8 +482,7 @@ func TestDeleteBase(t *testing.T) {
 		row := map[string]interface{}{"id": id, "workspace_id": "ws", "title": "Title"}
 		mockTable.On("GetTableData", tenant.Base{}.TableName("schema"), mock.Anything).
 			Return([]map[string]interface{}{row}, nil).Once()
-		mockTable.On("DeleteRecord", tenant.Base{}.TableName("schema"), id).
-			Return(errors.New("db error"))
+		db.SchemaService = &recordingSchema{err: errors.New("db error")}
 
 		err := service.DeleteBase(context.Background(), "schema", id)
 
@@ -485,12 +498,15 @@ func TestDeleteBase(t *testing.T) {
 		row := map[string]interface{}{"id": id, "workspace_id": "ws", "title": "Title"}
 		mockTable.On("GetTableData", tenant.Base{}.TableName("schema"), mock.Anything).
 			Return([]map[string]interface{}{row}, nil).Once()
-		mockTable.On("DeleteRecord", tenant.Base{}.TableName("schema"), id).
-			Return(nil)
+		sql := &recordingSchema{}
+		db.SchemaService = sql
 
 		err := service.DeleteBase(context.Background(), "schema", id)
 
 		assert.NoError(t, err)
+		all := strings.Join(sql.statements, ";")
+		assert.Contains(t, all, "DROP TABLE")
+		assert.Contains(t, all, id)
 		mockTable.AssertExpectations(t)
 	})
 }

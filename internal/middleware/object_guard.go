@@ -85,6 +85,66 @@ func NewObjectPermissionGuard(resourceCode, actionCode string, accessMemberSvc i
 	}
 }
 
+// NewObjectRoleGuard passes only when the user holds one of roles on a membership that covers every target
+// at system or workspace level. Unlike NewRoleGuard, which passes on that role anywhere, owning one workspace
+// never counts for an object of another. Base-level memberships don't count: owner roles are not given there.
+func NewObjectRoleGuard(roles []string, accessMemberSvc interfaces.AccessMemberService, resolve TargetResolver) gin.HandlerFunc {
+	deny := func(c *gin.Context) {
+		response.SendError(c, responseConst.Error.UnauthorizedAccess)
+		c.Abort()
+	}
+
+	return func(c *gin.Context) {
+		userInfo, err := ExtractUserInfo(c)
+		if err != nil {
+			deny(c)
+			return
+		}
+		targets, err := resolve(c, userInfo.Schema)
+		if err != nil || len(targets) == 0 {
+			deny(c)
+			return
+		}
+		ctx := c.Request.Context()
+		members, err := accessMemberSvc.GetUserAccessMembers(ctx, userInfo.Schema, userInfo.UserID)
+		if err != nil {
+			deny(c)
+			return
+		}
+		for _, t := range targets {
+			if !hasScopedRole(ctx, accessMemberSvc, userInfo, members, t, roles) {
+				deny(c)
+				return
+			}
+		}
+		c.Next()
+	}
+}
+
+func hasScopedRole(ctx context.Context, svc interfaces.AccessMemberService, userInfo *UserInfo, members []dto.AccessMemberDTO, t ScopeTarget, roles []string) bool {
+	for _, m := range members {
+		var scopeID string
+		if m.ScopeID != nil {
+			scopeID = *m.ScopeID
+		}
+		covers := m.ScopeType == appConstant.ScopeLevels.System ||
+			(m.ScopeType == appConstant.ScopeLevels.Workspace && t.WorkspaceID != "" && scopeID == t.WorkspaceID)
+		if !covers {
+			continue
+		}
+		role, err := svc.GetUserHighestRole(ctx, userInfo.Schema, userInfo.UserID, m.ScopeType, &scopeID)
+		if err != nil || role == nil {
+			continue
+		}
+		for _, want := range roles {
+			if role.Name == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func hasScopedPermission(ctx context.Context, svc interfaces.AccessMemberService, userInfo *UserInfo, members []dto.AccessMemberDTO, t ScopeTarget, resourceCode, actionCode string) bool {
 	for _, m := range members {
 		var scopeID string

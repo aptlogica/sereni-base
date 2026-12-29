@@ -121,6 +121,10 @@ func (s *StubTableService) CreateFunction(ctx context.Context, functionName stri
 	return nil
 }
 func (s *StubTableService) GetByFunction(ctx context.Context, functionName string, args map[string]interface{}) ([]map[string]interface{}, error) {
+	// Every table of these tests is keyed by id, the default
+	if functionName == "public.link_key_columns" {
+		return []map[string]interface{}{{"link_key_columns": "{id}"}}, nil
+	}
 	if s.GetByFunctionFn != nil {
 		return s.GetByFunctionFn(ctx, functionName, args)
 	}

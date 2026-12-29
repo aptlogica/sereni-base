@@ -7,6 +7,7 @@ package app_errors
 
 import (
 	"errors"
+	"fmt"
 
 	dbModels "github.com/aptlogica/go-postgres-rest/pkg/models"
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
@@ -70,6 +71,8 @@ var (
 	ErrHTTPDoRequest         = errors.New("failed to execute HTTP request")
 	ErrServiceNotInitialized = errors.New("service not initialized")
 	UserNotActive            = errors.New("user is not active")
+	UserNotPending           = errors.New("user has no open invitation")
+	EmailNotQueued           = errors.New("email could not be queued")
 )
 
 // LogDatabaseError logs the original database error and returns the generic DatabaseError sentinel
@@ -143,7 +146,54 @@ var (
 	ErrWorkspaceInsertion     = errors.New("failed to insert workspace")
 	WorkspaceMemberNotFound   = errors.New("workspace member not found")
 	ErrUserAlreadyInWorkspace = errors.New("user already in workspace")
+	WorkspaceNotFound         = errors.New("workspace not found")
 )
+
+// base API
+var (
+	BaseAPIPublicIDFailed = errors.New("could not generate a unique base API ID")
+)
+
+// app login (sereni-auth)
+var (
+	// AppAuthNotConfigured: SERENI_AUTH_SVC_URL or the service credential is empty
+	AppAuthNotConfigured = errors.New("app login is not configured on this server")
+	// AppAuthUnavailable: sereni-auth could not be reached, timed out or failed
+	AppAuthUnavailable = errors.New("the login service is unavailable")
+	// AppAuthEnableFailed: sereni-auth refused a step of turning the API on; the message says which
+	AppAuthEnableFailed = errors.New("the API could not be turned on")
+	// AppAuthNotOn: the action needs the base API and app login on
+	AppAuthNotOn = errors.New("the API is not on for this base")
+	// WorkspaceAppAuthOff: a base's API needs the workspace's app login on first (Developer › Workspace)
+	WorkspaceAppAuthOff = errors.New("app login is off for this workspace")
+	// WorkspaceAuthPublicIDFailed: no unused ws_ ID was found
+	WorkspaceAuthPublicIDFailed = errors.New("could not generate a unique workspace login ID")
+)
+
+// RecordWriteError is a record of a multi-record write that could not be saved; Index is its position in the
+// request. Nothing in the request is written when one record fails.
+type RecordWriteError struct {
+	Index int
+	Err   error
+}
+
+func (e *RecordWriteError) Error() string { return fmt.Sprintf("record %d: %v", e.Index, e.Err) }
+
+func (e *RecordWriteError) Unwrap() error { return e.Err }
+
+// LinkWriteError is a link that could not be made or removed: the link field, and the row key of the linked record
+type LinkWriteError struct {
+	ColumnID string
+	Target   string
+	Err      error
+}
+
+func (e *LinkWriteError) Error() string { return fmt.Sprintf("link to %s: %v", e.Target, e.Err) }
+
+func (e *LinkWriteError) Unwrap() error { return e.Err }
+
+// ErrRecordChanged: the record was changed since the caller read it
+var ErrRecordChanged = errors.New("record changed since it was read")
 
 // base management
 var (
@@ -216,6 +266,7 @@ var (
 // uuid fields
 var (
 	UUIDInvalid       = errors.New("not a valid UUID")
+	RowIDInvalid      = errors.New("not a valid row id")
 	UUIDReadOnly      = errors.New("this field is generated automatically")
 	UUIDConfigInvalid = errors.New("invalid UUID generation settings")
 )
@@ -272,12 +323,16 @@ var (
 	CheckCategoryUnknown     = errors.New("unknown check category")
 	CheckExistingRows        = errors.New("existing records break the check condition")
 	CheckConstraintViolation = errors.New("record breaks a check constraint")
+	// limits of a base
+	TableLimitReached  = errors.New("the base has too many tables")
+	ColumnLimitReached = errors.New("the table has too many columns")
 )
 
 // DetailedError keeps a known error, for mapping to a response code, and a message for the user
 type DetailedError struct {
 	Err     error
 	Message string
+	Fields  []string // titles of the fields it is about, when known
 }
 
 func (e *DetailedError) Error() string { return e.Err.Error() + ": " + e.Message }
@@ -289,12 +344,31 @@ func WithMessage(err error, message string) error {
 	return &DetailedError{Err: err, Message: message}
 }
 
+// WithFields is WithMessage for an error about these fields, by title
+func WithFields(err error, message string, fields []string) error {
+	return &DetailedError{Err: err, Message: message, Fields: fields}
+}
+
+// ErrorFields returns the titles of the fields a write error is about; nil when it doesn't say
+func ErrorFields(err error) []string {
+	var detailed *DetailedError
+	if errors.As(err, &detailed) && len(detailed.Fields) > 0 {
+		return detailed.Fields
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.Fields
+	}
+	return nil
+}
+
 // APIError represents an error response from an external API
 type APIError struct {
 	Code       string
 	Message    string
 	Details    interface{}
-	StatusCode int // optional HTTP status to forward from upstream
+	StatusCode int      // optional HTTP status to forward from upstream
+	Fields     []string // titles of the fields it is about, when known
 }
 
 // Error implements the error interface for APIError

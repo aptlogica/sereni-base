@@ -92,3 +92,19 @@ func (tbl APIToken) TableSchema(prefix string) models.CreateTableRequest {
 		},
 	}
 }
+
+// CheckConstraints adds what base API keys need to the api_tokens table: its primary key, the kind of key
+// (pk public or sk secret), revocation, and a unique hash for the lookup on every request. go-postgres-rest
+// cannot express these, so they are raw SQL run after the table is created.
+func (tbl APIToken) CheckConstraints(prefix string) []string {
+	table := tbl.TableName(prefix)
+	return []string{
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS kind varchar(2)`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS revoked_at timestamp`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS revoked_by varchar`, table),
+		// A public key is not a secret: it is kept whole so the screens can show it at any time
+		fmt.Sprintf(`ALTER TABLE %s ADD COLUMN IF NOT EXISTS public_value varchar`, table),
+		fmt.Sprintf(`ALTER TABLE %s ADD CONSTRAINT api_tokens_kind CHECK (kind IS NULL OR kind IN ('pk','sk'))`, table),
+		fmt.Sprintf(`CREATE UNIQUE INDEX IF NOT EXISTS api_tokens_token_hash_key ON %s (token_hash)`, table),
+	}
+}

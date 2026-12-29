@@ -125,6 +125,7 @@ This document provides a comprehensive list of all success and error response co
 | 200 | USR_SUCCESS_2012 | Workspaces fetched successfully | The user's workspaces have been fetched successfully |
 | 200 | USR_SUCCESS_2013 | User removed from workspace successfully | The user has been removed from the workspace successfully |
 | 200 | USR_SUCCESS_2014 | User access details fetched successfully | The user's workspace and base access details have been fetched successfully |
+| 200 | USR_SUCCESS_2018 | Invitation queued | A new invitation email was queued |
 
 ### Error Codes
 
@@ -151,6 +152,8 @@ This document provides a comprehensive list of all success and error response co
 | 400 | USR_2023 | Invalid role ID | The provided role identifier is not valid or not a proper UUID |
 | 400 | USR_2024 | User ID is required | A user identifier must be provided |
 | 400 | USR_2025 | Invalid user ID | The provided user identifier is not valid or not a proper UUID |
+| 409 | USR_2028 | No open invitation | The user has already joined or is deactivated |
+| 503 | USR_2029 | Email not queued | The email could not be saved for sending |
 
 ---
 

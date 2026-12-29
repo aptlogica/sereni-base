@@ -103,7 +103,8 @@ func TestFirstTextColumn(t *testing.T) {
 
 func TestIDColumn(t *testing.T) {
 	assert.True(t, col("id", "number", true).IsIDColumn())
-	assert.False(t, col("id", "number", false).IsIDColumn(), "only the system column")
+	assert.True(t, col("id", "uuid", false).IsIDColumn(), "the uuid id of newer tables is not a system column")
+	assert.False(t, col("title", "text", false).IsIDColumn())
 	assert.False(t, col("created_time", "datetime", true).IsIDColumn())
 
 	id, ok := tenant.IDColumn([]tenant.Column{col("title", "text", true), col("id", "number", true)})

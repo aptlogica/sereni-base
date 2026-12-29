@@ -24,6 +24,19 @@ import (
 
 type BaseHandler struct {
 	baseManagementService interfaces.BaseManagementService
+	authCleanup           AuthCleanup // nil: nothing to delete in sereni-auth
+}
+
+// AuthCleanup deletes in sereni-auth the app login of deleted workspaces and bases. The delete itself only
+// queues it (database triggers), so a login service that is down never blocks a delete.
+type AuthCleanup interface {
+	KickCleanup()
+}
+
+// WithAuthCleanup makes deleting a base delete its application in sereni-auth right after
+func (h *BaseHandler) WithAuthCleanup(c AuthCleanup) *BaseHandler {
+	h.authCleanup = c
+	return h
 }
 
 func NewBaseHandler(baseManagementService interfaces.BaseManagementService) *BaseHandler {
@@ -319,6 +332,9 @@ func (h *BaseHandler) DeleteBase(c *gin.Context) {
 	if err := h.baseManagementService.DeleteBase(c.Request.Context(), schemaName, id); err != nil {
 		response.CheckAndSendError(c, err)
 		return
+	}
+	if h.authCleanup != nil {
+		h.authCleanup.KickCleanup()
 	}
 
 	response.SendSuccess(c, "base deleted successfully", nil)
