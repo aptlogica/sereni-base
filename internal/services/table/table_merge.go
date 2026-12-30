@@ -7,11 +7,11 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
@@ -29,13 +29,13 @@ const mergeSampleRows = 100
 type mergeTable struct {
 	in    dto.MergeTableInput
 	model tenant.Model
-	// live holds the fields that are not deleted, user the ones that are not system fields
+	// live holds the fields that are not deleted, user the ones with data: not the system fields and not the id
 	live, user []dto.ColumnResponse
 	// chosen are the fields taken from the table (a columns merge: the fields brought into the base table)
 	chosen []dto.ColumnResponse
 	// rows are the rows that are merged (after the filter); ids are their ids
 	rows []map[string]interface{}
-	ids  []int64
+	ids  []string
 	// total is how many rows the table has, whatever the filter
 	total int
 }
@@ -58,7 +58,7 @@ type mergeField struct {
 
 // mergePair is one row of a columns merge: a row of the base table and a row of the other table (either can be missing)
 type mergePair struct {
-	baseID  int64
+	baseID  string
 	hasBase bool
 	inc     map[string]interface{}
 }
@@ -85,6 +85,8 @@ type mergePlan struct {
 	existingRow int
 	addedRows   int
 	rowCount    int
+	// insertedIDs are the ids of the rows added to the target, so a failed merge can take them out again
+	insertedIDs []string
 	errors      []string
 	warnings    []string
 }
@@ -246,7 +248,7 @@ func (s tableManagementService) loadMergeTables(ctx context.Context, schemaName 
 				continue
 			}
 			t.live = append(t.live, c)
-			if c.System == nil || !*c.System {
+			if isDataColumn(c) {
 				t.user = append(t.user, c)
 			}
 		}
@@ -306,6 +308,13 @@ func (s tableManagementService) pickMergeColumns(p *mergePlan, t *mergeTable) {
 	for _, c := range t.user {
 		byID[c.ID.String()] = c
 	}
+	// The id can be among the chosen columns, but the merged rows get ids of their own
+	rowID := map[string]bool{}
+	for _, c := range t.live {
+		if isRowIDColumn(c) {
+			rowID[c.ID.String()] = true
+		}
+	}
 	var left []string
 	if t.in.ColumnIDs == nil {
 		for _, c := range t.user {
@@ -323,7 +332,7 @@ func (s tableManagementService) pickMergeColumns(p *mergePlan, t *mergeTable) {
 		for _, id := range t.in.ColumnIDs {
 			c, ok := byID[id]
 			switch {
-			case seen[id]:
+			case seen[id], rowID[id]:
 			case !ok:
 				p.fail(fmt.Sprintf("A chosen column does not exist in “%s”.", t.model.Title))
 			default:
@@ -362,19 +371,15 @@ func (s tableManagementService) readMergeRows(schemaName string, p *mergePlan, t
 		}
 		t.rows = transfer.FilterRecordsByConditions(t.rows, t.live, *t.in.Filter)
 	}
-	// The copy keeps the order of the ids, so the preview shows them in that order too
-	sort.SliceStable(t.rows, func(i, j int) bool {
-		a, _ := toInt64(t.rows[i]["id"])
-		b, _ := toInt64(t.rows[j]["id"])
-		return a < b
-	})
-	for _, r := range t.rows {
-		id, ok := toInt64(r["id"])
-		if !ok {
-			return fmt.Errorf("a row has no id")
-		}
-		t.ids = append(t.ids, id)
+	// The copy keeps the order of the rows, so the preview shows them in that order too
+	slices.SortStableFunc(t.rows, compareRows)
+	ids, problem := rowIDs(t.model.Title, t.rows)
+	if problem != "" {
+		p.fail(problem)
+		t.rows = nil
+		return nil
 	}
+	t.ids = ids
 	return nil
 }
 
@@ -641,6 +646,17 @@ func (s tableManagementService) planMatch(p *mergePlan, b, t *mergeTable) {
 	p.bringFields(t)
 }
 
+// matchColumns are the fields rows can be matched on: the ones with data, and the id when it is shown as a field
+func (t *mergeTable) matchColumns() []dto.ColumnResponse {
+	cols := slices.Clone(t.user)
+	for _, c := range t.live {
+		if isRowIDColumn(c) && (c.System == nil || !*c.System) {
+			cols = append(cols, c)
+		}
+	}
+	return cols
+}
+
 // pairOnColumn pairs the rows that have the same value in the two chosen columns. A base row whose value is found in
 // several rows of the other table is repeated, once for each of them (a new table only: an existing table cannot get
 // more rows). The rows of the other table that no base row found come last.
@@ -650,14 +666,14 @@ func (p *mergePlan) pairOnColumn(b, t *mergeTable, m *dto.MergeMatch) ([]mergePa
 		return nil, false
 	}
 	var bc, tc *dto.ColumnResponse
-	for i := range b.user {
-		if b.user[i].ID.String() == m.BaseColumnID {
-			bc = &b.user[i]
+	for _, c := range b.matchColumns() {
+		if c.ID.String() == m.BaseColumnID {
+			bc = &c
 		}
 	}
-	for i := range t.user {
-		if t.user[i].ID.String() == m.ColumnID {
-			tc = &t.user[i]
+	for _, c := range t.matchColumns() {
+		if c.ID.String() == m.ColumnID {
+			tc = &c
 		}
 	}
 	if bc == nil || tc == nil {
@@ -825,7 +841,7 @@ func (p *mergePlan) sample(res *dto.MergePreviewResult) {
 		p.sampleRowsMerge(add)
 		return
 	}
-	idx := map[int64]int{}
+	idx := map[string]int{}
 	for i, id := range p.baseTbl.ids {
 		idx[id] = i
 	}
@@ -879,7 +895,6 @@ func (s tableManagementService) prepareMergeTarget(ctx context.Context, schemaNa
 	b := p.baseTbl
 	var target dto.TableResponse
 	var added []string
-	var maxIDBefore int64
 	undo := func() {}
 	order := 1.0
 	if p.newTable {
@@ -914,7 +929,6 @@ func (s tableManagementService) prepareMergeTarget(ctx context.Context, schemaNa
 			return dto.TableResponse{}, nil, err
 		}
 		target = t
-		_ = s.repo.DB.QueryRow("SELECT COALESCE(MAX(id), 0) FROM " + formatQualifiedTable(schemaName, b.model.Alias)).Scan(&maxIDBefore)
 		for _, c := range b.user {
 			if c.OrderIndex != nil && *c.OrderIndex >= order {
 				order = *c.OrderIndex + 1
@@ -922,8 +936,7 @@ func (s tableManagementService) prepareMergeTarget(ctx context.Context, schemaNa
 		}
 		undo = func() {
 			if p.req.Kind == dto.MergeKindRows {
-				q := fmt.Sprintf("DELETE FROM %s WHERE \"id\" > %d", formatQualifiedTable(schemaName, b.model.Alias), maxIDBefore)
-				if _, err := s.repo.DB.Exec(q); err != nil {
+				if err := s.deleteRowsByID(schemaName, b.model.Alias, p.insertedIDs); err != nil {
 					logger.Get().Error().Err(err).Msg("Could not remove the added rows of a failed merge")
 				}
 			}
@@ -999,19 +1012,61 @@ func mergeInsertError(err error, title string) error {
 	return app_errors.LogDatabaseError(err, "failed to copy rows into the merged table")
 }
 
-// insertRows copies rows of a table into the target, keeping the order of their ids
-func (s tableManagementService) insertRows(schemaName string, t *mergeTable, target dto.TableResponse, from, to []string, ids []int64) error {
-	src := formatQualifiedTable(schemaName, t.model.Alias)
-	dst := formatQualifiedTable(schemaName, target.Model.Alias)
-	for start := 0; start < len(ids); start += splitBatchSize {
-		end := min(start+splitBatchSize, len(ids))
-		q := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM %s WHERE \"id\" IN (%s) ORDER BY \"id\"",
-			dst, strings.Join(to, ", "), strings.Join(from, ", "), src, joinIDs(ids[start:end]))
-		if _, err := s.repo.DB.Exec(q); err != nil {
+// insertRows copies rows of a table into the target in the order of t.ids, and notes the ids they get in the target
+func (s tableManagementService) insertRows(schemaName string, p *mergePlan, t *mergeTable, target dto.TableResponse, from, to []string) error {
+	srcType, err := s.rowIDType(schemaName, t.model.Alias)
+	if err != nil {
+		return err
+	}
+	dstType, err := s.rowIDType(schemaName, target.Model.Alias)
+	if err != nil {
+		return err
+	}
+	from = ofTable("s", from)
+	// A uuid is made here; a number comes from the counter of the table
+	makeIDs := dstType == "uuid"
+	rowList := fmt.Sprintf("unnest($1::%s[]) WITH ORDINALITY AS m(id, n)", srcType)
+	if makeIDs {
+		from, to = append(from, "m.new_id"), append(slices.Clone(to), `"id"`)
+		rowList = fmt.Sprintf("unnest($1::%s[], $2::uuid[]) WITH ORDINALITY AS m(id, new_id, n)", srcType)
+	}
+	q := fmt.Sprintf(`INSERT INTO %s (%s) SELECT %s FROM %s JOIN %s s ON s."id" = m.id ORDER BY m.n RETURNING "id"::text`,
+		formatQualifiedTable(schemaName, target.Model.Alias), strings.Join(to, ", "), strings.Join(from, ", "), rowList, formatQualifiedTable(schemaName, t.model.Alias))
+	for start := 0; start < len(t.ids); start += splitBatchSize {
+		ids := t.ids[start:min(start+splitBatchSize, len(t.ids))]
+		args := []interface{}{pq.Array(ids)}
+		if makeIDs {
+			newIDs, err := newRowIDs(len(ids))
+			if err != nil {
+				return err
+			}
+			args = append(args, pq.Array(newIDs))
+		}
+		inserted, err := s.queryTexts(q, args...)
+		if err != nil {
 			return mergeInsertError(err, t.model.Title)
 		}
+		p.insertedIDs = append(p.insertedIDs, inserted...)
 	}
 	return nil
+}
+
+// queryTexts runs a query that returns one text column
+func (s tableManagementService) queryTexts(q string, args ...interface{}) ([]string, error) {
+	rows, err := s.repo.DB.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 func (s tableManagementService) copyMergedRows(_ context.Context, schemaName string, p *mergePlan, target dto.TableResponse) error {
@@ -1023,7 +1078,7 @@ func (s tableManagementService) copyMergedRows(_ context.Context, schemaName str
 				from, to = append(from, quoteIdentifier(c.ColumnName)), append(to, quoteIdentifier(f.columnName))
 			}
 		}
-		if err := s.insertRows(schemaName, b, target, from, to, b.ids); err != nil {
+		if err := s.insertRows(schemaName, p, b, target, from, to); err != nil {
 			return err
 		}
 	}
@@ -1034,7 +1089,7 @@ func (s tableManagementService) copyMergedRows(_ context.Context, schemaName str
 				from, to = append(from, quoteIdentifier(c.ColumnName)), append(to, quoteIdentifier(f.columnName))
 			}
 		}
-		if err := s.insertRows(schemaName, t, target, from, to, t.ids); err != nil {
+		if err := s.insertRows(schemaName, p, t, target, from, to); err != nil {
 			return err
 		}
 	}
@@ -1046,17 +1101,18 @@ func (s tableManagementService) copyMergedColumns(_ context.Context, schemaName 
 	dst := formatQualifiedTable(schemaName, target.Model.Alias)
 	t := p.incoming[0]
 	src := formatQualifiedTable(schemaName, t.model.Alias)
+	baseType, err := s.rowIDType(schemaName, b.model.Alias)
+	if err != nil {
+		return err
+	}
+	incType, err := s.rowIDType(schemaName, t.model.Alias)
+	if err != nil {
+		return err
+	}
 	if p.newTable {
-		// one INSERT per batch: every pair is a line of VALUES that is joined with its row of each table
-		var to, from []string
-		sysFrom, sysTo := systemPairs(b.live, target)
-		for i, f := range sysFrom {
-			to = append(to, sysTo[i])
-			if strings.HasPrefix(f, `"`) {
-				f = "b." + f
-			}
-			from = append(from, f)
-		}
+		// one INSERT per batch: every pair is joined with its row of each table
+		from, to := systemPairs(b.live, target)
+		from = ofTable("b", from)
 		for _, c := range b.chosen {
 			if f := p.fieldByKey(c.ID.String()); f != nil {
 				from, to = append(from, "b."+quoteIdentifier(c.ColumnName)), append(to, quoteIdentifier(f.columnName))
@@ -1067,25 +1123,22 @@ func (s tableManagementService) copyMergedColumns(_ context.Context, schemaName 
 				from, to = append(from, "i."+quoteIdentifier(c.ColumnName)), append(to, quoteIdentifier(f.columnName))
 			}
 		}
-		bsrc := formatQualifiedTable(schemaName, b.model.Alias)
+		// The target is a new table, so its ids are uuids
+		from, to = append(from, "m.new_id"), append(to, `"id"`)
+		q := fmt.Sprintf(`INSERT INTO %s (%s) SELECT %s FROM unnest($1::%s[], $2::%s[], $3::uuid[]) WITH ORDINALITY AS m(bid, iid, new_id, n) LEFT JOIN %s b ON b."id" = m.bid LEFT JOIN %s i ON i."id" = m.iid ORDER BY m.n`,
+			dst, strings.Join(to, ", "), strings.Join(from, ", "), baseType, incType, formatQualifiedTable(schemaName, b.model.Alias), src)
 		for start := 0; start < len(p.pairs); start += splitBatchSize {
-			end := min(start+splitBatchSize, len(p.pairs))
-			lines := make([]string, 0, end-start)
-			for n, pair := range p.pairs[start:end] {
-				bid, iid := "NULL", "NULL"
-				if pair.hasBase {
-					bid = fmt.Sprint(pair.baseID)
-				}
-				if pair.inc != nil {
-					if rid, ok := toInt64(pair.inc["id"]); ok {
-						iid = fmt.Sprint(rid)
-					}
-				}
-				lines = append(lines, fmt.Sprintf("(%d,%s::bigint,%s::bigint)", n, bid, iid))
+			batch := p.pairs[start:min(start+splitBatchSize, len(p.pairs))]
+			baseIDs, incIDs := make([]sql.NullString, len(batch)), make([]sql.NullString, len(batch))
+			for n, pair := range batch {
+				baseIDs[n] = sql.NullString{String: pair.baseID, Valid: pair.hasBase}
+				incIDs[n].String, incIDs[n].Valid = rowIDText(pair.inc["id"])
 			}
-			q := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM (VALUES %s) AS m(n, bid, iid) LEFT JOIN %s b ON b.\"id\" = m.bid LEFT JOIN %s i ON i.\"id\" = m.iid ORDER BY m.n",
-				dst, strings.Join(to, ", "), strings.Join(from, ", "), strings.Join(lines, ","), bsrc, src)
-			if _, err := s.repo.DB.Exec(q); err != nil {
+			newIDs, err := newRowIDs(len(batch))
+			if err != nil {
+				return err
+			}
+			if _, err := s.repo.DB.Exec(q, pq.Array(baseIDs), pq.Array(incIDs), pq.Array(newIDs)); err != nil {
 				return mergeInsertError(err, t.model.Title)
 			}
 		}
@@ -1098,19 +1151,17 @@ func (s tableManagementService) copyMergedColumns(_ context.Context, schemaName 
 			set = append(set, fmt.Sprintf("%s = i.%s", quoteIdentifier(f.columnName), quoteIdentifier(c.ColumnName)))
 		}
 	}
-	var pairs []string
+	var baseIDs, incIDs []string
 	for _, pair := range p.pairs {
-		if pair.hasBase && pair.inc != nil {
-			if rid, ok := toInt64(pair.inc["id"]); ok {
-				pairs = append(pairs, fmt.Sprintf("(%d,%d)", pair.baseID, rid))
-			}
+		if id, ok := rowIDText(pair.inc["id"]); ok && pair.hasBase {
+			baseIDs, incIDs = append(baseIDs, pair.baseID), append(incIDs, id)
 		}
 	}
-	for start := 0; start < len(pairs); start += splitBatchSize {
-		end := min(start+splitBatchSize, len(pairs))
-		q := fmt.Sprintf("UPDATE %s t SET %s FROM %s i, (VALUES %s) AS m(bid, iid) WHERE t.\"id\" = m.bid AND i.\"id\" = m.iid",
-			dst, strings.Join(set, ", "), src, strings.Join(pairs[start:end], ","))
-		if _, err := s.repo.DB.Exec(q); err != nil {
+	q := fmt.Sprintf(`UPDATE %s t SET %s FROM %s i, unnest($1::%s[], $2::%s[]) AS m(bid, iid) WHERE t."id" = m.bid AND i."id" = m.iid`,
+		dst, strings.Join(set, ", "), src, baseType, incType)
+	for start := 0; start < len(baseIDs); start += splitBatchSize {
+		end := min(start+splitBatchSize, len(baseIDs))
+		if _, err := s.repo.DB.Exec(q, pq.Array(baseIDs[start:end]), pq.Array(incIDs[start:end])); err != nil {
 			return app_errors.LogDatabaseError(err, "failed to fill the new columns of the merged table")
 		}
 	}
@@ -1131,12 +1182,8 @@ func (s tableManagementService) deleteMergedData(ctx context.Context, schemaName
 			}
 			continue
 		}
-		src := formatQualifiedTable(schemaName, t.model.Alias)
-		for start := 0; start < len(t.ids); start += splitBatchSize {
-			end := min(start+splitBatchSize, len(t.ids))
-			if _, err := s.repo.DB.Exec(fmt.Sprintf("DELETE FROM %s WHERE \"id\" IN (%s)", src, joinIDs(t.ids[start:end]))); err != nil {
-				return app_errors.LogDatabaseError(err, "failed to delete the merged rows")
-			}
+		if err := s.deleteRowsByID(schemaName, t.model.Alias, t.ids); err != nil {
+			return err
 		}
 	}
 	return nil

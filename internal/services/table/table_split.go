@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	dbModels "github.com/aptlogica/go-postgres-rest/pkg/models"
@@ -23,6 +22,7 @@ import (
 	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	transfer "github.com/aptlogica/sereni-base/internal/services/transfer"
 	"github.com/aptlogica/sereni-base/internal/utils/helpers"
+	"github.com/lib/pq"
 )
 
 const (
@@ -36,14 +36,15 @@ type splitPlan struct {
 	model tenant.Model
 	// title is the name of the new table: the one asked for, or a generated one
 	title string
-	// live holds the fields of the source that are not deleted, by order; user holds the ones that are not system fields
+	// live holds the fields of the source that are not deleted, by order; user holds the ones with data: not the system
+	// fields and not the id
 	live []dto.ColumnResponse
 	user []dto.ColumnResponse
 	// chosen are the fields that go to the new table (all user fields for a row split)
 	chosen []dto.ColumnResponse
 	// rows are the source rows (all of them for a column split, the matching ones for a row split)
 	rows        []map[string]interface{}
-	ids         []int64
+	ids         []string
 	totalRows   int
 	matchedRows int
 	errors      []string
@@ -192,7 +193,7 @@ func (s tableManagementService) planSplit(ctx context.Context, schemaName, model
 			continue
 		}
 		p.live = append(p.live, c)
-		if c.System == nil || !*c.System {
+		if isDataColumn(c) {
 			p.user = append(p.user, c)
 		}
 	}
@@ -229,7 +230,7 @@ func (p *splitPlan) splitCount() int {
 	if p.req.Kind == dto.SplitKindColumns {
 		return len(p.chosen)
 	}
-	return len(p.ids)
+	return p.matchedRows
 }
 
 func (p *splitPlan) fail(msg string) { p.errors = append(p.errors, msg) }
@@ -284,16 +285,12 @@ func (s tableManagementService) planRowSplit(ctx context.Context, schemaName str
 		p.errors = append(p.errors, problems...)
 		return nil
 	}
-	matched := transfer.FilterRecordsByConditions(p.rows, p.live, *p.req.Filter)
-	p.rows = matched
-	p.matchedRows = len(matched)
-	for _, r := range matched {
-		id, ok := toInt64(r["id"])
-		if !ok {
-			return fmt.Errorf("a row has no id")
-		}
-		p.ids = append(p.ids, id)
+	if !p.collectRowIDs() {
+		return nil
 	}
+	p.rows = transfer.FilterRecordsByConditions(p.rows, p.live, *p.req.Filter)
+	p.matchedRows = len(p.rows)
+	p.collectRowIDs()
 	if p.matchedRows == 0 {
 		p.fail("No rows match this filter.")
 	}
@@ -322,10 +319,18 @@ func (p *splitPlan) pickChosenColumns(remove bool) {
 	if len(p.user) > 0 {
 		titleID = p.user[0].ID.String()
 	}
+	var rowID dto.ColumnResponse
+	for _, c := range p.live {
+		if isRowIDColumn(c) {
+			rowID = c
+		}
+	}
 	seen := map[string]bool{}
 	for _, id := range p.req.ColumnIDs {
 		c, ok := byID[id]
 		switch {
+		case rowID.ColumnName != "" && id == rowID.ID.String():
+			p.fail(fmt.Sprintf("“%s” is the id of the rows. Every table has its own, so it cannot be split off.", rowID.Title))
 		case !ok:
 			p.fail("A chosen column does not exist in this table.")
 		case seen[id]:
@@ -341,13 +346,15 @@ func (p *splitPlan) pickChosenColumns(remove bool) {
 	}
 }
 
-// collectRowIDs puts the id of every row that has one in p.ids
-func (p *splitPlan) collectRowIDs() {
-	for _, r := range p.rows {
-		if id, ok := toInt64(r["id"]); ok {
-			p.ids = append(p.ids, id)
-		}
+// collectRowIDs puts the ids of the rows in p.ids; it fails the split when a row has no id of its own
+func (p *splitPlan) collectRowIDs() bool {
+	ids, problem := rowIDs(p.model.Title, p.rows)
+	if problem != "" {
+		p.fail(problem)
+		return false
 	}
+	p.ids = ids
+	return true
 }
 
 func (s tableManagementService) planColumnSplit(ctx context.Context, schemaName string, p *splitPlan) error {
@@ -370,7 +377,9 @@ func (s tableManagementService) planColumnSplit(ctx context.Context, schemaName 
 	if err := s.readSourceRows(schemaName, p); err != nil {
 		return err
 	}
-	p.collectRowIDs()
+	if p.req.WithData() {
+		p.collectRowIDs()
+	}
 	p.matchedRows = p.totalRows
 
 	if remove && len(p.chosen) > 0 {
@@ -526,12 +535,13 @@ func (s tableManagementService) createSplitTable(ctx context.Context, schemaName
 }
 
 // copySplitData fills the new table with the rows and returns how many rows it has. Rows keep their ids, so a row
-// of the new table can be matched with the row it came from.
+// of the new table can be matched with the row it came from. The number ids of an older table do not fit the uuid ids of
+// a new one; those rows get new ids.
 func (s tableManagementService) copySplitData(p *splitPlan, schemaName, newAlias string, colMap map[string]string) (int, error) {
 	if p.req.Kind == dto.SplitKindColumns && !p.req.WithData() {
 		return 0, nil
 	}
-	srcNames := []string{"id", "created_time", "last_modified_time", "created_by", "last_modified_by"}
+	srcNames := []string{"created_time", "last_modified_time", "created_by", "last_modified_by"}
 	var from, to []string
 	inSource := map[string]bool{}
 	for _, c := range p.live {
@@ -546,21 +556,32 @@ func (s tableManagementService) copySplitData(p *splitPlan, schemaName, newAlias
 	for _, c := range p.chosen {
 		from, to = append(from, quoteIdentifier(c.ColumnName)), append(to, quoteIdentifier(colMap[c.ColumnName]))
 	}
+	srcType, err := s.rowIDType(schemaName, p.model.Alias)
+	if err != nil {
+		return 0, err
+	}
+	dstType, err := s.rowIDType(schemaName, newAlias)
+	if err != nil {
+		return 0, err
+	}
 	src := formatQualifiedTable(schemaName, p.model.Alias)
 	dst := formatQualifiedTable(schemaName, newAlias)
+	to = append(to, `"id"`)
+	from = append(ofTable("s", from), "m.new_id")
+	q := fmt.Sprintf(`INSERT INTO %s (%s) SELECT %s FROM unnest($1::%s[], $2::%s[]) AS m(id, new_id) JOIN %s s ON s."id" = m.id`,
+		dst, strings.Join(to, ", "), strings.Join(from, ", "), srcType, dstType, src)
 
 	for start := 0; start < len(p.ids); start += splitBatchSize {
-		end := min(start+splitBatchSize, len(p.ids))
-		q := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM %s WHERE \"id\" IN (%s)",
-			dst, strings.Join(to, ", "), strings.Join(from, ", "), src, joinIDs(p.ids[start:end]))
-		if _, err := s.repo.DB.Exec(q); err != nil {
+		ids := p.ids[start:min(start+splitBatchSize, len(p.ids))]
+		newIDs := ids
+		if srcType != dstType {
+			if newIDs, err = newRowIDs(len(ids)); err != nil {
+				return 0, err
+			}
+		}
+		if _, err := s.repo.DB.Exec(q, pq.Array(ids), pq.Array(newIDs)); err != nil {
 			return 0, app_errors.LogDatabaseError(err, "failed to copy rows to the new table")
 		}
-	}
-	// Rows that came with their own id do not move the id counter
-	seq := fmt.Sprintf("SELECT setval(pg_get_serial_sequence('%s', 'id'), (SELECT COALESCE(MAX(id), 1) FROM %s))", strings.ReplaceAll(dst, "'", "''"), dst)
-	if _, err := s.repo.DB.Exec(seq); err != nil {
-		return 0, app_errors.LogDatabaseError(err, "failed to move the id counter of the new table")
 	}
 	var n int
 	if err := s.repo.DB.QueryRow("SELECT COUNT(*) FROM " + dst).Scan(&n); err != nil {
@@ -579,43 +600,7 @@ func (s tableManagementService) removeSplitOff(ctx context.Context, schemaName s
 		}
 		return nil
 	}
-	src := formatQualifiedTable(schemaName, p.model.Alias)
-	for start := 0; start < len(p.ids); start += splitBatchSize {
-		end := min(start+splitBatchSize, len(p.ids))
-		q := fmt.Sprintf("DELETE FROM %s WHERE \"id\" IN (%s)", src, joinIDs(p.ids[start:end]))
-		if _, err := s.repo.DB.Exec(q); err != nil {
-			return app_errors.LogDatabaseError(err, "failed to remove the rows from the source table")
-		}
-	}
-	return nil
-}
-
-func joinIDs(ids []int64) string {
-	parts := make([]string, len(ids))
-	for i, id := range ids {
-		parts[i] = strconv.FormatInt(id, 10)
-	}
-	return strings.Join(parts, ",")
-}
-
-func toInt64(v interface{}) (int64, bool) {
-	switch n := v.(type) {
-	case int64:
-		return n, true
-	case int:
-		return int64(n), true
-	case int32:
-		return int64(n), true
-	case float64:
-		return int64(n), true
-	case string:
-		i, err := strconv.ParseInt(n, 10, 64)
-		return i, err == nil
-	case []byte:
-		i, err := strconv.ParseInt(string(n), 10, 64)
-		return i, err == nil
-	}
-	return 0, false
+	return s.deleteRowsByID(schemaName, p.model.Alias, p.ids)
 }
 
 func descriptionOf(m tenant.Model) string {

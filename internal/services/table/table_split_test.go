@@ -8,30 +8,13 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestSplitIDHelpers(t *testing.T) {
-	if got := joinIDs([]int64{1, 22, 333}); got != "1,22,333" {
-		t.Fatalf("joinIDs = %q", got)
-	}
-	for _, v := range []interface{}{int64(7), 7, int32(7), float64(7), "7", []byte("7")} {
-		if n, ok := toInt64(v); !ok || n != 7 {
-			t.Fatalf("toInt64(%T) = %d, %v", v, n, ok)
-		}
-	}
-	if _, ok := toInt64("x"); ok {
-		t.Fatal("toInt64 accepted text")
-	}
-	if _, ok := toInt64(nil); ok {
-		t.Fatal("toInt64 accepted nil")
-	}
-}
-
 func TestSplitPlanPreview(t *testing.T) {
 	phone := dto.ColumnResponse{ID: uuid.New(), Title: "Phone", UIDT: "text", ColumnName: "phone_1"}
 	rows := []map[string]interface{}{{"phone_1": "111"}, {"phone_1": "222"}, {"phone_1": "333"}, {"phone_1": "444"}, {"phone_1": "555"}}
 
 	withData := &splitPlan{
 		req: dto.SplitTableRequest{Kind: dto.SplitKindColumns, NewTableTitle: "Contacts"}, title: "Contacts",
-		chosen: []dto.ColumnResponse{phone}, rows: rows, ids: []int64{1, 2, 3, 4, 5}, totalRows: 5, matchedRows: 5,
+		chosen: []dto.ColumnResponse{phone}, rows: rows, ids: []string{"1", "2", "3", "4", "5"}, totalRows: 5, matchedRows: 5,
 	}
 	pv := withData.preview()
 	if pv.NewTable.Title != "Contacts" || pv.NewTable.ColumnCount != 1 || pv.NewTable.RowCount != 5 {
@@ -47,7 +30,7 @@ func TestSplitPlanPreview(t *testing.T) {
 	no := false
 	withoutData := &splitPlan{
 		req:    dto.SplitTableRequest{Kind: dto.SplitKindColumns, NewTableTitle: "Contacts", IncludeData: &no},
-		chosen: []dto.ColumnResponse{phone}, rows: rows, ids: []int64{1, 2, 3, 4, 5}, totalRows: 5,
+		chosen: []dto.ColumnResponse{phone}, rows: rows, ids: []string{"1", "2", "3", "4", "5"}, totalRows: 5,
 	}
 	pv = withoutData.preview()
 	if pv.NewTable.RowCount != 0 || len(pv.NewTable.SampleRows) != 0 {

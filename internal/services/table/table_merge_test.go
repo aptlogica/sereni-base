@@ -122,11 +122,11 @@ func TestMergePreviewRows(t *testing.T) {
 	name, phone := mcol("Name", "text", "name"), mcol("Phone", "text", "phone")
 	a := mtable("A", name, phone)
 	a.rows = []map[string]interface{}{{"name": "Ravi", "phone": "111"}}
-	a.ids = []int64{1}
+	a.ids = []string{"1"}
 	fn, mob := mcol("Full name", "text", "fn"), mcol("Mobile", "text", "mo")
 	b := mtable("B", fn, mob)
 	b.rows = []map[string]interface{}{{"fn": "Neha", "mo": "444"}}
-	b.ids = []int64{2}
+	b.ids = []string{"2"}
 	b.in.ColumnMap = map[string]string{fn.ID.String(): name.ID.String(), mob.ID.String(): phone.ID.String()}
 
 	p := &mergePlan{req: dto.MergeTablesRequest{Kind: dto.MergeKindRows, NewTableTitle: "All"}, title: "All", baseTbl: a, incoming: []*mergeTable{b}, newTable: true,
@@ -297,7 +297,7 @@ func joinSetup(newTable bool, unmatched string, m *dto.MergeMatch) (*mergePlan, 
 	base := mtable("Customers", id, name)
 	for i := 0; i < 4; i++ {
 		base.rows = append(base.rows, map[string]interface{}{"cid": 101 + i, "name": fmt.Sprintf("n%d", i)})
-		base.ids = append(base.ids, int64(i+1))
+		base.ids = append(base.ids, fmt.Sprint(i+1))
 	}
 	oid, plan := mcol("Cust_ID", "number", "oid"), mcol("Plan", "text", "plan")
 	b := mtable("Orders", oid, plan)
