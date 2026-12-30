@@ -633,7 +633,11 @@ var TableSuccess = struct {
 	RemoveFormattingDate               ResponseCode
 	RemoveFormattingCustom             ResponseCode
 	RemoveDuplicates                   ResponseCode
-	ColumnSplit                        ResponseCode
+	ColumnSplit                  	   ResponseCode
+	TableSplit                         ResponseCode
+	TableSplitPreview                  ResponseCode
+	TableMerge                         ResponseCode
+	TableMergePreview                  ResponseCode
 	MergeColumns                       ResponseCode
 	ExtractSubstring                   ResponseCode
 	ViewCreated                        ResponseCode
@@ -682,6 +686,10 @@ var TableSuccess = struct {
 	RemoveFormattingCustom:             "TBL_SUCCESS_5043",
 	RemoveDuplicates:                   "TBL_SUCCESS_5044",
 	ColumnSplit:                        "TBL_SUCCESS_5047",
+	TableSplit:                         "TBL_SUCCESS_5048",
+	TableSplitPreview:                  "TBL_SUCCESS_5049",
+	TableMerge:                         "TBL_SUCCESS_5050",
+	TableMergePreview:                  "TBL_SUCCESS_5051",
 	MergeColumns:                       "TBL_SUCCESS_5045",
 	ExtractSubstring:                   "TBL_SUCCESS_5046",
 	ViewCreated:                        "TBL_SUCCESS_5007",
@@ -936,5 +944,25 @@ var TableSuccessCodes = map[ResponseCode]MetaResponse{
 		HTTPStatus:  http.StatusOK,
 		Message:     "Column split completed successfully",
 		Description: "The selected column has been split into new columns successfully",
+	},
+	TableSuccess.TableSplit: {
+		HTTPStatus:  http.StatusOK,
+		Message:     "Table split completed successfully",
+		Description: "The chosen rows or columns have been split off into a new table",
+	},
+	TableSuccess.TableSplitPreview: {
+		HTTPStatus:  http.StatusOK,
+		Message:     "Table split preview ready",
+		Description: "What the new table would hold, with the errors and warnings of the split; nothing was written",
+	},
+	TableSuccess.TableMerge: {
+		HTTPStatus:  http.StatusOK,
+		Message:     "Tables merged successfully",
+		Description: "The tables have been merged into one table",
+	},
+	TableSuccess.TableMergePreview: {
+		HTTPStatus:  http.StatusOK,
+		Message:     "Table merge preview ready",
+		Description: "What the merged table would hold, with the errors and warnings of the merge; nothing was written",
 	},
 }
