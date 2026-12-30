@@ -6,6 +6,7 @@
 package transfer_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -61,13 +62,8 @@ func TestRowFilterDateTimePhoneUser(t *testing.T) {
 			for _, r := range transfer.FilterRecordsByConditions(rows, columns, f) {
 				got = append(got, r["id"].(int64))
 			}
-			if len(got) != len(c.want) {
+			if !slices.Equal(got, c.want) {
 				t.Fatalf("rows = %v, want %v", got, c.want)
-			}
-			for i := range got {
-				if got[i] != c.want[i] {
-					t.Fatalf("rows = %v, want %v", got, c.want)
-				}
 			}
 		})
 	}

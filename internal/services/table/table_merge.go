@@ -213,59 +213,81 @@ func (s tableManagementService) planMerge(ctx context.Context, schemaName, model
 
 // loadMergeTables reads the tables of the request and checks the request as a whole
 func (s tableManagementService) loadMergeTables(ctx context.Context, schemaName string, p *mergePlan) error {
-	req := p.req
-	if len(req.Tables) != 2 {
+	if len(p.req.Tables) != 2 {
 		p.fail("Merge works with exactly two tables.")
 		return nil
 	}
-	if !p.newTable && strings.TrimSpace(req.NewTableTitle) != "" {
-		p.fail("Choose where to merge: into a new table or into one of the tables.")
-	}
-	if req.Kind == dto.MergeKindColumns && (req.Unmatched == dto.MergeUnmatchedDrop || req.Unmatched == dto.MergeUnmatchedAll) && !p.newTable {
-		p.fail("Leaving rows out, or adding the rows of the other table, only works when merging into a new table.")
-	}
+	p.checkMergeRequest()
 	seen := map[string]bool{}
-	var baseID string
-	for _, in := range req.Tables {
+	for _, in := range p.req.Tables {
 		if seen[in.TableID] {
 			p.fail("The same table is chosen twice.")
 			continue
 		}
 		seen[in.TableID] = true
-		model, err := s.modelService.GetModelByID(ctx, schemaName, in.TableID)
-		if err != nil {
-			return app_errors.TableNotFound
-		}
-		columns, err := s.GetColumnsByModelID(ctx, schemaName, in.TableID)
+		t, err := s.loadMergeTable(ctx, schemaName, in)
 		if err != nil {
 			return err
 		}
-		t := &mergeTable{in: in, model: model}
-		for _, c := range columns {
-			if c.Deleted != nil && *c.Deleted {
-				continue
-			}
-			t.live = append(t.live, c)
-			if c.System == nil || !*c.System {
-				t.user = append(t.user, c)
-			}
+		if t.model.MM {
+			p.fail(fmt.Sprintf("“%s” only links two other tables and cannot be merged.", t.model.Title))
 		}
-		sortByOrder(t.live)
-		sortByOrder(t.user)
-		if model.MM {
-			p.fail(fmt.Sprintf("“%s” only links two other tables and cannot be merged.", model.Title))
-		}
-		if len(p.tables) > 0 && model.BaseID != p.tables[0].model.BaseID {
+		if len(p.tables) > 0 && t.model.BaseID != p.tables[0].model.BaseID {
 			p.fail("The tables are not in the same base.")
 		}
 		p.tables = append(p.tables, t)
 	}
+	p.assignMergeTables(seen)
+	return nil
+}
+
+// checkMergeRequest checks that the options of the request go together
+func (p *mergePlan) checkMergeRequest() {
+	if p.newTable {
+		return
+	}
+	req := p.req
+	if strings.TrimSpace(req.NewTableTitle) != "" {
+		p.fail("Choose where to merge: into a new table or into one of the tables.")
+	}
+	if req.Kind == dto.MergeKindColumns && (req.Unmatched == dto.MergeUnmatchedDrop || req.Unmatched == dto.MergeUnmatchedAll) {
+		p.fail("Leaving rows out, or adding the rows of the other table, only works when merging into a new table.")
+	}
+}
+
+// loadMergeTable reads one table of the request with its fields
+func (s tableManagementService) loadMergeTable(ctx context.Context, schemaName string, in dto.MergeTableInput) (*mergeTable, error) {
+	model, err := s.modelService.GetModelByID(ctx, schemaName, in.TableID)
+	if err != nil {
+		return nil, app_errors.TableNotFound
+	}
+	columns, err := s.GetColumnsByModelID(ctx, schemaName, in.TableID)
+	if err != nil {
+		return nil, err
+	}
+	t := &mergeTable{in: in, model: model}
+	for _, c := range columns {
+		if c.Deleted != nil && *c.Deleted {
+			continue
+		}
+		t.live = append(t.live, c)
+		if c.System == nil || !*c.System {
+			t.user = append(t.user, c)
+		}
+	}
+	sortByOrder(t.live)
+	sortByOrder(t.user)
+	return t, nil
+}
+
+// assignMergeTables decides which table is the base table and which ones come in; seen holds the ids of the chosen tables
+func (p *mergePlan) assignMergeTables(seen map[string]bool) {
 	if !seen[p.thisID] {
 		p.fail("This table must be one of the tables to merge.")
 	}
-	baseID = p.thisID
+	baseID := p.thisID
 	if !p.newTable {
-		baseID = req.TargetTableID
+		baseID = p.req.TargetTableID
 		if !seen[baseID] {
 			p.fail("The table to merge into must be one of the tables to merge.")
 		}
@@ -277,7 +299,6 @@ func (s tableManagementService) loadMergeTables(ctx context.Context, schemaName 
 			p.incoming = append(p.incoming, t)
 		}
 	}
-	return nil
 }
 
 // checkMergeTitle works out or checks the name of the new table
@@ -302,43 +323,43 @@ func (s tableManagementService) pickMergeColumns(p *mergePlan, t *mergeTable) {
 		return
 	}
 	isExistingBase := t == p.baseTbl && !p.newTable
-	byID := map[string]dto.ColumnResponse{}
-	for _, c := range t.user {
-		byID[c.ID.String()] = c
-	}
-	var left []string
 	if t.in.ColumnIDs == nil {
-		for _, c := range t.user {
-			if _, bad := splitUnsupportedUIDT[c.UIDT]; bad {
-				left = append(left, c.Title)
-				continue
-			}
-			t.chosen = append(t.chosen, c)
-		}
+		var left []string
+		t.chosen, left = splitRowColumns(t.user)
 		if len(left) > 0 && !isExistingBase {
 			p.warn(fmt.Sprintf("Link, lookup and formula columns (%s) of “%s” are not merged.", strings.Join(left, ", "), t.model.Title))
 		}
 	} else {
-		seen := map[string]bool{}
-		for _, id := range t.in.ColumnIDs {
-			c, ok := byID[id]
-			switch {
-			case seen[id]:
-			case !ok:
-				p.fail(fmt.Sprintf("A chosen column does not exist in “%s”.", t.model.Title))
-			default:
-				if what, bad := splitUnsupportedUIDT[c.UIDT]; bad {
-					p.fail(fmt.Sprintf("“%s” is %s and cannot be merged.", c.Title, what))
-				}
-				t.chosen = append(t.chosen, c)
-			}
-			seen[id] = true
-		}
-		sortByOrder(t.chosen)
+		p.pickAskedColumns(t)
 	}
 	if len(t.chosen) == 0 && !isExistingBase {
 		p.fail(fmt.Sprintf("Choose at least one column of “%s”.", t.model.Title))
 	}
+}
+
+// pickAskedColumns takes the fields the request names from a table
+func (p *mergePlan) pickAskedColumns(t *mergeTable) {
+	byID := map[string]dto.ColumnResponse{}
+	for _, c := range t.user {
+		byID[c.ID.String()] = c
+	}
+	seen := map[string]bool{}
+	for _, id := range t.in.ColumnIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		c, ok := byID[id]
+		if !ok {
+			p.fail(fmt.Sprintf("A chosen column does not exist in “%s”.", t.model.Title))
+			continue
+		}
+		if what, bad := splitUnsupportedUIDT[c.UIDT]; bad {
+			p.fail(fmt.Sprintf("“%s” is %s and cannot be merged.", c.Title, what))
+		}
+		t.chosen = append(t.chosen, c)
+	}
+	sortByOrder(t.chosen)
 }
 
 // readMergeRows reads the rows of a table and keeps the ones that match its filter
@@ -516,30 +537,9 @@ func (p *mergePlan) mapMergeColumns(t *mergeTable, newFields map[string]*mergeFi
 	out := map[string]*mergeField{}
 	used := map[*mergeField]string{}
 	for _, c := range t.chosen {
-		id := c.ID.String()
-		choice := t.in.ColumnMap[id]
-		var target *mergeField
-		switch {
-		case choice == dto.MergeMapSkip:
+		target := p.mergeTargetOf(c, t, used, newFields)
+		if target == nil {
 			continue
-		case choice == dto.MergeMapNew:
-			target = p.newFieldFor(c, t, newFields)
-		case choice != "":
-			target = p.fieldByKey(choice)
-			if target == nil {
-				p.fail(fmt.Sprintf("“%s” of “%s” goes to a column that does not exist.", c.Title, t.model.Title))
-				continue
-			}
-		default:
-			for _, f := range p.fields {
-				if !f.isNew && strings.EqualFold(f.title, c.Title) && mergeTypesFit(c.UIDT, f.uidt) && used[f] == "" {
-					target = f
-					break
-				}
-			}
-			if target == nil {
-				target = p.newFieldFor(c, t, newFields)
-			}
 		}
 		if !mergeTypesFit(c.UIDT, target.uidt) {
 			p.fail(fmt.Sprintf("“%s” of “%s” (%s) cannot go into “%s” (%s): the column types do not match.", c.Title, t.model.Title, c.UIDT, target.title, target.uidt))
@@ -551,9 +551,41 @@ func (p *mergePlan) mapMergeColumns(t *mergeTable, newFields map[string]*mergeFi
 		}
 		used[target] = c.Title
 		addMissingOptions(target, c)
-		out[id] = target
+		out[c.ID.String()] = target
 	}
 	return out
+}
+
+// mergeTargetOf is the result field a field goes to: the one asked for, else one of the same name, else a new one. It is
+// nil when the field is skipped or when the field asked for does not exist.
+func (p *mergePlan) mergeTargetOf(c dto.ColumnResponse, t *mergeTable, used map[*mergeField]string, newFields map[string]*mergeField) *mergeField {
+	switch choice := t.in.ColumnMap[c.ID.String()]; choice {
+	case dto.MergeMapSkip:
+		return nil
+	case dto.MergeMapNew:
+		return p.newFieldFor(c, t, newFields)
+	case "":
+		if f := p.unusedFieldLike(c, used); f != nil {
+			return f
+		}
+		return p.newFieldFor(c, t, newFields)
+	default:
+		target := p.fieldByKey(choice)
+		if target == nil {
+			p.fail(fmt.Sprintf("“%s” of “%s” goes to a column that does not exist.", c.Title, t.model.Title))
+		}
+		return target
+	}
+}
+
+// unusedFieldLike finds an existing result field with the name of c and a type that fits, that no other field goes to yet
+func (p *mergePlan) unusedFieldLike(c dto.ColumnResponse, used map[*mergeField]string) *mergeField {
+	for _, f := range p.fields {
+		if !f.isNew && strings.EqualFold(f.title, c.Title) && mergeTypesFit(c.UIDT, f.uidt) && used[f] == "" {
+			return f
+		}
+	}
+	return nil
 }
 
 // newFieldFor gives a field a new column in the result; fields of the same name and type from several tables share one
@@ -615,77 +647,57 @@ func (s tableManagementService) planMatch(p *mergePlan, b, t *mergeTable) {
 			return
 		}
 	} else {
-		for i, id := range b.ids {
-			pair := mergePair{baseID: id, hasBase: true}
-			if i < len(t.rows) {
-				pair.inc = t.rows[i]
-			}
-			raw = append(raw, pair)
-		}
-		for i := len(b.ids); i < len(t.rows); i++ {
-			raw = append(raw, mergePair{inc: t.rows[i]})
-		}
+		raw = pairByPosition(b, t)
 	}
-	// the join type: a pair that lacks a row of the other table, or of this one
 	p.pairs = nil
 	for _, pair := range raw {
-		switch {
-		case pair.hasBase && pair.inc != nil:
-		case pair.hasBase && p.req.Unmatched == dto.MergeUnmatchedDrop:
-			continue
-		case !pair.hasBase && p.req.Unmatched != dto.MergeUnmatchedAll:
-			continue
+		if p.keepsPair(pair) {
+			p.pairs = append(p.pairs, pair)
 		}
-		p.pairs = append(p.pairs, pair)
 	}
 	p.bringFields(t)
+}
+
+// pairByPosition pairs the first row of one table with the first row of the other, and so on
+func pairByPosition(b, t *mergeTable) []mergePair {
+	var raw []mergePair
+	for i, id := range b.ids {
+		pair := mergePair{baseID: id, hasBase: true}
+		if i < len(t.rows) {
+			pair.inc = t.rows[i]
+		}
+		raw = append(raw, pair)
+	}
+	for i := len(b.ids); i < len(t.rows); i++ {
+		raw = append(raw, mergePair{inc: t.rows[i]})
+	}
+	return raw
+}
+
+// keepsPair applies the join type to a pair that lacks a row of the other table, or of this one
+func (p *mergePlan) keepsPair(pair mergePair) bool {
+	if !pair.hasBase {
+		return p.req.Unmatched == dto.MergeUnmatchedAll
+	}
+	return pair.inc != nil || p.req.Unmatched != dto.MergeUnmatchedDrop
 }
 
 // pairOnColumn pairs the rows that have the same value in the two chosen columns. A base row whose value is found in
 // several rows of the other table is repeated, once for each of them (a new table only: an existing table cannot get
 // more rows). The rows of the other table that no base row found come last.
 func (p *mergePlan) pairOnColumn(b, t *mergeTable, m *dto.MergeMatch) ([]mergePair, bool) {
-	if m.BaseColumnID == "" || m.ColumnID == "" {
-		p.fail(fmt.Sprintf("Choose the columns that match the rows of “%s” with the rows of “%s”.", t.model.Title, b.model.Title))
+	bc, tc, ok := p.matchColumns(b, t, m)
+	if !ok {
 		return nil, false
 	}
-	var bc, tc *dto.ColumnResponse
-	for i := range b.user {
-		if b.user[i].ID.String() == m.BaseColumnID {
-			bc = &b.user[i]
-		}
-	}
-	for i := range t.user {
-		if t.user[i].ID.String() == m.ColumnID {
-			tc = &t.user[i]
-		}
-	}
-	if bc == nil || tc == nil {
-		p.fail("A column chosen to match the rows does not exist.")
-		return nil, false
-	}
-	for _, c := range []*dto.ColumnResponse{bc, tc} {
-		if what, bad := splitUnsupportedUIDT[c.UIDT]; bad {
-			p.fail(fmt.Sprintf("“%s” is %s and cannot be used to match rows.", c.Title, what))
-			return nil, false
-		}
-	}
-	if !mergeTypesFit(tc.UIDT, bc.UIDT) {
-		p.fail(fmt.Sprintf("“%s” (%s) and “%s” (%s) cannot be matched: the column types are different.", bc.Title, bc.UIDT, tc.Title, tc.UIDT))
-		return nil, false
-	}
-	byKey := map[string][]int{}
-	for i, r := range t.rows {
-		if k := mergeKey(r[tc.ColumnName]); k != "" {
-			byKey[k] = append(byKey[k], i)
-		}
-	}
+	byKey := rowsByMergeKey(t.rows, tc.ColumnName)
 	used := map[int]bool{}
 	var raw []mergePair
 	for i, id := range b.ids {
 		k := mergeKey(b.rows[i][bc.ColumnName])
+		// an empty value is never in byKey, so it has no hits
 		hits := byKey[k]
-		if k == "" || len(hits) == 0 {
+		if len(hits) == 0 {
 			raw = append(raw, mergePair{baseID: id, hasBase: true})
 			continue
 		}
@@ -704,6 +716,51 @@ func (p *mergePlan) pairOnColumn(b, t *mergeTable, m *dto.MergeMatch) ([]mergePa
 		}
 	}
 	return raw, true
+}
+
+// matchColumns finds the two columns the rows are matched on and checks that they can be compared
+func (p *mergePlan) matchColumns(b, t *mergeTable, m *dto.MergeMatch) (bc, tc *dto.ColumnResponse, ok bool) {
+	if m.BaseColumnID == "" || m.ColumnID == "" {
+		p.fail(fmt.Sprintf("Choose the columns that match the rows of “%s” with the rows of “%s”.", t.model.Title, b.model.Title))
+		return nil, nil, false
+	}
+	bc, tc = b.userColumn(m.BaseColumnID), t.userColumn(m.ColumnID)
+	if bc == nil || tc == nil {
+		p.fail("A column chosen to match the rows does not exist.")
+		return nil, nil, false
+	}
+	for _, c := range []*dto.ColumnResponse{bc, tc} {
+		if what, bad := splitUnsupportedUIDT[c.UIDT]; bad {
+			p.fail(fmt.Sprintf("“%s” is %s and cannot be used to match rows.", c.Title, what))
+			return nil, nil, false
+		}
+	}
+	if !mergeTypesFit(tc.UIDT, bc.UIDT) {
+		p.fail(fmt.Sprintf("“%s” (%s) and “%s” (%s) cannot be matched: the column types are different.", bc.Title, bc.UIDT, tc.Title, tc.UIDT))
+		return nil, nil, false
+	}
+	return bc, tc, true
+}
+
+// userColumn finds a field of the table that is not a system field, nil when there is none with that id
+func (t *mergeTable) userColumn(id string) *dto.ColumnResponse {
+	for i := range t.user {
+		if t.user[i].ID.String() == id {
+			return &t.user[i]
+		}
+	}
+	return nil
+}
+
+// rowsByMergeKey holds, for each value of a column, the positions of the rows that have it; empty values are left out
+func rowsByMergeKey(rows []map[string]interface{}, columnName string) map[string][]int {
+	byKey := map[string][]int{}
+	for i, r := range rows {
+		if k := mergeKey(r[columnName]); k != "" {
+			byKey[k] = append(byKey[k], i)
+		}
+	}
+	return byKey
 }
 
 // bringFields adds the chosen columns of t as new fields of the result
@@ -735,43 +792,63 @@ func (s tableManagementService) planMergeDelete(ctx context.Context, schemaName 
 		return nil
 	}
 	for _, t := range p.deletableTables() {
-		gone := map[string]bool{}
-		var titles []string
-		for _, c := range t.chosen {
-			if _, ok := p.brought[t][c.ID.String()]; ok {
-				gone[strings.ToLower(c.Title)] = true
-				titles = append(titles, c.Title)
-				if len(t.user) > 0 && c.ID == t.user[0].ID {
-					p.fail(fmt.Sprintf("“%s” is the display column of “%s” and cannot be deleted from it. Do not bring it, or keep the data.", c.Title, t.model.Title))
-				}
-			}
-		}
-		if len(gone) >= len(t.user) {
-			p.fail(fmt.Sprintf("At least one column must stay in “%s”.", t.model.Title))
-		}
-		keyCols, err := s.primaryKeyColumns(ctx, schemaName, t.model.Alias)
-		if err != nil {
+		if err := s.planColumnsDelete(ctx, schemaName, p, t); err != nil {
 			return err
 		}
-		for _, c := range t.chosen {
-			if gone[strings.ToLower(c.Title)] && slices.Contains(keyCols, c.ColumnName) {
-				p.fail(fmt.Sprintf("“%s” is part of the primary key of “%s”. Remove it from the key first.", c.Title, t.model.Title))
-			}
-		}
-		for _, c := range t.user {
-			if c.UIDT != uidtFormula || gone[strings.ToLower(c.Title)] {
-				continue
-			}
-			for _, ref := range formulaRefs(c) {
-				if gone[strings.ToLower(ref)] {
-					p.fail(fmt.Sprintf("The formula “%s” in “%s” uses “%s”, which would be deleted from it. Keep the data, or do not bring “%s”.", c.Title, t.model.Title, ref, ref))
-					break
-				}
-			}
-		}
-		p.warn(fmt.Sprintf("All data of the columns (%s) will be deleted from “%s”.", strings.Join(titles, ", "), t.model.Title))
 	}
 	return nil
+}
+
+// planColumnsDelete checks that the columns brought from a table can be deleted from it
+func (s tableManagementService) planColumnsDelete(ctx context.Context, schemaName string, p *mergePlan, t *mergeTable) error {
+	gone, titles := p.columnsGoneFrom(t)
+	if len(gone) >= len(t.user) {
+		p.fail(fmt.Sprintf("At least one column must stay in “%s”.", t.model.Title))
+	}
+	keyCols, err := s.primaryKeyColumns(ctx, schemaName, t.model.Alias)
+	if err != nil {
+		return err
+	}
+	for _, c := range t.chosen {
+		if gone[strings.ToLower(c.Title)] && slices.Contains(keyCols, c.ColumnName) {
+			p.fail(fmt.Sprintf("“%s” is part of the primary key of “%s”. Remove it from the key first.", c.Title, t.model.Title))
+		}
+	}
+	p.checkFormulasKept(t, gone)
+	p.warn(fmt.Sprintf("All data of the columns (%s) will be deleted from “%s”.", strings.Join(titles, ", "), t.model.Title))
+	return nil
+}
+
+// columnsGoneFrom are the columns that would be deleted from a table: their titles in lower case, and as they are written.
+// The display column cannot be one of them.
+func (p *mergePlan) columnsGoneFrom(t *mergeTable) (gone map[string]bool, titles []string) {
+	gone = map[string]bool{}
+	for _, c := range t.chosen {
+		if _, ok := p.brought[t][c.ID.String()]; !ok {
+			continue
+		}
+		gone[strings.ToLower(c.Title)] = true
+		titles = append(titles, c.Title)
+		if len(t.user) > 0 && c.ID == t.user[0].ID {
+			p.fail(fmt.Sprintf("“%s” is the display column of “%s” and cannot be deleted from it. Do not bring it, or keep the data.", c.Title, t.model.Title))
+		}
+	}
+	return gone, titles
+}
+
+// checkFormulasKept fails a merge that would leave a formula in a table without a field it uses
+func (p *mergePlan) checkFormulasKept(t *mergeTable, gone map[string]bool) {
+	for _, c := range t.user {
+		if c.UIDT != uidtFormula || gone[strings.ToLower(c.Title)] {
+			continue
+		}
+		for _, ref := range formulaRefs(c) {
+			if gone[strings.ToLower(ref)] {
+				p.fail(fmt.Sprintf("The formula “%s” in “%s” uses “%s”, which would be deleted from it. Keep the data, or do not bring “%s”.", c.Title, t.model.Title, ref, ref))
+				break
+			}
+		}
+	}
 }
 
 func pluralTables(n int) string {
@@ -834,24 +911,33 @@ func (p *mergePlan) sample(res *dto.MergePreviewResult) {
 		from := p.incoming[0].model.Title
 		if pair.hasBase {
 			from = p.baseTbl.model.Title
-			r := p.baseTbl.rows[idx[pair.baseID]]
-			for _, f := range p.fields {
-				if !f.isNew {
-					row[f.key] = r[p.baseColumnName(f.key)]
-				}
-			}
+			p.sampleBaseValues(row, p.baseTbl.rows[idx[pair.baseID]])
 		}
 		if pair.inc != nil {
-			for _, t := range p.incoming {
-				for _, c := range t.chosen {
-					if f, isBrought := p.brought[t][c.ID.String()]; isBrought {
-						row[f.key] = pair.inc[c.ColumnName]
-					}
-				}
-			}
+			p.sampleBroughtValues(row, pair.inc)
 		}
 		if !add(row, from) {
 			return
+		}
+	}
+}
+
+// sampleBaseValues puts the values of a row of the base table in a preview row
+func (p *mergePlan) sampleBaseValues(row, base map[string]interface{}) {
+	for _, f := range p.fields {
+		if !f.isNew {
+			row[f.key] = base[p.baseColumnName(f.key)]
+		}
+	}
+}
+
+// sampleBroughtValues puts the brought values of a row of the other table in a preview row
+func (p *mergePlan) sampleBroughtValues(row, inc map[string]interface{}) {
+	for _, t := range p.incoming {
+		for _, c := range t.chosen {
+			if f, isBrought := p.brought[t][c.ID.String()]; isBrought {
+				row[f.key] = inc[c.ColumnName]
+			}
 		}
 	}
 }
@@ -876,89 +962,129 @@ func (s tableManagementService) countRows(schemaName, alias string) (int, error)
 // prepareMergeTarget makes the new table, or adds the new fields to the existing one. It returns the target and a
 // function that undoes it.
 func (s tableManagementService) prepareMergeTarget(ctx context.Context, schemaName, userID string, p *mergePlan) (dto.TableResponse, func(), error) {
-	b := p.baseTbl
-	var target dto.TableResponse
-	var added []string
-	var maxIDBefore int64
-	undo := func() {}
-	order := 1.0
+	open := s.openMergeTarget
 	if p.newTable {
-		o := 0.0
-		if b.model.OrderIndex != nil {
-			o = *b.model.OrderIndex + 0.5
-		}
-		// The rows were read since the name was checked, so the names in use are read again
-		title, problem, err := s.resolveNewTableTitle(ctx, schemaName, b.model, p.req.NewTableTitle, newTableWordMerge)
-		if err != nil {
-			return dto.TableResponse{}, nil, err
-		}
-		if problem != "" {
-			return dto.TableResponse{}, nil, &dto.MergeTablesError{Problems: []string{problem}}
-		}
-		t, err := s.CreateTableWithDefaultsImport(ctx, dto.CreateTableRequest{
-			BaseID: b.model.BaseID.String(), WorkspaceID: b.model.WorkspaceID.String(), Title: title,
-			Description: descriptionOf(b.model), OrderIndex: o, CreatedBy: userID,
-		}, schemaName)
-		if err != nil {
-			return dto.TableResponse{}, nil, err
-		}
-		target = t
-		undo = func() {
-			if err := s.DeleteTable(ctx, schemaName, target.Model.ID.String()); err != nil {
-				logger.Get().Error().Err(err).Msg("Could not remove the new table of a failed merge")
-			}
-		}
-	} else {
-		t, err := s.GetTableByID(ctx, b.model.ID.String(), schemaName)
-		if err != nil {
-			return dto.TableResponse{}, nil, err
-		}
-		target = t
-		_ = s.repo.DB.QueryRow("SELECT COALESCE(MAX(id), 0) FROM " + formatQualifiedTable(schemaName, b.model.Alias)).Scan(&maxIDBefore)
-		for _, c := range b.user {
-			if c.OrderIndex != nil && *c.OrderIndex >= order {
-				order = *c.OrderIndex + 1
-			}
-		}
-		undo = func() {
-			if p.req.Kind == dto.MergeKindRows {
-				q := fmt.Sprintf("DELETE FROM %s WHERE \"id\" > %d", formatQualifiedTable(schemaName, b.model.Alias), maxIDBefore)
-				if _, err := s.repo.DB.Exec(q); err != nil {
-					logger.Get().Error().Err(err).Msg("Could not remove the added rows of a failed merge")
-				}
-			}
-			for _, id := range added {
-				if err := s.DeleteColumn(ctx, schemaName, id); err != nil {
-					logger.Get().Error().Err(err).Msg("Could not remove the added column of a failed merge")
-				}
-			}
+		open = s.createMergeTarget
+	}
+	mt, err := open(ctx, schemaName, userID, p)
+	if err != nil {
+		return dto.TableResponse{}, nil, err
+	}
+	if err := s.addMergeFields(ctx, schemaName, userID, p, mt); err != nil {
+		mt.undo()
+		return dto.TableResponse{}, nil, err
+	}
+	return mt.table, mt.undo, nil
+}
+
+// mergeTarget is the table a merge writes to
+type mergeTarget struct {
+	table dto.TableResponse
+	// order is the place of the next new field
+	order float64
+	// added are the ids of the fields that were added
+	added []string
+	undo  func()
+}
+
+// createMergeTarget makes the new table, without the merged fields; undoing it deletes the table
+func (s tableManagementService) createMergeTarget(ctx context.Context, schemaName, userID string, p *mergePlan) (*mergeTarget, error) {
+	b := p.baseTbl
+	o := 0.0
+	if b.model.OrderIndex != nil {
+		o = *b.model.OrderIndex + 0.5
+	}
+	// The rows were read since the name was checked, so the names in use are read again
+	title, problem, err := s.resolveNewTableTitle(ctx, schemaName, b.model, p.req.NewTableTitle, newTableWordMerge)
+	if err != nil {
+		return nil, err
+	}
+	if problem != "" {
+		return nil, &dto.MergeTablesError{Problems: []string{problem}}
+	}
+	table, err := s.CreateTableWithDefaultsImport(ctx, dto.CreateTableRequest{
+		BaseID: b.model.BaseID.String(), WorkspaceID: b.model.WorkspaceID.String(), Title: title,
+		Description: descriptionOf(b.model), OrderIndex: o, CreatedBy: userID,
+	}, schemaName)
+	if err != nil {
+		return nil, err
+	}
+	undo := func() {
+		if err := s.DeleteTable(ctx, schemaName, table.Model.ID.String()); err != nil {
+			logger.Get().Error().Err(err).Msg("Could not remove the new table of a failed merge")
 		}
 	}
+	return &mergeTarget{table: table, order: 1, undo: undo}, nil
+}
+
+// openMergeTarget reads the existing table that is merged into; undoing it takes out the added rows and fields
+func (s tableManagementService) openMergeTarget(ctx context.Context, schemaName, _ string, p *mergePlan) (*mergeTarget, error) {
+	b := p.baseTbl
+	table, err := s.GetTableByID(ctx, b.model.ID.String(), schemaName)
+	if err != nil {
+		return nil, err
+	}
+	mt := &mergeTarget{table: table, order: 1}
+	var maxIDBefore int64
+	_ = s.repo.DB.QueryRow("SELECT COALESCE(MAX(id), 0) FROM " + formatQualifiedTable(schemaName, b.model.Alias)).Scan(&maxIDBefore)
+	for _, c := range b.user {
+		if c.OrderIndex != nil && *c.OrderIndex >= mt.order {
+			mt.order = *c.OrderIndex + 1
+		}
+	}
+	mt.undo = func() { s.undoMergeInto(ctx, schemaName, p, mt.added, maxIDBefore) }
+	return mt, nil
+}
+
+// undoMergeInto takes the rows after maxIDBefore (a rows merge) and the added fields out of an existing table
+func (s tableManagementService) undoMergeInto(ctx context.Context, schemaName string, p *mergePlan, added []string, maxIDBefore int64) {
+	if p.req.Kind == dto.MergeKindRows {
+		q := fmt.Sprintf("DELETE FROM %s WHERE \"id\" > %d", formatQualifiedTable(schemaName, p.baseTbl.model.Alias), maxIDBefore)
+		if _, err := s.repo.DB.Exec(q); err != nil {
+			logger.Get().Error().Err(err).Msg("Could not remove the added rows of a failed merge")
+		}
+	}
+	for _, id := range added {
+		if err := s.DeleteColumn(ctx, schemaName, id); err != nil {
+			logger.Get().Error().Err(err).Msg("Could not remove the added column of a failed merge")
+		}
+	}
+}
+
+// addMergeFields adds the new fields to the target, and the new select options to its existing fields
+func (s tableManagementService) addMergeFields(ctx context.Context, schemaName, userID string, p *mergePlan, mt *mergeTarget) error {
 	for _, f := range p.fields {
 		if f.column != nil {
-			if f.optionsAdded {
-				meta := f.meta
-				if _, err := s.UpdateColumn(ctx, schemaName, f.column.ID.String(), dto.ColumnUpdate{Meta: &meta, UpdatedBy: userID}); err != nil {
-					undo()
-					return dto.TableResponse{}, nil, fmt.Errorf("add the new options to %q: %w", f.title, err)
-				}
+			if err := s.saveAddedOptions(ctx, schemaName, userID, f); err != nil {
+				return err
 			}
 			continue
 		}
 		col, err := s.AddColumn(ctx, schemaName, dto.AddColumnRequest{
-			ModelID: target.Model.ID, BaseID: target.Model.BaseID, Title: f.title, Description: f.desc, UIDT: f.uidt, Meta: f.meta,
-			OrderIndex: helpers.Float64Ptr(order), Virtual: helpers.BoolPtr(false), System: helpers.BoolPtr(false), CreatedBy: userID,
+			ModelID: mt.table.Model.ID, BaseID: mt.table.Model.BaseID, Title: f.title, Description: f.desc, UIDT: f.uidt, Meta: f.meta,
+			OrderIndex: helpers.Float64Ptr(mt.order), Virtual: helpers.BoolPtr(false), System: helpers.BoolPtr(false), CreatedBy: userID,
 		})
 		if err != nil {
-			undo()
-			return dto.TableResponse{}, nil, fmt.Errorf("create the column %q: %w", f.title, err)
+			return fmt.Errorf("create the column %q: %w", f.title, err)
 		}
-		order++
+		mt.order++
 		f.columnName = col.ColumnName
-		added = append(added, col.ID.String())
-		target.Columns = append(target.Columns, col)
+		mt.added = append(mt.added, col.ID.String())
+		mt.table.Columns = append(mt.table.Columns, col)
 	}
-	return target, undo, nil
+	return nil
+}
+
+// saveAddedOptions saves the select options that were added to an existing field, if any
+func (s tableManagementService) saveAddedOptions(ctx context.Context, schemaName, userID string, f *mergeField) error {
+	if !f.optionsAdded {
+		return nil
+	}
+	meta := f.meta
+	if _, err := s.UpdateColumn(ctx, schemaName, f.column.ID.String(), dto.ColumnUpdate{Meta: &meta, UpdatedBy: userID}); err != nil {
+		return fmt.Errorf("add the new options to %q: %w", f.title, err)
+	}
+	return nil
 }
 
 // created_by / last_modified_by are copied. The two times are set to "now" in the order the rows are copied: the table view
@@ -1042,70 +1168,85 @@ func (s tableManagementService) copyMergedRows(_ context.Context, schemaName str
 }
 
 func (s tableManagementService) copyMergedColumns(_ context.Context, schemaName string, p *mergePlan, target dto.TableResponse) error {
-	b := p.baseTbl
-	dst := formatQualifiedTable(schemaName, target.Model.Alias)
-	t := p.incoming[0]
-	src := formatQualifiedTable(schemaName, t.model.Alias)
 	if p.newTable {
-		// one INSERT per batch: every pair is a line of VALUES that is joined with its row of each table
-		var to, from []string
-		sysFrom, sysTo := systemPairs(b.live, target)
-		for i, f := range sysFrom {
-			to = append(to, sysTo[i])
-			if strings.HasPrefix(f, `"`) {
-				f = "b." + f
-			}
-			from = append(from, f)
-		}
-		for _, c := range b.chosen {
-			if f := p.fieldByKey(c.ID.String()); f != nil {
-				from, to = append(from, "b."+quoteIdentifier(c.ColumnName)), append(to, quoteIdentifier(f.columnName))
-			}
-		}
-		for _, c := range t.chosen {
-			if f, ok := p.brought[t][c.ID.String()]; ok {
-				from, to = append(from, "i."+quoteIdentifier(c.ColumnName)), append(to, quoteIdentifier(f.columnName))
-			}
-		}
-		bsrc := formatQualifiedTable(schemaName, b.model.Alias)
-		for start := 0; start < len(p.pairs); start += splitBatchSize {
-			end := min(start+splitBatchSize, len(p.pairs))
-			lines := make([]string, 0, end-start)
-			for n, pair := range p.pairs[start:end] {
-				bid, iid := "NULL", "NULL"
-				if pair.hasBase {
-					bid = fmt.Sprint(pair.baseID)
-				}
-				if pair.inc != nil {
-					if rid, ok := toInt64(pair.inc["id"]); ok {
-						iid = fmt.Sprint(rid)
-					}
-				}
-				lines = append(lines, fmt.Sprintf("(%d,%s::bigint,%s::bigint)", n, bid, iid))
-			}
-			q := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM (VALUES %s) AS m(n, bid, iid) LEFT JOIN %s b ON b.\"id\" = m.bid LEFT JOIN %s i ON i.\"id\" = m.iid ORDER BY m.n",
-				dst, strings.Join(to, ", "), strings.Join(from, ", "), strings.Join(lines, ","), bsrc, src)
-			if _, err := s.repo.DB.Exec(q); err != nil {
-				return mergeInsertError(err, t.model.Title)
-			}
-		}
-		return nil
+		return s.insertMergedPairs(schemaName, p, target)
 	}
-	// into an existing table: its rows stay, the brought fields are filled from the partner row
+	return s.fillBroughtColumns(schemaName, p, target)
+}
+
+// insertMergedPairs fills a new table, one INSERT per batch: every pair is a line of VALUES that is joined with its row of
+// each table
+func (s tableManagementService) insertMergedPairs(schemaName string, p *mergePlan, target dto.TableResponse) error {
+	t := p.incoming[0]
+	dst := formatQualifiedTable(schemaName, target.Model.Alias)
+	src := formatQualifiedTable(schemaName, t.model.Alias)
+	bsrc := formatQualifiedTable(schemaName, p.baseTbl.model.Alias)
+	from, to := p.pairColumns(t, target)
+	for start := 0; start < len(p.pairs); start += splitBatchSize {
+		end := min(start+splitBatchSize, len(p.pairs))
+		q := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM (VALUES %s) AS m(n, bid, iid) LEFT JOIN %s b ON b.\"id\" = m.bid LEFT JOIN %s i ON i.\"id\" = m.iid ORDER BY m.n",
+			dst, strings.Join(to, ", "), strings.Join(from, ", "), strings.Join(pairLines(p.pairs[start:end]), ","), bsrc, src)
+		if _, err := s.repo.DB.Exec(q); err != nil {
+			return mergeInsertError(err, t.model.Title)
+		}
+	}
+	return nil
+}
+
+// pairColumns are the values a pair gives to a new table ("b" is the base table, "i" the other one) and the columns they
+// go to
+func (p *mergePlan) pairColumns(t *mergeTable, target dto.TableResponse) (from, to []string) {
+	b := p.baseTbl
+	sysFrom, sysTo := systemPairs(b.live, target)
+	for i, f := range sysFrom {
+		if strings.HasPrefix(f, `"`) {
+			f = "b." + f
+		}
+		from, to = append(from, f), append(to, sysTo[i])
+	}
+	for _, c := range b.chosen {
+		if f := p.fieldByKey(c.ID.String()); f != nil {
+			from, to = append(from, "b."+quoteIdentifier(c.ColumnName)), append(to, quoteIdentifier(f.columnName))
+		}
+	}
+	for _, c := range t.chosen {
+		if f, ok := p.brought[t][c.ID.String()]; ok {
+			from, to = append(from, "i."+quoteIdentifier(c.ColumnName)), append(to, quoteIdentifier(f.columnName))
+		}
+	}
+	return from, to
+}
+
+// pairLines writes pairs as lines of VALUES: the position, the id of the base row and the id of the other row
+func pairLines(pairs []mergePair) []string {
+	lines := make([]string, 0, len(pairs))
+	for n, pair := range pairs {
+		bid, iid := "NULL", "NULL"
+		if pair.hasBase {
+			bid = fmt.Sprint(pair.baseID)
+		}
+		if pair.inc != nil {
+			if rid, ok := toInt64(pair.inc["id"]); ok {
+				iid = fmt.Sprint(rid)
+			}
+		}
+		lines = append(lines, fmt.Sprintf("(%d,%s::bigint,%s::bigint)", n, bid, iid))
+	}
+	return lines
+}
+
+// fillBroughtColumns merges into an existing table: its rows stay, the brought fields are filled from the partner row
+func (s tableManagementService) fillBroughtColumns(schemaName string, p *mergePlan, target dto.TableResponse) error {
+	t := p.incoming[0]
+	dst := formatQualifiedTable(schemaName, target.Model.Alias)
+	src := formatQualifiedTable(schemaName, t.model.Alias)
 	var set []string
 	for _, c := range t.chosen {
 		if f, ok := p.brought[t][c.ID.String()]; ok {
 			set = append(set, fmt.Sprintf("%s = i.%s", quoteIdentifier(f.columnName), quoteIdentifier(c.ColumnName)))
 		}
 	}
-	var pairs []string
-	for _, pair := range p.pairs {
-		if pair.hasBase && pair.inc != nil {
-			if rid, ok := toInt64(pair.inc["id"]); ok {
-				pairs = append(pairs, fmt.Sprintf("(%d,%d)", pair.baseID, rid))
-			}
-		}
-	}
+	pairs := fullPairLines(p.pairs)
 	for start := 0; start < len(pairs); start += splitBatchSize {
 		end := min(start+splitBatchSize, len(pairs))
 		q := fmt.Sprintf("UPDATE %s t SET %s FROM %s i, (VALUES %s) AS m(bid, iid) WHERE t.\"id\" = m.bid AND i.\"id\" = m.iid",
@@ -1115,6 +1256,20 @@ func (s tableManagementService) copyMergedColumns(_ context.Context, schemaName 
 		}
 	}
 	return nil
+}
+
+// fullPairLines writes the pairs that have a row of both tables as lines of VALUES: the two ids
+func fullPairLines(pairs []mergePair) []string {
+	var lines []string
+	for _, pair := range pairs {
+		if !pair.hasBase || pair.inc == nil {
+			continue
+		}
+		if rid, ok := toInt64(pair.inc["id"]); ok {
+			lines = append(lines, fmt.Sprintf("(%d,%d)", pair.baseID, rid))
+		}
+	}
+	return lines
 }
 
 // deleteMergedData deletes what was merged from the tables it came from
@@ -1172,38 +1327,31 @@ func fairShares(sizes []int, total int) []int {
 // sampleRowsMerge puts rows of every merged table in the preview: a rows merge shows its rows one table after the other,
 // and the rows that are added would never be reached if the first table alone filled the sample
 func (p *mergePlan) sampleRowsMerge(add func(map[string]interface{}, string) bool) {
-	type source struct {
-		t   *mergeTable
-		row func(r map[string]interface{}) map[string]interface{}
-	}
-	b := p.baseTbl
-	sources := []source{{b, func(r map[string]interface{}) map[string]interface{} {
-		row := map[string]interface{}{}
-		for _, c := range b.chosen {
-			row[c.ID.String()] = r[c.ColumnName]
-		}
-		return row
-	}}}
-	for _, t := range p.incoming {
-		sources = append(sources, source{t, func(r map[string]interface{}) map[string]interface{} {
-			row := map[string]interface{}{}
-			for _, c := range t.chosen {
-				if f, ok := p.rowsMap[t][c.ID.String()]; ok {
-					row[f.key] = r[c.ColumnName]
-				}
-			}
-			return row
-		}})
-	}
-	sizes := make([]int, len(sources))
-	for i, src := range sources {
-		sizes[i] = len(src.t.rows)
+	tables := append([]*mergeTable{p.baseTbl}, p.incoming...)
+	sizes := make([]int, len(tables))
+	for i, t := range tables {
+		sizes[i] = len(t.rows)
 	}
 	for i, n := range fairShares(sizes, mergeSampleRows) {
-		for _, r := range sources[i].t.rows[:n] {
-			if !add(sources[i].row(r), sources[i].t.model.Title) {
+		t := tables[i]
+		for _, r := range t.rows[:n] {
+			if !add(p.sampleRowOf(t, r), t.model.Title) {
 				return
 			}
 		}
 	}
+}
+
+// sampleRowOf is a row of a merged table as the preview of a rows merge shows it: its values by the key of the result field
+func (p *mergePlan) sampleRowOf(t *mergeTable, r map[string]interface{}) map[string]interface{} {
+	row := map[string]interface{}{}
+	for _, c := range t.chosen {
+		id := c.ID.String()
+		if t == p.baseTbl {
+			row[id] = r[c.ColumnName]
+		} else if f, ok := p.rowsMap[t][id]; ok {
+			row[f.key] = r[c.ColumnName]
+		}
+	}
+	return row
 }

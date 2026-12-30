@@ -24,13 +24,13 @@ type TableManagementService interface {
 	GetModelByWorkspaceID(ctx context.Context, schemaName string, workspaceID string) ([]dto.TableResponse, error)
 	DeleteTable(ctx context.Context, schemaName string, modelID string) error
 	// PreviewSplitTable is the dry run of SplitTable: what the new table would hold, and what stops or worries the split
-	PreviewSplitTable(ctx context.Context, schemaName string, modelID string, req dto.SplitTableRequest) (dto.SplitPreviewResponse, error)
+	PreviewSplitTable(ctx context.Context, schemaName, modelID string, req dto.SplitTableRequest) (dto.SplitPreviewResponse, error)
 	// SplitTable splits rows or columns off a table into a new table and takes them out of the source
-	SplitTable(ctx context.Context, schemaName string, modelID string, userID string, req dto.SplitTableRequest) (dto.SplitTableResponse, error)
+	SplitTable(ctx context.Context, schemaName, modelID, userID string, req dto.SplitTableRequest) (dto.SplitTableResponse, error)
 	// PreviewMergeTables is the dry run of MergeTables: what the target would hold, and what stops or worries the merge
-	PreviewMergeTables(ctx context.Context, schemaName string, modelID string, req dto.MergeTablesRequest) (dto.MergePreviewResponse, error)
+	PreviewMergeTables(ctx context.Context, schemaName, modelID string, req dto.MergeTablesRequest) (dto.MergePreviewResponse, error)
 	// MergeTables merges tables, by rows or by columns, into a new table or into one of them
-	MergeTables(ctx context.Context, schemaName string, modelID string, userID string, req dto.MergeTablesRequest) (dto.MergeTablesResponse, error)
+	MergeTables(ctx context.Context, schemaName, modelID, userID string, req dto.MergeTablesRequest) (dto.MergeTablesResponse, error)
 
 	// column operations
 	AddColumn(ctx context.Context, schemaName string, columnData dto.AddColumnRequest) (dto.ColumnResponse, error)
