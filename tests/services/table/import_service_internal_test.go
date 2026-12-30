@@ -756,3 +756,19 @@ func TestImportServicePrepareImportData_Delimiters(t *testing.T) {
 		})
 	}
 }
+
+func (s importTableServiceStub) PreviewSplitTable(ctx context.Context, schemaName, modelID string, req dto.SplitTableRequest) (dto.SplitPreviewResponse, error) {
+	return dto.SplitPreviewResponse{}, nil
+}
+
+func (s importTableServiceStub) SplitTable(ctx context.Context, schemaName, modelID, userID string, req dto.SplitTableRequest) (dto.SplitTableResponse, error) {
+	return dto.SplitTableResponse{}, nil
+}
+
+func (s importTableServiceStub) PreviewMergeTables(ctx context.Context, schemaName, modelID string, req dto.MergeTablesRequest) (dto.MergePreviewResponse, error) {
+	return dto.MergePreviewResponse{}, nil
+}
+
+func (s importTableServiceStub) MergeTables(ctx context.Context, schemaName, modelID, userID string, req dto.MergeTablesRequest) (dto.MergeTablesResponse, error) {
+	return dto.MergeTablesResponse{}, nil
+}

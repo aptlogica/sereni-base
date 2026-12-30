@@ -546,3 +546,19 @@ func (s *StubRBACManagementService) GetUnusedRoles(ctx context.Context, schemaNa
 func (s *StubRBACManagementService) ProcessUserMemberships(ctx context.Context, schema string, userID string, assignedBy string, memberships []dto.MembershipRequest) (interface{}, error) {
 	return nil, nil
 }
+
+func (s *StubTableManagementService) PreviewSplitTable(ctx context.Context, schemaName, modelID string, req dto.SplitTableRequest) (dto.SplitPreviewResponse, error) {
+	return dto.SplitPreviewResponse{}, nil
+}
+
+func (s *StubTableManagementService) SplitTable(ctx context.Context, schemaName, modelID, userID string, req dto.SplitTableRequest) (dto.SplitTableResponse, error) {
+	return dto.SplitTableResponse{}, nil
+}
+
+func (s *StubTableManagementService) PreviewMergeTables(ctx context.Context, schemaName, modelID string, req dto.MergeTablesRequest) (dto.MergePreviewResponse, error) {
+	return dto.MergePreviewResponse{}, nil
+}
+
+func (s *StubTableManagementService) MergeTables(ctx context.Context, schemaName, modelID, userID string, req dto.MergeTablesRequest) (dto.MergeTablesResponse, error) {
+	return dto.MergeTablesResponse{}, nil
+}

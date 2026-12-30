@@ -716,6 +716,10 @@ func toTime(v interface{}) (time.Time, bool) {
 	if v == nil {
 		return time.Time{}, false
 	}
+	// the rows of a split or a merge are read straight from the table, where a date is a time and not a text
+	if t, ok := v.(time.Time); ok {
+		return t, true
+	}
 	s := strings.TrimSpace(textValue(v))
 	for _, layout := range dateLayouts {
 		if t, err := time.Parse(layout, s); err == nil {
