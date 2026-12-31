@@ -145,7 +145,7 @@ services:
     image: rustfs/rustfs:latest
     ports:
       - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001"
-      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9000}:9000"
+      - "127.0.0.1:${RUSTFS_API_PORT:-9000}:9000"
     environment:
       RUSTFS_VOLUMES: /data/rustfs{0..3}
       RUSTFS_UNSAFE_BYPASS_DISK_CHECK: true
