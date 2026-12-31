@@ -1202,6 +1202,62 @@ func (m missingField) Field() string { return m.field }
 
 func (m missingField) Tag() string { return m.tag }
 
+// rowDuplicator is implemented by table services that can copy a record inside the database
+type rowDuplicator interface {
+	DuplicateRow(ctx context.Context, schemaName string, req dto.DuplicateRowRequest) (dto.RecordResponse, error)
+}
+
+// @Summary      Duplicate a row
+// @Description  Adds a copy of the record to its table. Id, primary key, unique key and link fields are not copied. values (column ID -> value) replaces copied values and must hold every field of a custom primary key.
+// @Tags         Admin Table Column
+// @Accept       json
+// @Produce      json
+// @Param        X-Request-ID  header  string  false  "Optional client-generated request trace ID"
+// @Param        request  body      dto.DuplicateRowRequest  true  "Model ID, row ID and optional values"
+// @Success      201      {object}  dto.RecordResponse       "The new record"
+// @Failure      400      {object}  models.ErrorResponse     "Bad Request — invalid payload or a key field is missing"
+// @Failure      401      {object}  models.ErrorResponse     "Unauthorized"
+// @Failure      403      {object}  models.ErrorResponse     "Forbidden"
+// @Failure      404      {object}  models.ErrorResponse     "Not Found — record missing"
+// @Failure      409      {object}  models.ErrorResponse     "Conflict — the primary key is already used"
+// @Failure      500      {object}  models.ErrorResponse     "Internal Server Error"
+// @Security     BearerAuth
+// @Router       /row/duplicate [post]
+func (h *TableHandler) DuplicateRow(c *gin.Context) {
+	var req dto.DuplicateRowRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		if ve, ok := err.(validator.ValidationErrors); ok {
+			response.SendError(c, validators.DeleteRowDataRequestValidationError(ve[0]))
+			return
+		}
+		response.CheckAndSendError(c, err)
+		return
+	}
+	rowID, ok := dto.RecordID(req.RowId)
+	if !ok {
+		response.SendError(c, responseConst.TableError.RowIdInvalid)
+		return
+	}
+	req.RowId = rowID
+	duplicator, ok := h.tableManagementService.(rowDuplicator)
+	if !ok {
+		response.CheckAndSendError(c, errors.New("table service does not support DuplicateRow"))
+		return
+	}
+
+	schemaNameVal, _ := c.Get("schema")
+	schemaName, _ := schemaNameVal.(string)
+	userIdVal, _ := c.Get("user_id")
+	req.CreatedBy, _ = userIdVal.(string)
+
+	record, err := duplicator.DuplicateRow(c, schemaName, req)
+	if err != nil {
+		response.CheckAndSendError(c, err)
+		return
+	}
+	response.SendSuccess(c, responseConst.TableSuccess.RowDataInserted, record)
+}
+
 // @Summary      Delete a row
 // @Description  Removes the row described in the payload from the model.
 // @Tags         Admin Table Column

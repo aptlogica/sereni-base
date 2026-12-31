@@ -194,6 +194,8 @@ func TestObjectLevelAuthorization_ContentRoutes(t *testing.T) {
 		{http.MethodPatch, "/api/v1/row/update", `{"model_id":"model-own","row_id":1,"values":{"col-victim":"x"}}`},
 		{http.MethodPost, "/api/v1/row/remove", `{"model_id":"model-victim","row_id":1}`},
 		{http.MethodPost, "/api/v1/row/bulk-remove", `{"model_id":"model-victim","row_ids":[1]}`},
+		{http.MethodPost, "/api/v1/row/duplicate", `{"model_id":"model-victim","row_id":1}`},
+		{http.MethodPost, "/api/v1/row/duplicate", `{"model_id":"model-own","row_id":1,"values":{"col-victim":"x"}}`},
 		{http.MethodPost, "/api/v1/row/data/insert", `{"model_id":"model-own","column_id":"col-victim","row_id":1}`},
 		{http.MethodPost, "/api/v1/row/attachment/remove", `{"model_id":"model-victim","column_id":"col-victim","row_id":1}`},
 		// Views

@@ -393,6 +393,7 @@ func TestRowRoutesSetup(t *testing.T) {
 		"/api/v1/row/remove",
 		"/api/v1/row/bulk-remove",
 		"/api/v1/row/data/insert",
+		"/api/v1/row/duplicate",
 		"/api/v1/row/data/relation",
 		"/api/v1/row/attachment/add",
 		"/api/v1/row/attachment/remove",
@@ -943,6 +944,7 @@ func TestSetupRowRoutesWithDataOperations(t *testing.T) {
 
 	dataRoutes := []string{
 		"/api/v1/row/data/insert",
+		"/api/v1/row/duplicate",
 		"/api/v1/row/data/relation",
 	}
 

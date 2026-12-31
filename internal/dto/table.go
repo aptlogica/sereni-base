@@ -106,6 +106,33 @@ type CreateRowOrBulkInsertRequest struct {
 	UpdatedBy string                   `json:"last_modified_by,omitempty"`
 }
 
+// DuplicateRowRequest is the payload for POST /row/duplicate, which adds a copy of a record to its table
+type DuplicateRowRequest struct {
+	ModelID string `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
+	// Id of the record to copy: a number, or a UUID string on tables whose Id is a UUID
+	RowId interface{} `json:"row_id" binding:"required" swaggertype:"string" example:"1"`
+	// Values by column ID that replace the copied ones; every field of a custom primary key must be given
+	Values map[string]interface{} `json:"values,omitempty"`
+	// Set by the handler from the logged-in user
+	CreatedBy string `json:"-"`
+}
+
+// RecordID returns the id of a record given in JSON as an int64 or as a UUID string; ok is false for anything else
+func RecordID(value interface{}) (id interface{}, ok bool) {
+	switch v := value.(type) {
+	case float64:
+		if v < 1 || v != math.Trunc(v) || v > 1<<53 {
+			return nil, false
+		}
+		return int64(v), true
+	case string:
+		u, err := uuid.Parse(v)
+		return u.String(), err == nil
+	default:
+		return nil, false
+	}
+}
+
 type UpdateRowRequest struct {
 	ModelID   string                 `json:"model_id" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
 	RowId     int                    `json:"row_id" binding:"required" example:"1"`

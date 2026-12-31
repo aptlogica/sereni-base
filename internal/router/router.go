@@ -553,6 +553,8 @@ func setupRowRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mid
 		row.POST("/bulk-remove", records(appConstant.ActionCodes.Delete), handlers.Table.BulkDeleteRows)
 
 		row.POST("/data/insert", records(appConstant.ActionCodes.Create), handlers.Table.InsertRowData)
+		// The copy shows the values of the record, so the user also needs to be able to read it
+		row.POST("/duplicate", records(appConstant.ActionCodes.Read), records(appConstant.ActionCodes.Create), handlers.Table.DuplicateRow)
 		row.POST("/data/relation", records(appConstant.ActionCodes.Create), handlers.Table.InsertRowDataForLinks)
 
 		// Attachment endpoints with file size limit; add is multipart, so model_id is a form field

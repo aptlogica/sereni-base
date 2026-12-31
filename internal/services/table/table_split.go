@@ -59,7 +59,10 @@ var splitUnsupportedUIDT = map[string]string{
 	uidtFormula: "a formula field",
 }
 
-const uidtFormula = "formula"
+const (
+	uidtFormula    = "formula"
+	uidtAttachment = "attachment"
+)
 
 var formulaRefPattern = regexp.MustCompile(`\{([^{}]+)\}`)
 

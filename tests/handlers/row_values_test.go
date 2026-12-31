@@ -134,3 +134,65 @@ func TestTableHandler_InsertRowData_Upsert(t *testing.T) {
 		assert.Contains(t, w.Body.String(), message)
 	})
 }
+
+// duplicateRowService supports POST /row/duplicate
+type duplicateRowService struct {
+	interfaces.TableManagementService
+	req dto.DuplicateRowRequest
+	err error
+}
+
+func (s *duplicateRowService) DuplicateRow(_ context.Context, _ string, req dto.DuplicateRowRequest) (dto.RecordResponse, error) {
+	s.req = req
+	return dto.RecordResponse{Record: map[string]interface{}{"id": 9}}, s.err
+}
+
+func TestTableHandler_DuplicateRow(t *testing.T) {
+	t.Run("the copy is made for the logged-in user", func(t *testing.T) {
+		svc := &duplicateRowService{}
+		c, w := insertRequest(map[string]interface{}{"model_id": "m1", "row_id": 2, "values": map[string]interface{}{"col-code": "HR"}, "created_by": "someone else"})
+
+		handlers.NewTableHandler(svc, nil).DuplicateRow(c)
+
+		assert.Equal(t, http.StatusCreated, w.Code)
+		assert.Equal(t, dto.DuplicateRowRequest{ModelID: "m1", RowId: int64(2), Values: map[string]interface{}{"col-code": "HR"}, CreatedBy: "user123"}, svc.req)
+	})
+
+	t.Run("the id of the record can be a UUID", func(t *testing.T) {
+		svc := &duplicateRowService{}
+		c, w := insertRequest(map[string]interface{}{"model_id": "m1", "row_id": "11111111-1111-4111-8111-111111111111"})
+
+		handlers.NewTableHandler(svc, nil).DuplicateRow(c)
+
+		assert.Equal(t, http.StatusCreated, w.Code)
+		assert.Equal(t, "11111111-1111-4111-8111-111111111111", svc.req.RowId)
+	})
+
+	t.Run("model_id and a valid row_id are required", func(t *testing.T) {
+		for _, body := range []map[string]interface{}{{"model_id": "m1"}, {"row_id": 2}, {"model_id": "m1", "row_id": "two"}, {"model_id": "m1", "row_id": -1}, {"model_id": "m1", "row_id": 1.5}, {"model_id": "m1", "row_id": true}} {
+			svc := &duplicateRowService{}
+			c, w := insertRequest(body)
+
+			handlers.NewTableHandler(svc, nil).DuplicateRow(c)
+
+			assert.GreaterOrEqual(t, w.Code, http.StatusBadRequest)
+			assert.Empty(t, svc.req.ModelID)
+		}
+	})
+
+	t.Run("a missing record is reported", func(t *testing.T) {
+		c, w := insertRequest(map[string]interface{}{"model_id": "m1", "row_id": 2})
+
+		handlers.NewTableHandler(&duplicateRowService{err: app_errors.RowNotFound}, nil).DuplicateRow(c)
+
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+
+	t.Run("a service without it fails", func(t *testing.T) {
+		c, w := insertRequest(map[string]interface{}{"model_id": "m1", "row_id": 2})
+
+		handlers.NewTableHandler(&upsertRowService{}, nil).DuplicateRow(c)
+
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+	})
+}
