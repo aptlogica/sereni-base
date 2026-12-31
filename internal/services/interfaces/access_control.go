@@ -69,6 +69,14 @@ type RolePermissionService interface {
 	CheckRoleHasPermission(ctx context.Context, schemaName string, roleID, permissionID uuid.UUID) (bool, error)
 }
 
+// CustomRoleService manages the roles a workspace adds to the default ones
+type CustomRoleService interface {
+	List(ctx context.Context, schemaName, workspaceID string) ([]dto.RoleResponse, error)
+	Create(ctx context.Context, schemaName, workspaceID string, req dto.SaveRoleRequest) (dto.RoleResponse, error)
+	Update(ctx context.Context, schemaName, workspaceID string, roleID uuid.UUID, req dto.SaveRoleRequest) (dto.RoleResponse, error)
+	Delete(ctx context.Context, schemaName, workspaceID string, roleID uuid.UUID) error
+}
+
 // AccessMemberService manages user access assignments across scopes
 type AccessMemberService interface {
 	// User access assignment
@@ -84,6 +92,8 @@ type AccessMemberService interface {
 	GetUserPermissions(ctx context.Context, schemaName string, userID, scopeType string, scopeID *string) ([]dto.PermissionWithDetails, error)
 	CheckUserPermission(ctx context.Context, schemaName string, userID, scopeType string, scopeID *string, resourceCode, actionCode string) (bool, error)
 	GetUserHighestRole(ctx context.Context, schemaName string, userID, scopeType string, scopeID *string) (*dto.AccessRoleDTO, error)
+	// GetRoleTableGrants returns the access per table of a custom role; empty for a default role
+	GetRoleTableGrants(ctx context.Context, schemaName string, roleID string) (dto.TableGrants, error)
 
 	// Bulk operations
 	BulkAssignRoleToUsers(ctx context.Context, schemaName string, req dto.BulkAssignRoleRequest) error

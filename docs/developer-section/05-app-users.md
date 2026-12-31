@@ -74,7 +74,7 @@ there are no names, so a workspace that requires a first or last name can't use 
 
 ## From a customer's server: /api/v1/{bs}/users
 
-`internal/platform/users.go` (routes, key and switch) → `internal/services/appauth/api_users.go`. Off until `user_management` is on in `base_api.settings`; needs a secret key with the `users:manage` scope.
+`internal/platform/users.go` (routes, key and switch) → `internal/services/appauth/api_users.go`. Off until `user_management` is on in `base_api.settings`; needs a secret key with the `users:manage` scope, or a user whose role holds `base:users` (below).
 
 - The key belongs to one base, the accounts to the workspace. Every call looks only at users with a role on the key's base; others are 404. `PUT /users/{uid}/roles` is the exception: it can give the first role, by ID.
 - Roles change on this base only. Block and unblock change the account, so they work on every base of the workspace; the answer carries a `warning`.
@@ -83,3 +83,13 @@ there are no names, so a workspace that requires a first or last name can't use 
 - `POST /users` runs `CreateUser`, with the roles checked first; no `roles` means the base's default roles. If giving the roles fails, the new account is removed, so the call can be repeated.
 - `/auth/signup` refuses a role: it is called with the public key, so anyone could choose `admin`.
 - Not in the API: edit, delete.
+
+### Signed-in managers
+
+User management of a custom role (see [04-roles-rules.md](04-roles-rules.md)) opens the same routes to its users, with the public key and their token. `requireUsersAccess` → `AuthorizeUsers`; every change → `CheckUserChange` (`internal/services/appauth/user_managers.go`) first. A secret key acts for the owner and skips it. All refusals are 403 `forbidden`:
+
+- They can only invite (`"invite": true`), not choose a password for someone.
+- They can't change their own roles or block themselves.
+- They can only give and take roles that allow no more than their own roles do.
+- They can't block a user whose roles allow more than theirs, or who also has a role on another base.
+- Reading is not limited: they see every user with a role on the base.

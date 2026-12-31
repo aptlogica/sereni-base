@@ -14,6 +14,8 @@ type RBACResponseCode struct {
 	InvalidRolePriority  ResponseCode
 	RoleAssignmentFailed ResponseCode
 	RoleRemovalFailed    ResponseCode
+	RoleInUse            ResponseCode
+	InvalidRoleGrants    ResponseCode
 
 	// Resource errors
 	ResourceNotFound      ResponseCode
@@ -75,6 +77,8 @@ var RBACError = RBACResponseCode{
 	InvalidRolePriority:  "RBAC_ERR_7005",
 	RoleAssignmentFailed: "RBAC_ERR_7006",
 	RoleRemovalFailed:    "RBAC_ERR_7007",
+	RoleInUse:            "RBAC_ERR_7042",
+	InvalidRoleGrants:    "RBAC_ERR_7043",
 
 	// Resource errors
 	ResourceNotFound:      "RBAC_ERR_7008",
@@ -164,6 +168,16 @@ var RBACErrorCodeDetails = map[ResponseCode]MetaResponse{
 		HTTPStatus:  400,
 		Message:     "failed to remove role from user",
 		Description: "An error occurred while removing the role from the user",
+	},
+	RBACError.RoleInUse: {
+		HTTPStatus:  409,
+		Message:     "role is in use",
+		Description: "Users still have this role. Give them another role first",
+	},
+	RBACError.InvalidRoleGrants: {
+		HTTPStatus:  400,
+		Message:     "invalid role",
+		Description: "The role needs a name, and each table may be listed once and must be in this workspace",
 	},
 
 	// Resource errors

@@ -400,6 +400,7 @@ func TestProcessUserMemberships_Base_SkipAndErrorCases(t *testing.T) {
 	assert.Equal(t, 1, summary.SkippedCount)
 
 	// Invalid base role and empty base id should skip
+	mockRole.On("GetAccessRoleByName", mock.Anything, "schema", "invalid").Return(tenant.AccessRole{}, errors.New("role not found"))
 	summaryAny, err = svc.ProcessUserMemberships(context.Background(), "schema", "user", "admin", []dto.MembershipRequest{
 		{Role: "", Bases: []dto.BaseMembership{{BaseID: "", Role: "base-member"}, {BaseID: "b1", Role: "invalid"}}},
 	})

@@ -61,6 +61,8 @@ func (m *MockWorkspaceMemberService) UpdateWorkspaceMemberBases(ctx context.Cont
 
 // MockAccessMemberService is a mock implementation of the AccessMemberService
 type MockAccessMemberService struct {
+	roleGrants    map[string]dto.TableGrants
+	roleGrantsErr error
 	mock.Mock
 }
 
@@ -120,6 +122,11 @@ func (m *MockAccessMemberService) GetUserPermissions(ctx context.Context, schema
 func (m *MockAccessMemberService) BulkAssignRoleToUsers(ctx context.Context, schemaName string, req dto.BulkAssignRoleRequest) error {
 	args := m.Called(ctx, schemaName, req)
 	return args.Error(0)
+}
+
+// GetRoleTableGrants answers with roleGrants, so only tests of custom roles have to set anything
+func (m *MockAccessMemberService) GetRoleTableGrants(_ context.Context, _ string, roleID string) (dto.TableGrants, error) {
+	return m.roleGrants[roleID], m.roleGrantsErr
 }
 
 func (m *MockAccessMemberService) BulkRemoveRoleFromUsers(ctx context.Context, schemaName string, userIDs []string, scopeType string, scopeID *string, roleID string) error {

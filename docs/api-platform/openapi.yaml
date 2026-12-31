@@ -72,7 +72,7 @@ tags:
   - name: App login
     description: Sign your app's users up, in and out. Available on every base whose API is on.
   - name: User management
-    description: Add and list the base's app users, set their roles and block them, from your server. Listed only while user management is on for the base. Needs a secret key that may manage app users.
+    description: Add and list the base's app users, set their roles and block them, from your server. Listed only while user management is on for the base. Needs a secret key that may manage app users, or a public key with the access token of a user whose role may (Roles & rules > Management). Such a user only invites, can't change themselves, and only gives, takes or blocks roles that allow no more than their own.
   - name: Tables
     description: List the tables and their columns, as far as the access rules let the caller read them
   - name: Records
@@ -80,7 +80,7 @@ tags:
   - name: Storage
     description: Upload, download, list and delete files in folders. The Storage API is turned on, and its folders are made, in Developer > Storage API; Roles & rules say who may read and write each folder.
   - name: Base management
-    description: Read, create, change and delete tables, columns, constraints and the primary key. Listed only while base management is on for the base. Changes need a secret key.
+    description: Read, create, change and delete tables, columns, constraints and the primary key. Listed only while base management is on for the base. Changes need a secret key that may change the schema, or a public key with the access token of a user whose role may (Roles & rules > Management).
 
 paths:
   /auth/signup:
@@ -548,6 +548,8 @@ paths:
       x-user-management: true
       security:
         - ApiKey: []
+        - ApiKey: []
+          UserToken: []
       summary: List the app users
       operationId: listAppUsers
       description: |
@@ -584,6 +586,8 @@ paths:
       x-user-management: true
       security:
         - ApiKey: []
+        - ApiKey: []
+          UserToken: []
       summary: Add an app user with roles
       operationId: createAppUser
       description: |
@@ -596,6 +600,8 @@ paths:
 
         `409 user_exists` also when the account was made on another base of the workspace. Give that user a role
         with `PUT /users/{user}/roles`.
+
+        A signed-in user can only invite: a password is `403 forbidden` for them.
       requestBody:
         required: true
         content:
@@ -640,6 +646,8 @@ paths:
       x-user-management: true
       security:
         - ApiKey: []
+        - ApiKey: []
+          UserToken: []
       summary: Get an app user
       operationId: getAppUser
       responses:
@@ -668,6 +676,8 @@ paths:
       x-user-management: true
       security:
         - ApiKey: []
+        - ApiKey: []
+          UserToken: []
       summary: Set an app user's roles
       operationId: setAppUserRoles
       description: |
@@ -715,12 +725,16 @@ paths:
       x-user-management: true
       security:
         - ApiKey: []
+        - ApiKey: []
+          UserToken: []
       summary: Block an app user
       operationId: blockAppUser
       description: |
         **Works on every base of the workspace, not only this one**: the account is shared. The user is signed out
         everywhere and can't sign in until unblocked. To take away access to this base only, set their roles to
         `[]`. The answer repeats this in `warning`.
+
+        A signed-in user can't block someone who also has a role on another base (`403 forbidden`).
 
         An access token the user already has may work until it expires.
       responses:
@@ -750,6 +764,8 @@ paths:
       x-user-management: true
       security:
         - ApiKey: []
+        - ApiKey: []
+          UserToken: []
       summary: Unblock an app user
       operationId: unblockAppUser
       description: |
@@ -2485,7 +2501,7 @@ components:
         refresh_expires_in: { type: integer, example: 2592000 }
     Permissions:
       type: object
-      required: [user_id, roles, tables, folders]
+      required: [user_id, roles, tables, folders, manage_users, manage_base]
       properties:
         user_id: { type: string, nullable: true, description: null for a visitor }
         roles: { type: array, items: { type: string }, description: The user's roles on this base }
@@ -2509,6 +2525,8 @@ components:
               name: { type: string }
               read: { $ref: "#/components/schemas/AccessScope" }
               write: { $ref: "#/components/schemas/AccessScope" }
+        manage_users: { type: boolean, description: "Whether the user may call `/users`: a role of theirs may manage app users, and user management is on" }
+        manage_base: { type: boolean, description: "Whether the user may change tables and fields: a role of theirs may manage the base, and base management is on" }
       example:
         user_id: 5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11
         roles: [editor]
@@ -2516,6 +2534,8 @@ components:
           - { id: tbl_3f2a9c1e7b4d4e8a9c3b1d2e3f4a5b6c, name: Orders, read: all, write: own }
         folders:
           - { name: photos, read: all, write: none }
+        manage_users: false
+        manage_base: false
     AccessScope:
       type: string
       enum: [all, own, none]
@@ -2951,7 +2971,7 @@ components:
               message: "This email already has an account. Log in, or reset the password."
             meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
     UsersForbidden:
-      description: "`forbidden` (the key is not a secret key allowed to manage app users) or `feature_disabled` (user management is off for this base; turn it on in the Developer settings)"
+      description: "`forbidden` (neither the secret key nor a role of the signed-in user may manage app users, or the change goes beyond what the signed-in user may do) or `feature_disabled` (user management is off for this base; turn it on in the Developer settings)"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
@@ -3006,7 +3026,7 @@ components:
               message: "App login is not available right now. Try again shortly."
             meta: { request_id: req_6f1c2d3e4f5a67b8c9d0e1f2a3b4c5d6 }
     Forbidden:
-      description: "`forbidden` (the key is not a secret key allowed to make schema changes), `feature_disabled` (base management is off for this base; turn it on in the Developer settings) or `system_column` (system columns can't be changed or deleted)"
+      description: "`forbidden` (neither the secret key nor a role of the signed-in user may make schema changes), `feature_disabled` (base management is off for this base; turn it on in the Developer settings) or `system_column` (system columns can't be changed or deleted)"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }

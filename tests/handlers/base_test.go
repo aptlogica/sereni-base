@@ -12,10 +12,12 @@ import (
 
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/handlers"
+	"github.com/aptlogica/sereni-base/internal/middleware"
 	"github.com/aptlogica/sereni-base/internal/models/tenant"
 	"github.com/aptlogica/sereni-base/tests/handlers/mocks"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 )
@@ -391,6 +393,28 @@ func TestBaseHandler_GetTablesByBaseId_Success(t *testing.T) {
 
 	handler.GetTablesByBaseId(c)
 	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestBaseHandler_GetTablesByBaseId_LeavesOutHiddenTables(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	mockService := mocks.NewMockBaseManagementService(ctrl)
+	seen, hidden := uuid.New(), uuid.New()
+	mockService.EXPECT().GetBaseByID(gomock.Any(), "test", testBaseID).Return(tenant.Base{}, nil)
+	mockService.EXPECT().GetTablesByBaseId(gomock.Any(), "test", testBaseID).
+		Return([]dto.TableResponse{{Model: dto.ModelResponse{ID: seen}}, {Model: dto.ModelResponse{ID: hidden}}}, nil)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("GET", "/base/"+testBaseID+"/tables", nil)
+	c.Params = gin.Params{{Key: "id", Value: testBaseID}}
+	c.Set("schema", "test")
+	c.Set(middleware.ModelAccessFilterKey, func(id string) bool { return id == seen.String() })
+	handlers.NewBaseHandler(mockService).GetTablesByBaseId(c)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), seen.String())
+	assert.NotContains(t, w.Body.String(), hidden.String())
 }
 
 func TestBaseHandler_GetTablesByBaseId_ServiceError(t *testing.T) {

@@ -379,6 +379,10 @@ func (s *service) UpdateWorkspaceRole(ctx context.Context, schemaName, workspace
 	if isReservedRole(name) {
 		return dto.WorkspaceRoles{}, refused(http.StatusBadRequest, "builtin_role", "Anonymous and Authenticated can’t be renamed or deleted.")
 	}
+	if req.ManageUsers != nil || req.ManageBase != nil {
+		return dto.WorkspaceRoles{}, refused(http.StatusBadRequest, "management_per_base",
+			"What a role can manage is set for each base, in its Roles & rules.")
+	}
 	st := newStore(s.db, schemaName)
 	realm, err := s.rolesScope(ctx, st, workspaceID)
 	if err != nil {

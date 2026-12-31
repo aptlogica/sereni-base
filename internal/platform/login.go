@@ -59,6 +59,10 @@ type Permissions struct {
 	Roles   []string           `json:"roles"`
 	Tables  []TablePermission  `json:"tables"`
 	Folders []FolderPermission `json:"folders"`
+	// ManageUsers: a role of the user may manage app users, and user management is on for the base
+	ManageUsers bool `json:"manage_users"`
+	// ManageBase: a role of the user may change tables and fields, and base management is on for the base
+	ManageBase bool `json:"manage_base"`
 }
 
 // TablePermission says which records of a table the caller may read, and create, change and delete: all, own or none
@@ -290,6 +294,8 @@ func (a *API) permissions(c *gin.Context) {
 	if out.UserID != nil && !a.countUser(c, *out.UserID) {
 		return
 	}
+	out.ManageUsers = out.ManageUsers && currentBase(c).Settings.enabled(featureUserManagement)
+	out.ManageBase = out.ManageBase && currentBase(c).Settings.enabled(featureBaseManagement) && !a.schemaWritesOff.Load()
 	respond(c, http.StatusOK, out)
 }
 

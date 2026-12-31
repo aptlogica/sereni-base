@@ -2533,7 +2533,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Its rules and users are kept. Anonymous and Authenticated can't be changed.",
+                "description": "Renames it, changes its description, or lets its users manage the base's app users (manage_users) or its tables and fields (manage_base). Its rules and users are kept. Anonymous and Authenticated can't be changed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2543,7 +2543,7 @@ const docTemplate = `{
                 "tags": [
                     "Developer"
                 ],
-                "summary": "Rename a role or change its description",
+                "summary": "Change a role",
                 "parameters": [
                     {
                         "type": "string",
@@ -10902,6 +10902,257 @@ const docTemplate = `{
                 }
             }
         },
+        "/workspace/{id}/roles": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The default roles with their permissions, and the workspace's custom roles with their access per table.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Roles"
+                ],
+                "summary": "List roles",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RoleResponse"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owners and co-owners only. default_access (none, read or write) is for every table that is not in tables. Write means adding, changing and deleting records and views; changing the table's columns stays with the default roles. Give the role to a user like base-member: with its name in bases[].role of /user/assign or /user/access/update.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Roles"
+                ],
+                "summary": "Create a custom role",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Role and grants",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.SaveRoleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RoleResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid grants, or a table of another workspace",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Name is taken",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "A field is missing or has an unknown value",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/{id}/roles/{roleId}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owners and co-owners only. Replaces the name, description and all grants; users who have the role get them at once. Default roles can't be changed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Roles"
+                ],
+                "summary": "Change a custom role",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Role ID",
+                        "name": "roleId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Role and grants",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.SaveRoleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RoleResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No custom role with this ID in the workspace",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Name is taken",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "A field is missing or has an unknown value",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owners and co-owners only. A role that users still have can't be deleted; give them another role first.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Roles"
+                ],
+                "summary": "Delete a custom role",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workspace ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Role ID",
+                        "name": "roleId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.SuccessResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No custom role with this ID in the workspace",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Users still have the role",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_models.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/workspace/{id}/tables": {
             "get": {
                 "security": [
@@ -11403,6 +11654,14 @@ const docTemplate = `{
                 },
                 "description": {
                     "type": "string"
+                },
+                "manage_base": {
+                    "description": "ManageBase: its users may create, change and delete the base's tables and fields through the base API",
+                    "type": "boolean"
+                },
+                "manage_users": {
+                    "description": "ManageUsers: its users may manage the base's app users through the base API",
+                    "type": "boolean"
                 },
                 "name": {
                     "type": "string"
@@ -13931,6 +14190,76 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_aptlogica_sereni-base_internal_dto.RoleResponse": {
+            "type": "object",
+            "properties": {
+                "built_in": {
+                    "description": "BuiltIn is true for the default roles, which can't be changed or deleted",
+                    "type": "boolean"
+                },
+                "default_access": {
+                    "description": "DefaultAccess and Tables are the grants of a custom role",
+                    "type": "string",
+                    "example": "none"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Sales"
+                },
+                "permissions": {
+                    "description": "Permissions are the grants of a default role",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "records.read"
+                    ]
+                },
+                "scope_level": {
+                    "type": "string",
+                    "example": "base"
+                },
+                "tables": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RoleTableAccess"
+                    }
+                },
+                "user_count": {
+                    "description": "UserCount is how many users have the custom role",
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.RoleTableAccess": {
+            "type": "object",
+            "required": [
+                "access",
+                "table_id"
+            ],
+            "properties": {
+                "access": {
+                    "type": "string",
+                    "enum": [
+                        "none",
+                        "read",
+                        "write"
+                    ],
+                    "example": "read"
+                },
+                "table_id": {
+                    "type": "string",
+                    "example": "123e4567-e89b-12d3-a456-426614174000"
+                }
+            }
+        },
         "github_com_aptlogica_sereni-base_internal_dto.RuleCell": {
             "type": "object",
             "properties": {
@@ -13979,6 +14308,42 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "github_com_aptlogica_sereni-base_internal_dto.SaveRoleRequest": {
+            "type": "object",
+            "required": [
+                "default_access",
+                "name"
+            ],
+            "properties": {
+                "default_access": {
+                    "description": "DefaultAccess is the access on every table that is not in Tables, new tables included",
+                    "type": "string",
+                    "enum": [
+                        "none",
+                        "read",
+                        "write"
+                    ],
+                    "example": "none"
+                },
+                "description": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "example": "Edits orders, reads customers"
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 50,
+                    "example": "Sales"
+                },
+                "tables": {
+                    "type": "array",
+                    "maxItems": 1000,
+                    "items": {
+                        "$ref": "#/definitions/github_com_aptlogica_sereni-base_internal_dto.RoleTableAccess"
+                    }
                 }
             }
         },
@@ -14239,6 +14604,12 @@ const docTemplate = `{
             "properties": {
                 "description": {
                     "type": "string"
+                },
+                "manage_base": {
+                    "type": "boolean"
+                },
+                "manage_users": {
+                    "type": "boolean"
                 },
                 "name": {
                     "type": "string"

@@ -67,6 +67,7 @@ type gridAuth struct {
 	grants  map[string]map[string]bool
 	added   map[string][]string
 	removed map[string][]string
+	made    []string // grants created
 }
 
 func newGridAuth(grants map[string][]string) *gridAuth {

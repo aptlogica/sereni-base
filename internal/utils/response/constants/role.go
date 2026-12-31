@@ -36,17 +36,20 @@ var RoleErrorCodes = map[ResponseCode]MetaResponse{
 }
 
 var RoleSuccess = struct {
-	RoleCreated ResponseCode
-	RoleUpdated ResponseCode
-	RoleDeleted ResponseCode
+	RoleCreated  ResponseCode
+	RoleUpdated  ResponseCode
+	RoleDeleted  ResponseCode
+	RolesFetched ResponseCode
 }{
-	RoleCreated: "ROL_SUCCESS_4001",
-	RoleUpdated: "ROL_SUCCESS_4002",
-	RoleDeleted: "ROL_SUCCESS_4003",
+	RoleCreated:  "ROL_SUCCESS_4001",
+	RoleUpdated:  "ROL_SUCCESS_4002",
+	RoleDeleted:  "ROL_SUCCESS_4003",
+	RolesFetched: "ROL_SUCCESS_4004",
 }
 
 var RoleSuccessCodes = map[ResponseCode]MetaResponse{
-	RoleSuccess.RoleCreated: CreateMetaResponse(http.StatusCreated, "Role created successfully", "The role has been created successfully"),
-	RoleSuccess.RoleUpdated: CreateMetaResponse(http.StatusOK, "Role updated successfully", "The role has been updated successfully"),
-	RoleSuccess.RoleDeleted: CreateMetaResponse(http.StatusOK, "Role deleted successfully", "The role has been deleted successfully"),
+	RoleSuccess.RoleCreated:  CreateMetaResponse(http.StatusCreated, "Role created successfully", "The role has been created successfully"),
+	RoleSuccess.RoleUpdated:  CreateMetaResponse(http.StatusOK, "Role updated successfully", "The role has been updated successfully"),
+	RoleSuccess.RoleDeleted:  CreateMetaResponse(http.StatusOK, "Role deleted successfully", "The role has been deleted successfully"),
+	RoleSuccess.RolesFetched: CreateMetaResponse(http.StatusOK, "Roles fetched successfully", "The roles have been fetched successfully"),
 }

@@ -30,6 +30,9 @@ func (regularMemberAccess) GetUserHighestRole(context.Context, string, string, s
 func (regularMemberAccess) CheckUserPermission(context.Context, string, string, string, *string, string, string) (bool, error) {
 	return true, nil // even with the permission somewhere, object-level checks must still deny
 }
+func (regularMemberAccess) GetRoleTableGrants(context.Context, string, string) (dto.TableGrants, error) {
+	return nil, nil
+}
 func (regularMemberAccess) AssignRoleToUser(context.Context, string, dto.AccessMemberDTO) (interface{}, error) {
 	return nil, nil
 }

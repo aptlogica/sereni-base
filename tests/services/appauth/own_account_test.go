@@ -99,7 +99,7 @@ func TestPermissions(t *testing.T) {
 	auth := &permAuth{requestAuth: &requestAuth{fakeAuth: fakeAuth{configured: true}}, byRole: map[string][]string{
 		"anonymous":     {"orders:read", "notes:read.own"},
 		"authenticated": {"notes:read.own", "notes:write.own"},
-		"editor":        {"orders:write"},
+		"editor":        {"orders:write", "base:users", "base:manage"},
 	}}
 	svc := appauth.NewDeveloper(db, auth, mocks.NewMockBaseAPIService(gomock.NewController(t)), make(outbox, 1))
 	lists := func() {
@@ -114,6 +114,8 @@ func TestPermissions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, got.UserID)
 	assert.Empty(t, got.Roles)
+	assert.False(t, got.ManageUsers)
+	assert.False(t, got.ManageBase)
 	require.Len(t, got.Tables, 1, "a visitor owns nothing, so own rows open nothing")
 	assert.Equal(t, "Orders", got.Tables[0].Name)
 	assert.Equal(t, "all", got.Tables[0].Read)
@@ -131,6 +133,8 @@ func TestPermissions(t *testing.T) {
 	require.NotNil(t, got.UserID)
 	assert.Equal(t, "user-"+jwt(bsID), *got.UserID)
 	assert.Equal(t, []string{"editor"}, got.Roles, "the app-access role is internal")
+	assert.True(t, got.ManageUsers)
+	assert.True(t, got.ManageBase)
 	require.Len(t, got.Tables, 2)
 	assert.Equal(t, [2]string{"none", "all"}, [2]string{got.Tables[0].Read, got.Tables[0].Write}, "visitors' rules are not for users here")
 	assert.Equal(t, [2]string{"own", "own"}, [2]string{got.Tables[1].Read, got.Tables[1].Write})

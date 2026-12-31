@@ -22,6 +22,12 @@ var tableActions = []string{"read", "read.own", "write", "write.own"}
 // BaseReadGrant lets a role list the base's tables
 const BaseReadGrant = "base:read"
 
+// ManageUsersGrant lets a role manage the base's app users (/users). It is made when a role first gets it.
+const ManageUsersGrant = "base:users"
+
+// ManageBaseGrant lets a role create, change and delete the base's tables and fields. It is made like ManageUsersGrant.
+const ManageBaseGrant = "base:manage"
+
 // maxGrantResource keeps the longest grant (<resource>:write.own) within sereni-auth's 100 characters
 const maxGrantResource = 100 - len(":write.own")
 
@@ -73,6 +79,55 @@ func TableGrants(resource, title string) []sereniauth.GrantInput {
 		{Name: resource + ":write.own", Description: "Create rows of " + title + "; change and delete own rows", Meta: &sereniauth.GrantMeta{Routes: write}},
 	}
 }
+
+// UsersGrant returns base:users, which opens user management
+func UsersGrant() sereniauth.GrantInput {
+	return sereniauth.GrantInput{
+		Name:        ManageUsersGrant,
+		Description: "Manage the app users of the base",
+		Meta: &sereniauth.GrantMeta{Routes: []sereniauth.GrantRoute{
+			{Method: http.MethodGet, Route: usersRoute},
+			{Method: http.MethodPost, Route: usersRoute},
+			{Method: http.MethodGet, Route: usersRoute + "/{user}"},
+			{Method: http.MethodPut, Route: usersRoute + "/{user}/roles"},
+			{Method: http.MethodPost, Route: usersRoute + "/{user}/block"},
+			{Method: http.MethodPost, Route: usersRoute + "/{user}/unblock"},
+		}},
+	}
+}
+
+const usersRoute = "/users"
+
+// SchemaGrant returns base:manage, which opens base management. It also reads which tables and fields there are,
+// but no records: those stay with the rules of each table.
+func SchemaGrant() sereniauth.GrantInput {
+	const table = tablesRoute + "/{table}"
+	return sereniauth.GrantInput{
+		Name:        ManageBaseGrant,
+		Description: "Manage the tables and fields of the base",
+		Meta: &sereniauth.GrantMeta{Routes: []sereniauth.GrantRoute{
+			{Method: http.MethodGet, Route: tablesRoute},
+			{Method: http.MethodPost, Route: tablesRoute},
+			{Method: http.MethodGet, Route: table},
+			{Method: http.MethodPatch, Route: table},
+			{Method: http.MethodDelete, Route: table},
+			{Method: http.MethodGet, Route: table + "/columns"},
+			{Method: http.MethodPost, Route: table + "/columns"},
+			{Method: http.MethodPost, Route: table + "/columns/reorder"},
+			{Method: http.MethodPatch, Route: table + "/columns/{column}"},
+			{Method: http.MethodDelete, Route: table + "/columns/{column}"},
+			{Method: http.MethodGet, Route: table + "/constraints"},
+			{Method: http.MethodPost, Route: table + "/constraints"},
+			{Method: http.MethodPost, Route: table + "/constraints/check"},
+			{Method: http.MethodPut, Route: table + "/constraints/{constraint}"},
+			{Method: http.MethodDelete, Route: table + "/constraints/{constraint}"},
+			{Method: http.MethodGet, Route: table + "/primary-key"},
+			{Method: http.MethodPut, Route: table + "/primary-key"},
+		}},
+	}
+}
+
+const tablesRoute = "/tables"
 
 // BaseGrant returns base:read, which lists the tables
 func BaseGrant() sereniauth.GrantInput {

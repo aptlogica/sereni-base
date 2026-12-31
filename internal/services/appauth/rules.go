@@ -13,7 +13,9 @@ import (
 	"sort"
 	"strings"
 
+	app_errors "github.com/aptlogica/sereni-base/internal/app-errors"
 	"github.com/aptlogica/sereni-base/internal/dto"
+	"github.com/aptlogica/sereni-base/internal/providers/logger"
 	"github.com/aptlogica/sereni-base/internal/providers/sereniauth"
 )
 
@@ -185,7 +187,8 @@ func (s *service) rulesOf(ctx context.Context, st *store, ref appRef, g grid) (d
 	for _, r := range g.roles {
 		out.Roles = append(out.Roles, dto.AppRole{
 			Name: r.Name, Description: r.Description, Builtin: isBuiltinRole(r.Name), Default: defaults[r.Name],
-			Rules: len(g.grants[r.Name]),
+			Rules: len(g.grants[r.Name]), ManageUsers: g.grants[r.Name][ManageUsersGrant],
+			ManageBase: g.grants[r.Name][ManageBaseGrant],
 		})
 		out.Cells[r.Name] = map[string]dto.RuleCell{}
 		out.Folder[r.Name] = map[string]dto.RuleCell{}
@@ -353,6 +356,11 @@ func (s *service) CreateRole(ctx context.Context, schemaName, baseID string, req
 }
 
 func (s *service) UpdateRole(ctx context.Context, schemaName, baseID, name string, req dto.UpdateAppRoleRequest) (dto.AppRules, error) {
+	manages := req.ManageUsers != nil || req.ManageBase != nil
+	if isReservedRole(name) && manages {
+		// Everyone who signs up is Authenticated
+		return dto.AppRules{}, refused(http.StatusBadRequest, "builtin_role", "Only a custom role can manage app users, or tables and fields.")
+	}
 	if isReservedRole(name) {
 		return dto.AppRules{}, refused(http.StatusBadRequest, "builtin_role", "Anonymous and Authenticated can’t be renamed or deleted.")
 	}
@@ -364,10 +372,57 @@ func (s *service) UpdateRole(ctx context.Context, schemaName, baseID, name strin
 	if err := s.importRoles(ctx, st, ref.base.WorkspaceID, ref.realm); err != nil {
 		return dto.AppRules{}, err
 	}
-	if err := s.updateWorkspaceRoleIn(ctx, st, ref.base.WorkspaceID, ref.realm, name, req); err != nil {
-		return dto.AppRules{}, err
+	for _, right := range []struct {
+		grant sereniauth.GrantInput
+		on    *bool
+	}{{UsersGrant(), req.ManageUsers}, {SchemaGrant(), req.ManageBase}} {
+		if right.on == nil {
+			continue
+		}
+		if err := s.setRight(ctx, ref, name, right.grant, *right.on); err != nil {
+			return dto.AppRules{}, err
+		}
+	}
+	if !manages || req.Name != "" || req.Description != nil {
+		if err := s.updateWorkspaceRoleIn(ctx, st, ref.base.WorkspaceID, ref.realm, name, req); err != nil {
+			return dto.AppRules{}, err
+		}
 	}
 	return s.rules(ctx, st, ref)
+}
+
+// setRight gives a role of the base the grant of a right to manage (UsersGrant, SchemaGrant), or takes it.
+// Repeating is fine.
+func (s *service) setRight(ctx context.Context, ref appRef, role string, grant sereniauth.GrantInput, on bool) error {
+	held, err := s.auth.ListRoleGrants(ctx, ref.realm, ref.clientID, role)
+	if sereniauth.IsCode(err, sereniauth.CodeRoleNotFound) {
+		return refused(http.StatusNotFound, "role_not_found", fmt.Sprintf("No role %q on this base.", role))
+	}
+	if err != nil {
+		return authError(err)
+	}
+	has := false
+	for _, g := range held {
+		has = has || g.Name == grant.Name
+	}
+	if has == on {
+		return nil
+	}
+	if !on {
+		return authError(s.auth.RemoveRoleGrants(ctx, ref.realm, ref.clientID, role, []string{grant.Name}))
+	}
+	// Bases made before this grant don't have it yet; creating it again updates it
+	res, err := s.auth.BulkApplicationGrants(ctx, ref.realm, ref.clientID, sereniauth.BulkGrantsRequest{Create: []sereniauth.GrantInput{grant}})
+	if err != nil {
+		return authError(err)
+	}
+	for _, r := range res.Results {
+		if r.Outcome == "failed" {
+			logger.Get().Error().Interface("result", r).Str("grant", grant.Name).Msg("could not create the grant of a right to manage")
+			return app_errors.AppAuthUnavailable
+		}
+	}
+	return authError(s.auth.AddRoleGrants(ctx, ref.realm, ref.clientID, role, []string{grant.Name}))
 }
 
 func (s *service) DeleteRole(ctx context.Context, schemaName, baseID, name string) (dto.AppRules, error) {

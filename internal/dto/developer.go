@@ -210,6 +210,10 @@ type AppRole struct {
 	Builtin     bool   `json:"builtin"`
 	Default     bool   `json:"default"`
 	Rules       int    `json:"rules"` // grants the role holds
+	// ManageUsers: its users may manage the base's app users through the base API
+	ManageUsers bool `json:"manage_users"`
+	// ManageBase: its users may create, change and delete the base's tables and fields through the base API
+	ManageBase bool `json:"manage_base"`
 }
 
 // CreateAppRoleRequest creates a custom role
@@ -218,10 +222,14 @@ type CreateAppRoleRequest struct {
 	Description string `json:"description"`
 }
 
-// UpdateAppRoleRequest renames a role and/or changes its description
+// UpdateAppRoleRequest renames a role, changes its description and/or lets its users manage app users or the
+// base's tables. The name and description are the workspace's; the Manage fields are for one base, so only the
+// base's route takes them.
 type UpdateAppRoleRequest struct {
 	Name        string  `json:"name"`
 	Description *string `json:"description"`
+	ManageUsers *bool   `json:"manage_users"`
+	ManageBase  *bool   `json:"manage_base"`
 }
 
 // RuleTarget is a table or a storage folder that rules apply to

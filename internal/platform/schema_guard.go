@@ -129,7 +129,7 @@ func (a *API) acquireDBLock(ctx context.Context, baseID string, wait time.Durati
 // and a per-base lock so two schema changes never interleave. After a successful write it queues a cache
 // refresh.
 //
-// requireSchemaKey runs before it: only a secret key that may change the schema gets here.
+// requireSchemaAccess runs before it: only a secret key or a signed-in user that may change the schema gets here.
 func (a *API) schemaWrite() []gin.HandlerFunc {
 	return []gin.HandlerFunc{a.schemaWritesSwitch(), a.requireFeature(featureBaseManagement), a.lockSchema()}
 }

@@ -197,6 +197,8 @@ var errorMappings = []ErrorMappingEntry{
 	{app_errors.InvalidRolePriority, RBACError.InvalidRolePriority},
 	{app_errors.RoleAssignmentFailed, RBACError.RoleAssignmentFailed},
 	{app_errors.RoleRemovalFailed, RBACError.RoleRemovalFailed},
+	{app_errors.RoleInUse, RBACError.RoleInUse},
+	{app_errors.InvalidRoleGrants, RBACError.InvalidRoleGrants},
 
 	// Resource errors
 	{app_errors.ResourceNotFound, RBACError.ResourceNotFound},

@@ -12,8 +12,8 @@ What happens to every request to `/api/v1/{bs}/…`, and the sign-in routes of a
    │  key: X-Api-Key, or Bearer pk_/sk_; user token: Authorization: Bearer
    │  appauth.CheckKey: active key of this base; updates last_used_at and usage_count
    ├─ /auth/…            login.go → appauth/signin.go → sereni-auth /v1/realms/{ws}/auth/…
-   ├─ base management    requireSchemaKey: secret key with schema:write, else 403
-   ├─ /users…            requireUsersKey: secret key with users:manage, then the base's user_management switch, else 403
+   ├─ base management    requireSchemaAccess: secret key with schema:write, or a user token with a role holding base:manage; then the base's base_management switch, else 403
+   ├─ /users…            requireUsersAccess: secret key with users:manage, or a user token with a role holding base:users; then the base's user_management switch, else 403
    └─ tables, records    requireRules
       ├─ secret key: passes
       └─ public key: appauth.Authorize(method, /tables/<db_name>/…)

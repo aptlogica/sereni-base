@@ -31,9 +31,11 @@ const (
 	maxBody = 64 << 10
 	// maxText is the longest text kept of a value, e.g. of an email template
 	maxText = 500
-	// KeyID and BaseID are where the base API puts who made a call with a secret key, and on which base
-	KeyID  = "audit_key_id"
-	BaseID = "audit_base_id"
+	// KeyID, AppUserID and BaseID are where the base API puts the key and the signed-in app user (when a role of
+	// theirs allowed it) that made a call, and on which base
+	KeyID     = "audit_key_id"
+	AppUserID = "audit_app_user_id"
+	BaseID    = "audit_base_id"
 )
 
 // Event is what a route changes
@@ -87,6 +89,10 @@ var Events = map[string]Event{
 	"PUT /workspace/:id/app-users/:uid/roles": {"app_user.roles_changed", roles, "app_user", "uid"},
 	"PUT /workspace/:id/app-users/:uid/apps":  {"app_user.apps_changed", roles, "app_user", "uid"},
 
+	"POST /workspace/:id/roles":           {"role.created", roles, "workspace", "id"},
+	"PUT /workspace/:id/roles/:roleId":    {"role.changed", roles, "role", "roleId"},
+	"DELETE /workspace/:id/roles/:roleId": {"role.deleted", roles, "role", "roleId"},
+
 	"POST /workspace/:id/bulk-add-members": {"members.added", roles, "workspace", "id"},
 	"POST /workspace/:id/remove":           {"member.removed", roles, "workspace", "id"},
 	"DELETE /workspace/access/:id":         {"member.removed", roles, "access", "id"},
@@ -108,7 +114,7 @@ var Events = map[string]Event{
 	"PUT /table-constraint/:id":     {"constraint.changed", tables, "constraint", "id"},
 	"DELETE /table-constraint/:id":  {"constraint.deleted", tables, "constraint", "id"},
 
-	// Base management of the API, with a secret key
+	// Base management of the API, with a secret key or as an app user whose role may
 	"POST /:bs/tables":                                  {"table.created", tables, "table", ""},
 	"PATCH /:bs/tables/:table":                          {"table.changed", tables, "table", "table"},
 	"DELETE /:bs/tables/:table":                         {"table.deleted", tables, "table", "table"},
@@ -169,7 +175,7 @@ func (l *Log) record(c *gin.Context, e Event, body any) {
 	if len(params) > 0 {
 		data["path"] = params
 	}
-	for field, key := range map[string]string{"api_key_id": KeyID, "base_id": BaseID} {
+	for field, key := range map[string]string{"api_key_id": KeyID, "app_user_id": AppUserID, "base_id": BaseID} {
 		if v := c.GetString(key); v != "" {
 			data[field] = v
 		}

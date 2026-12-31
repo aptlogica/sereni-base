@@ -435,6 +435,8 @@ This document provides a comprehensive list of all success and error response co
 | 400 | RBAC_ERR_7039 | user list cannot be empty for bulk operations | At least one user must be specified for bulk operations |
 | 400 | RBAC_ERR_7040 | invalid scope type. Must be 'system', 'workspace', or 'base' | Valid scope types are: system, workspace, base |
 | 404 | RBAC_ERR_7041 | scope not found | The specified scope does not exist |
+| 409 | RBAC_ERR_7042 | role is in use | Users still have this role. Give them another role first |
+| 400 | RBAC_ERR_7043 | invalid role | The role needs a name, and each table may be listed once and must be in this workspace |
 
 ---
 

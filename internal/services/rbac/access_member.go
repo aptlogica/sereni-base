@@ -406,6 +406,34 @@ func (s *accessMemberService) GetUserHighestRole(ctx context.Context, schemaName
 	return highestRole, nil
 }
 
+// GetRoleTableGrants returns the access per table of a custom role; empty for a default role
+func (s *accessMemberService) GetRoleTableGrants(ctx context.Context, schemaName string, roleID string) (dto.TableGrants, error) {
+	if uuid.Validate(roleID) != nil {
+		return nil, app_errors.RoleNotFound
+	}
+	rows, err := s.repo.TableService.GetTableData(tenant.RoleTableAccess{}.TableName(schemaName),
+		common.CreateMultiFilterQuery([]dbModels.QueryFilter{{Column: "role_id", Operator: "eq", Value: roleID}}, nil, nil))
+	if err != nil {
+		return nil, app_errors.LogDatabaseError(err, "failed to get the table access of a role")
+	}
+	grants := make(dto.TableGrants, len(rows))
+	for _, row := range rows {
+		grants[cellText(row["model_id"])] = cellText(row["access"])
+	}
+	return grants, nil
+}
+
+// cellText is a text value of a query row, empty for NULL
+func cellText(v interface{}) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case []byte:
+		return string(t)
+	}
+	return fmt.Sprint(v)
+}
+
 func (s *accessMemberService) BulkAssignRoleToUsers(ctx context.Context, schemaName string, req dto.BulkAssignRoleRequest) error {
 	if len(req.UserIDs) == 0 {
 		return app_errors.EmptyUserList

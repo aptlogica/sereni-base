@@ -104,7 +104,7 @@ func (a *API) Register(api *gin.RouterGroup) {
 	// Not in data below: the Storage API asks the rules itself, because they may allow own files only
 	a.registerStorage(keyed)
 	if a.schemaSvc != nil {
-		a.registerSchemaWrites(keyed.Group("", requireSchemaKey()))
+		a.registerSchemaWrites(keyed.Group("", a.requireSchemaAccess()))
 	}
 
 	data := keyed.Group("", a.requireRules())

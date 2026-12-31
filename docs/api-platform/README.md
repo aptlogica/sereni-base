@@ -5,6 +5,7 @@ The base API lets your own apps, sites and scripts read and write the records in
 > **Every request needs an API key** of the base in the `X-Api-Key` header. The docs pages of a base are private or public: see [Who can open the docs](#who-can-open-the-docs).
 
 - **New here?** Start with the [guide](GUIDE.md): your first app, which key to use, email links, login, rules, and going live. It has the JavaScript, React, Node.js and Python code
+- **JavaScript or TypeScript?** Use the [SDK](https://github.com/aptlogica/serenibase-app-sdk) instead of writing requests yourself. Its [documentation](https://github.com/aptlogica/serenibase-app-sdk/blob/main/docs/README.md) is also in the app, under **Developer > Documentation > SDK**, and at `/guide/sdk` without an account
 - Full reference: [openapi.yaml](openapi.yaml) (OpenAPI 3)
 - The same guide, with your own tables in the examples: **Developer > Documentation** in the app
 
@@ -500,7 +501,18 @@ Your **server** can add and list the base's app users, change their roles and bl
 - Sign-up (`/auth/signup`) takes no role, because anyone can call it with the public key. Use `POST /users` from your server.
 - `409 user_exists`: the account may come from another base of the workspace. Give it a role with `PUT …/roles`.
 - Editing and deleting users is done in Developer > App users.
-- Never call this from a browser or a mobile app: it needs a secret key. Check on your server that the person asking may do it.
+- Never use a secret key in a browser or a mobile app. Check on your server that the person asking may do it, or let a role do it:
+
+### Let a role manage app users
+
+In Developer > Roles & rules, open **Management** and turn on **User management** for a custom role. Its users can then make the same calls from your app, with the **public key and their own access token**, so no server is needed. The User management API must be on. `GET /auth/permissions` answers `manage_users: true` for them. They are held to these limits (`403 forbidden`):
+
+- They can only invite (`"invite": true`), not choose a password for someone.
+- They can't change their own roles or block themselves.
+- They can only give and take roles that allow no more than their own roles do.
+- They can't block a user whose roles allow more than theirs, or who also has a role on another base.
+
+Only rules are compared. If your own server gives a role more by its name, check that there.
 
 ```bash
 curl -X PUT "$BASE/users/5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11/roles" -H "X-Api-Key: $KEY" \
@@ -512,8 +524,18 @@ curl -X PUT "$BASE/users/5f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a11/roles" -H "X-Api-K
 Base management lets your **server** create, change and delete tables, columns, constraints and the primary key. It is **off by default**:
 
 1. An owner or co-owner turns it on for the base in the Developer popup (**Base management API**), or with `PATCH /api/v1/base/{id}/api/settings` and `{"base_management": {"enabled": true}}`.
-2. Use a secret key with the "schema changes" permission. Any other key gets `403 forbidden`.
+2. Use a secret key with the "schema changes" permission, or [let a role do it](#let-a-role-manage-tables-and-fields). Any other call gets `403 forbidden`.
 3. Writes are made in the name of the user who turned the feature on (the base owner if that user has left). Only one schema change per base runs at a time (`503 unavailable` if one is still running after 30 seconds).
+
+### Let a role manage tables and fields
+
+In Developer > Roles & rules, open **Management** and turn on **Base management** for a custom role. Its users can then call every route below from your app, with the **public key and their own access token**. `GET /auth/permissions` answers `manage_base: true` for them. Give it only to people you trust with the whole base:
+
+- They can delete any table with its records. This can't be undone.
+- They get no records by it, but a lookup field they add to a table they can read shows the linked table's values, whatever its rules.
+- A table they create is closed to app users until an owner sets its rules in Roles & rules.
+
+### Routes
 
 While the feature is off, the write routes answer `403 feature_disabled`, and the base's `/docs`, `/redoc` and `/openapi.json` do not list them. `GET /tables`, `GET /tables/{table}` and `GET /tables/{table}/columns` are listed under Base management too, so they are hidden with it, but they keep working while it is off, with any key the rules allow to read.
 

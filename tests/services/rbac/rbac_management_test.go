@@ -302,6 +302,10 @@ func (m *MockAccessMemberService) BulkAssignRoleToUsers(ctx context.Context, sch
 	return args.Error(0)
 }
 
+func (m *MockAccessMemberService) GetRoleTableGrants(context.Context, string, string) (dto.TableGrants, error) {
+	return nil, nil
+}
+
 func (m *MockAccessMemberService) BulkRemoveRoleFromUsers(ctx context.Context, schemaName string, userIDs []string, scopeType string, scopeID *string, roleID string) error {
 	args := m.Called(ctx, schemaName, userIDs, scopeType, scopeID, roleID)
 	return args.Error(0)

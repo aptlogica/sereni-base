@@ -13,6 +13,7 @@ import (
 	"github.com/aptlogica/sereni-base/internal/config"
 	"github.com/aptlogica/sereni-base/internal/dto"
 	"github.com/aptlogica/sereni-base/internal/handlers/validators"
+	"github.com/aptlogica/sereni-base/internal/middleware"
 	_ "github.com/aptlogica/sereni-base/internal/models"
 	"github.com/aptlogica/sereni-base/internal/services/interfaces"
 	"github.com/aptlogica/sereni-base/internal/utils/response"
@@ -373,6 +374,17 @@ func (h *BaseHandler) GetTablesByBaseId(c *gin.Context) {
 	if err != nil {
 		response.CheckAndSendError(c, err)
 		return
+	}
+
+	// Leave out the tables a custom role hides (set by NewBaseTableFilter)
+	if canAccess, ok := c.Value(middleware.ModelAccessFilterKey).(func(string) bool); ok {
+		visible := make([]dto.TableResponse, 0, len(tables))
+		for _, t := range tables {
+			if canAccess(t.Model.ID.String()) {
+				visible = append(visible, t)
+			}
+		}
+		tables = visible
 	}
 
 	response.SendSuccess(c, "tables retrieved successfully", tables)
