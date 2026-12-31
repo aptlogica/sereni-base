@@ -143,7 +143,9 @@ services:
 
   rustfs:
     image: rustfs/rustfs:latest
-    # Only this machine: files are private, and browsers load them from serenibase
+    # S3 API: other containers only, not published to the host
+    expose:
+      - "9000"
     ports:
       - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001"
     environment:

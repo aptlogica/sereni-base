@@ -28,49 +28,49 @@ func TestRoleManagesBase(t *testing.T) {
 		var got struct {
 			ManageBase bool `json:"manage_base"`
 		}
-		builder.api(t, "GET", "/auth/permissions", nil).must(t, 200).into(t, &got)
+		builder.on(t, a, "GET", "/auth/permissions", nil).must(t, 200).into(t, &got)
 		if got.ManageBase != want {
 			t.Errorf("manage_base is %v, want %v", got.ManageBase, want)
 		}
 	}
 	feature(true)
-	builder.api(t, "POST", "/tables", object{"name": "Early"}).want(t, 403, "forbidden")
+	builder.on(t, a, "POST", "/tables", object{"name": "Early"}).want(t, 403, "forbidden")
 	may(false)
 	allow(true)
 	may(true)
 
-	made := idOf(t, builder.api(t, "POST", "/tables", object{"name": "Made", "columns": list{column("Name", "text")}}).must(t, 201))
+	made := idOf(t, builder.on(t, a, "POST", "/tables", object{"name": "Made", "columns": list{column("Name", "text")}}).must(t, 201))
 	mine := "/tables/" + made
-	builder.api(t, "GET", "/tables", nil).want(t, 200)
-	builder.api(t, "GET", at, nil).want(t, 200)
-	builder.api(t, "GET", at+"/columns", nil).want(t, 200)
-	builder.api(t, "PATCH", mine, object{"name": "Made too"}).want(t, 200)
-	col := idOf(t, builder.api(t, "POST", mine+"/columns", column("Code", "text")).must(t, 201))
-	builder.api(t, "PATCH", mine+"/columns/"+col, object{"title": "SKU"}).want(t, 200)
-	builder.api(t, "POST", mine+"/columns/reorder", object{"column": "SKU", "before": "Name"}).want(t, 200)
+	builder.on(t, a, "GET", "/tables", nil).want(t, 200)
+	builder.on(t, a, "GET", at, nil).want(t, 200)
+	builder.on(t, a, "GET", at+"/columns", nil).want(t, 200)
+	builder.on(t, a, "PATCH", mine, object{"name": "Made too"}).want(t, 200)
+	col := idOf(t, builder.on(t, a, "POST", mine+"/columns", column("Code", "text")).must(t, 201))
+	builder.on(t, a, "PATCH", mine+"/columns/"+col, object{"title": "SKU"}).want(t, 200)
+	builder.on(t, a, "POST", mine+"/columns/reorder", object{"column": "SKU", "before": "Name"}).want(t, 200)
 	unique := object{"title": "One", "type": "unique", "columns": list{"SKU"}}
-	builder.api(t, "POST", mine+"/constraints/check", unique).want(t, 200)
-	con := idOf(t, builder.api(t, "POST", mine+"/constraints", unique).must(t, 201))
-	builder.api(t, "GET", mine+"/constraints", nil).want(t, 200)
-	builder.api(t, "PUT", mine+"/constraints/"+con, object{"title": "One SKU", "type": "unique", "columns": list{"SKU"}}).want(t, 200)
-	builder.api(t, "DELETE", mine+"/constraints/"+con, nil).want(t, 200)
-	builder.api(t, "GET", mine+"/primary-key", nil).want(t, 200)
-	builder.api(t, "DELETE", mine+"/columns/"+col, nil).want(t, 200)
+	builder.on(t, a, "POST", mine+"/constraints/check", unique).want(t, 200)
+	con := idOf(t, builder.on(t, a, "POST", mine+"/constraints", unique).must(t, 201))
+	builder.on(t, a, "GET", mine+"/constraints", nil).want(t, 200)
+	builder.on(t, a, "PUT", mine+"/constraints/"+con, object{"title": "One SKU", "type": "unique", "columns": list{"SKU"}}).want(t, 200)
+	builder.on(t, a, "DELETE", mine+"/constraints/"+con, nil).want(t, 200)
+	builder.on(t, a, "GET", mine+"/primary-key", nil).want(t, 200)
+	builder.on(t, a, "DELETE", mine+"/columns/"+col, nil).want(t, 200)
 
 	// No records without a rule, not even of the table they made, and no app users
-	builder.api(t, "GET", records(table), nil).want(t, 403, "forbidden")
-	builder.api(t, "POST", records(made), object{"fields": object{"Name": "x"}}).want(t, 403, "forbidden")
-	builder.api(t, "GET", "/users", nil).want(t, 403)
+	builder.on(t, a, "GET", records(table), nil).want(t, 403, "forbidden")
+	builder.on(t, a, "POST", records(made), object{"fields": object{"Name": "x"}}).want(t, 403, "forbidden")
+	builder.on(t, a, "GET", "/users", nil).want(t, 403)
 	// Every record right is not the right to change tables
-	reader.api(t, "POST", "/tables", object{"name": "No"}).want(t, 403, "forbidden")
-	reader.api(t, "DELETE", at, nil).want(t, 403, "forbidden")
-	visitor(a).api(t, "POST", "/tables", object{"name": "No"}).want(t, 403, "forbidden")
+	reader.on(t, a, "POST", "/tables", object{"name": "No"}).want(t, 403, "forbidden")
+	reader.on(t, a, "DELETE", at, nil).want(t, 403, "forbidden")
+	visitor(a).on(t, a, "POST", "/tables", object{"name": "No"}).want(t, 403, "forbidden")
 
-	builder.api(t, "DELETE", mine, nil).want(t, 200)
+	builder.on(t, a, "DELETE", mine, nil).want(t, 200)
 	feature(false)
-	builder.api(t, "POST", "/tables", object{"name": "Off"}).want(t, 403, "feature_disabled")
+	builder.on(t, a, "POST", "/tables", object{"name": "Off"}).want(t, 403, "feature_disabled")
 	may(false)
 	feature(true)
 	allow(false)
-	builder.api(t, "POST", "/tables", object{"name": "Late"}).want(t, 403, "forbidden")
+	builder.on(t, a, "POST", "/tables", object{"name": "Late"}).want(t, 403, "forbidden")
 }
