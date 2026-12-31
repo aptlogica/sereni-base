@@ -32,6 +32,9 @@ const (
 var (
 	ownBaseTarget    = middleware.ScopeTarget{WorkspaceID: ownWorkspaceID, BaseID: ownBaseID}
 	victimBaseTarget = middleware.ScopeTarget{WorkspaceID: victimWorkspace, BaseID: victimBaseID}
+
+	ownTableTarget    = middleware.ScopeTarget{WorkspaceID: ownWorkspaceID, BaseID: ownBaseID, ModelID: ownModelID}
+	victimTableTarget = middleware.ScopeTarget{WorkspaceID: victimWorkspace, BaseID: victimBaseID, ModelID: victimModelID}
 )
 
 func lookupFrom(m map[string]string) func(context.Context, string, string) (string, error) {
@@ -113,22 +116,22 @@ func TestScopeLookups_Resolvers(t *testing.T) {
 		{"base param unknown", l.BaseParam("id"), "", "", idParam("base-unknown"), nil},
 		{"base param without workspace", l.BaseParam("id"), "", "", idParam("base-orphan"), nil},
 		{"base param without lookup", empty.BaseParam("id"), "", "", idParam(victimBaseID), nil},
-		{"model param", l.ModelParam("id"), "", "", idParam(victimModelID), []middleware.ScopeTarget{victimBaseTarget}},
+		{"model param", l.ModelParam("id"), "", "", idParam(victimModelID), []middleware.ScopeTarget{victimTableTarget}},
 		{"model param unknown", l.ModelParam("id"), "", "", idParam("model-unknown"), nil},
 		{"model param without lookup", empty.ModelParam("id"), "", "", idParam(victimModelID), nil},
-		{"column param", l.ColumnParam("id"), "", "", idParam(victimColumnID), []middleware.ScopeTarget{victimBaseTarget}},
+		{"column param", l.ColumnParam("id"), "", "", idParam(victimColumnID), []middleware.ScopeTarget{victimTableTarget}},
 		{"column param unknown", l.ColumnParam("id"), "", "", idParam("col-unknown"), nil},
 		{"column param without table", l.ColumnParam("id"), "", "", idParam("col-orphan"), nil},
 		{"column param without lookup", empty.ColumnParam("id"), "", "", idParam(victimColumnID), nil},
-		{"view param", l.ViewParam("id"), "", "", idParam(victimViewID), []middleware.ScopeTarget{victimBaseTarget}},
+		{"view param", l.ViewParam("id"), "", "", idParam(victimViewID), []middleware.ScopeTarget{victimTableTarget}},
 		{"view param unknown", l.ViewParam("id"), "", "", idParam("view-unknown"), nil},
 		{"view param without lookup", empty.ViewParam("id"), "", "", idParam(victimViewID), nil},
 
 		// Form fields
 		{"workspace form", l.WorkspaceForm("workspace_id"), formContent, form("workspace_id", victimWorkspace), nil, []middleware.ScopeTarget{{WorkspaceID: victimWorkspace}}},
 		{"workspace form missing", l.WorkspaceForm("workspace_id"), formContent, "", nil, nil},
-		{"model form", l.ModelForm(), formContent, form("model_id", ownModelID, "column_id", ownColumnID), nil, []middleware.ScopeTarget{ownBaseTarget}},
-		{"model form without column", l.ModelForm(), formContent, form("model_id", ownModelID), nil, []middleware.ScopeTarget{ownBaseTarget}},
+		{"model form", l.ModelForm(), formContent, form("model_id", ownModelID, "column_id", ownColumnID), nil, []middleware.ScopeTarget{ownTableTarget}},
+		{"model form without column", l.ModelForm(), formContent, form("model_id", ownModelID), nil, []middleware.ScopeTarget{ownTableTarget}},
 		{"model form column of another table", l.ModelForm(), formContent, form("model_id", ownModelID, "column_id", victimColumnID), nil, nil},
 		{"model form missing model", l.ModelForm(), formContent, form("column_id", ownColumnID), nil, nil},
 		{"import into base", l.TableImportForm(), formContent, form("base_id", ownBaseID, "workspace_id", ownWorkspaceID), nil, []middleware.ScopeTarget{ownBaseTarget}},
@@ -138,17 +141,17 @@ func TestScopeLookups_Resolvers(t *testing.T) {
 		{"import without target", l.TableImportForm(), formContent, "", nil, nil},
 
 		// JSON bodies
-		{"model body", l.ModelBody(), jsonContent, `{"model_id":"model-own","column_id":"col-own","values":{"col-own":1}}`, nil, []middleware.ScopeTarget{ownBaseTarget}},
-		{"model body matching base_id", l.ModelBody(), jsonContent, `{"model_id":"model-own","base_id":"base-own"}`, nil, []middleware.ScopeTarget{ownBaseTarget}},
+		{"model body", l.ModelBody(), jsonContent, `{"model_id":"model-own","column_id":"col-own","values":{"col-own":1}}`, nil, []middleware.ScopeTarget{ownTableTarget}},
+		{"model body matching base_id", l.ModelBody(), jsonContent, `{"model_id":"model-own","base_id":"base-own"}`, nil, []middleware.ScopeTarget{ownTableTarget}},
 		{"model body foreign base_id", l.ModelBody(), jsonContent, `{"model_id":"model-own","base_id":"base-victim"}`, nil, nil},
 		{"model body foreign column", l.ModelBody(), jsonContent, `{"model_id":"model-own","column_id":"col-victim"}`, nil, nil},
 		{"model body foreign values key", l.ModelBody(), jsonContent, `{"model_id":"model-own","values":{"col-own":1,"col-victim":2}}`, nil, nil},
-		{"model body links column", l.ModelBody(), jsonContent, `{"model_id":"model-own","meta":{"relation":{"with":"model-victim"}}}`, nil, []middleware.ScopeTarget{ownBaseTarget, victimBaseTarget}},
+		{"model body links column", l.ModelBody(), jsonContent, `{"model_id":"model-own","meta":{"relation":{"with":"model-victim"}}}`, nil, []middleware.ScopeTarget{ownTableTarget, victimTableTarget}},
 		{"model body link to unknown table", l.ModelBody(), jsonContent, `{"model_id":"model-own","meta":{"relation":{"with":"model-unknown"}}}`, nil, nil},
-		{"model body meta without relation", l.ModelBody(), jsonContent, `{"model_id":"model-own","meta":{"x":1}}`, nil, []middleware.ScopeTarget{ownBaseTarget}},
+		{"model body meta without relation", l.ModelBody(), jsonContent, `{"model_id":"model-own","meta":{"x":1}}`, nil, []middleware.ScopeTarget{ownTableTarget}},
 		{"model body missing model", l.ModelBody(), jsonContent, `{}`, nil, nil},
 		{"model body invalid json", l.ModelBody(), jsonContent, `{`, nil, nil},
-		{"column pair same table", l.ColumnPairBody("a", "b"), jsonContent, `{"a":"col-own","b":"col-own"}`, nil, []middleware.ScopeTarget{ownBaseTarget}},
+		{"column pair same table", l.ColumnPairBody("a", "b"), jsonContent, `{"a":"col-own","b":"col-own"}`, nil, []middleware.ScopeTarget{ownTableTarget}},
 		{"column pair across tables", l.ColumnPairBody("a", "b"), jsonContent, `{"a":"col-own","b":"col-victim"}`, nil, nil},
 		{"column pair unknown first", l.ColumnPairBody("a", "b"), jsonContent, `{"a":"col-unknown","b":"col-own"}`, nil, nil},
 		{"column pair invalid json", l.ColumnPairBody("a", "b"), jsonContent, `[`, nil, nil},

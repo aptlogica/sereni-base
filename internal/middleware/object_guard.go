@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 
 	appConstant "github.com/aptlogica/sereni-base/internal/constant"
 	"github.com/aptlogica/sereni-base/internal/dto"
@@ -26,6 +27,8 @@ import (
 type ScopeTarget struct {
 	WorkspaceID string
 	BaseID      string
+	// ModelID is the table, when the request is about one. Custom roles are checked against it.
+	ModelID string
 }
 
 // TargetResolver extracts the scope targets of a request. Every returned target must pass.
@@ -70,12 +73,13 @@ func NewObjectPermissionGuard(resourceCode, actionCode string, accessMemberSvc i
 			return
 		}
 
+		grants := newRoleGrants(accessMemberSvc, userInfo.Schema)
 		checked := make(map[ScopeTarget]bool, len(targets))
 		for _, t := range targets {
 			if checked[t] {
 				continue
 			}
-			if !hasScopedPermission(ctx, accessMemberSvc, userInfo, members, t, resourceCode, actionCode) {
+			if !hasScopedPermission(ctx, accessMemberSvc, userInfo, members, grants, t, resourceCode, actionCode) {
 				deny(c)
 				return
 			}
@@ -145,8 +149,69 @@ func hasScopedRole(ctx context.Context, svc interfaces.AccessMemberService, user
 	return false
 }
 
-func hasScopedPermission(ctx context.Context, svc interfaces.AccessMemberService, userInfo *UserInfo, members []dto.AccessMemberDTO, t ScopeTarget, resourceCode, actionCode string) bool {
+// roleGrants reads the table grants of custom roles, each role once per request
+type roleGrants struct {
+	svc    interfaces.AccessMemberService
+	schema string
+	cache  map[string]dto.TableGrants
+}
+
+func newRoleGrants(svc interfaces.AccessMemberService, schema string) *roleGrants {
+	return &roleGrants{svc: svc, schema: schema, cache: map[string]dto.TableGrants{}}
+}
+
+// ofBase returns the grants of the custom roles the user has on a base; none when they only have default roles
+func (g *roleGrants) ofBase(ctx context.Context, members []dto.AccessMemberDTO, baseID string) ([]dto.TableGrants, error) {
+	var out []dto.TableGrants
 	for _, m := range members {
+		if m.ScopeType != appConstant.ScopeLevels.Base || baseID == "" || strValue(m.ScopeID) != baseID {
+			continue
+		}
+		grants, ok := g.cache[m.RoleID]
+		if !ok {
+			var err error
+			if grants, err = g.svc.GetRoleTableGrants(ctx, g.schema, m.RoleID); err != nil {
+				return nil, err
+			}
+			g.cache[m.RoleID] = grants
+		}
+		if len(grants) > 0 {
+			out = append(out, grants)
+		}
+	}
+	return out, nil
+}
+
+func anyGrantAllows(grants []dto.TableGrants, modelID, resourceCode, actionCode string) bool {
+	if resourceCode == "" {
+		resourceCode, actionCode = appConstant.ResourceCodes.Table, appConstant.ActionCodes.Read
+	}
+	for _, g := range grants {
+		if g.Allows(modelID, resourceCode, actionCode) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasScopedPermission(ctx context.Context, svc interfaces.AccessMemberService, userInfo *UserInfo, members []dto.AccessMemberDTO, grants *roleGrants, t ScopeTarget, resourceCode, actionCode string) bool {
+	// On a table, a custom role decides alone what the user's access to the base gives. System and workspace
+	// memberships still count below.
+	limited := false
+	if t.ModelID != "" {
+		custom, err := grants.ofBase(ctx, members, t.BaseID)
+		if err != nil {
+			return false
+		}
+		if anyGrantAllows(custom, t.ModelID, resourceCode, actionCode) {
+			return true
+		}
+		limited = len(custom) > 0
+	}
+	for _, m := range members {
+		if limited && m.ScopeType == appConstant.ScopeLevels.Base {
+			continue
+		}
 		var scopeID string
 		if m.ScopeID != nil {
 			scopeID = *m.ScopeID
@@ -189,7 +254,12 @@ func (l ScopeLookups) modelTarget(ctx context.Context, schema, modelID string) (
 	if err != nil {
 		return ScopeTarget{}, errOutOfScope
 	}
-	return l.baseTarget(ctx, schema, baseID)
+	t, err := l.baseTarget(ctx, schema, baseID)
+	if err != nil {
+		return ScopeTarget{}, err
+	}
+	t.ModelID = modelID
+	return t, nil
 }
 
 func (l ScopeLookups) columnModelID(ctx context.Context, schema, columnID string) (string, error) {
@@ -268,6 +338,14 @@ func (l ScopeLookups) BaseParam(name string) TargetResolver {
 func (l ScopeLookups) ModelParam(name string) TargetResolver {
 	return func(c *gin.Context, schema string) ([]ScopeTarget, error) {
 		t, err := l.modelTarget(c.Request.Context(), schema, c.Param(name))
+		return []ScopeTarget{t}, err
+	}
+}
+
+// ModelQuery targets the base of the table named by a query parameter.
+func (l ScopeLookups) ModelQuery(name string) TargetResolver {
+	return func(c *gin.Context, schema string) ([]ScopeTarget, error) {
+		t, err := l.modelTarget(c.Request.Context(), schema, strings.TrimSpace(c.Query(name)))
 		return []ScopeTarget{t}, err
 	}
 }
@@ -511,16 +589,58 @@ func NewModelAccessFilter(accessMemberSvc interfaces.AccessMemberService, l Scop
 		if err != nil {
 			members = nil
 		}
+		grants := newRoleGrants(accessMemberSvc, userInfo.Schema)
 		cache := map[string]bool{}
 		c.Set(ModelAccessFilterKey, func(modelID string) bool {
 			if allowed, ok := cache[modelID]; ok {
 				return allowed
 			}
 			t, err := l.modelTarget(ctx, userInfo.Schema, modelID)
-			allowed := err == nil && hasScopedPermission(ctx, accessMemberSvc, userInfo, members, t, "", "")
+			allowed := err == nil && hasScopedPermission(ctx, accessMemberSvc, userInfo, members, grants, t, "", "")
 			cache[modelID] = allowed
 			return allowed
 		})
+		c.Next()
+	}
+}
+
+// NewBaseTableFilter stores the same filter as NewModelAccessFilter for a route that lists the tables of the base
+// named by a path parameter. It is only stored for users whose access to the base is a custom role.
+func NewBaseTableFilter(accessMemberSvc interfaces.AccessMemberService, l ScopeLookups, param string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		deny := func() {
+			response.SendError(c, responseConst.Error.UnauthorizedAccess)
+			c.Abort()
+		}
+		userInfo, err := ExtractUserInfo(c)
+		if err != nil {
+			deny()
+			return
+		}
+		ctx, baseID := c.Request.Context(), c.Param(param)
+		members, err := accessMemberSvc.GetUserAccessMembers(ctx, userInfo.Schema, userInfo.UserID)
+		if err != nil {
+			deny()
+			return
+		}
+		grants := newRoleGrants(accessMemberSvc, userInfo.Schema)
+		custom, err := grants.ofBase(ctx, members, baseID)
+		if err != nil {
+			deny()
+			return
+		}
+		if len(custom) == 0 {
+			c.Next()
+			return
+		}
+		// A system or workspace membership that reads tables sees all of them
+		if t, err := l.baseTarget(ctx, userInfo.Schema, baseID); err == nil &&
+			hasScopedPermission(ctx, accessMemberSvc, userInfo, members, grants, ScopeTarget{WorkspaceID: t.WorkspaceID},
+				appConstant.ResourceCodes.Table, appConstant.ActionCodes.Read) {
+			c.Next()
+			return
+		}
+		c.Set(ModelAccessFilterKey, func(modelID string) bool { return anyGrantAllows(custom, modelID, "", "") })
 		c.Next()
 	}
 }

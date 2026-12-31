@@ -1522,11 +1522,11 @@ func (s *rbacManagementService) handleBaseMembership(
 			continue
 		}
 
-		if baseMembership.Role != "base-member" && baseMembership.Role != "base-read" {
+		if !s.isBaseRole(ctxData, baseMembership.Role) {
 			ctxData.summary.SkippedCount++
 			ctxData.summary.SkippedMembers = append(ctxData.summary.SkippedMembers, SkippedMember{
 				Index:  index,
-				Reason: fmt.Sprintf("invalid base role: %s (bases[%d]), must be 'base-member' or 'base-read'", baseMembership.Role, j),
+				Reason: fmt.Sprintf("invalid base role: %s (bases[%d]), must be 'base-member', 'base-read' or a custom role", baseMembership.Role, j),
 				Role:   "",
 			})
 			continue
@@ -1534,6 +1534,18 @@ func (s *rbacManagementService) handleBaseMembership(
 
 		s.processBaseMembership(ctxData, index, j, baseMembership)
 	}
+}
+
+// isBaseRole reports whether a role can be given on a base: base-member, base-read or a custom role
+func (s *rbacManagementService) isBaseRole(ctxData membershipProcessingContext, name string) bool {
+	if name == constant.RBACRoleNames.BaseMember || name == constant.RBACRoleNames.BaseMemberReadOnly {
+		return true
+	}
+	if name == "" {
+		return false
+	}
+	role, err := s.GetRoleByName(ctxData.ctx, ctxData.schema, name)
+	return err == nil && role.WorkspaceID != nil && role.ScopeLevel == constant.ScopeLevels.Base
 }
 
 func (s *rbacManagementService) convertWorkspaceToBaseIfNeeded(
@@ -1615,6 +1627,18 @@ func (s *rbacManagementService) processBaseMembership(
 			Reason: fmt.Sprintf("failed to get base role: %v (bases[%d])", err, baseIndex),
 			Role:   baseMembership.Role,
 			Error:  err,
+		})
+		return
+	}
+
+	// A custom role belongs to one workspace
+	if roleData.WorkspaceID != nil && *roleData.WorkspaceID != baseData.WorkspaceID {
+		ctxData.summary.FailedCount++
+		ctxData.summary.FailedMembers = append(ctxData.summary.FailedMembers, FailedMember{
+			Index:  index,
+			Reason: fmt.Sprintf("role belongs to another workspace (bases[%d])", baseIndex),
+			Role:   baseMembership.Role,
+			Error:  app_errors.RoleNotFound,
 		})
 		return
 	}

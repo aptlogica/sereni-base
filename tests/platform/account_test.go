@@ -87,7 +87,7 @@ func TestPermissionsRoute(t *testing.T) {
 	m := accessAPI(t, &accountAccess{fakeAccess: &fakeAccess{}})
 	code, body := m.send("GET", "/auth/permissions", "", "X-Api-Key", publicKey, "Authorization", "Bearer jwt")
 	assert.Equal(t, http.StatusOK, code)
-	assert.Contains(t, body, `"data":{"user_id":"u1","roles":["editor"],"tables":[],"folders":[]}`)
+	assert.Contains(t, body, `"data":{"user_id":"u1","roles":["editor"],"tables":[],"folders":[],"manage_users":false}`)
 	_, body = m.send("GET", "/auth/permissions", "", "X-Api-Key", publicKey)
 	assert.Contains(t, body, `"user_id":null`, "a visitor")
 	code, _ = m.send("GET", "/auth/permissions", "", "X-Api-Key", secretKey)

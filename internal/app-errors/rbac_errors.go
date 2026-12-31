@@ -16,6 +16,8 @@ var (
 	InvalidRolePriority  = errors.New("invalid role priority value")
 	RoleAssignmentFailed = errors.New("failed to assign role to user")
 	RoleRemovalFailed    = errors.New("failed to remove role from user")
+	RoleInUse            = errors.New("users still have this role")
+	InvalidRoleGrants    = errors.New("the role needs a name, and each table once and from this workspace")
 
 	// Resource errors
 	ResourceNotFound      = errors.New("resource not found")

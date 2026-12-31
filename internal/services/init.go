@@ -41,6 +41,7 @@ var NewAccessMemberService = rbac.NewAccessMemberService
 var NewRBACAccessRoleService = rbac.NewAccessRoleService
 var NewRBACPermissionService = rbac.NewPermissionService
 var NewRolePermissionService = rbac.NewRolePermissionService
+var NewCustomRoleService = rbac.NewCustomRoleService
 var NewRBACManagementService = rbac.NewRBACManagementService
 
 // RBAC service type exports

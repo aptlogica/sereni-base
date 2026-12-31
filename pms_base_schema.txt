@@ -1,0 +1,580 @@
+{
+  "data": [
+    {
+      "id": "tbl_bfcaf8e1bdbf469c8697140a42056153",
+      "name": "Projects",
+      "base_id": "bse_2543644c593b4732a54c8dadcae24a7e",
+      "fields": [
+        {
+          "id": "fld_7e249a741b684342856ea7f9e8869f55",
+          "name": "Name",
+          "type": "text",
+          "read_only": false
+        },
+        {
+          "id": "fld_7ec40abba759475d94e5412f7f6a0a7c",
+          "name": "Description",
+          "type": "long_text",
+          "read_only": false
+        },
+        {
+          "id": "fld_43c1620f7c4b457e89b29eb473ad849e",
+          "name": "Status",
+          "type": "single_select",
+          "read_only": false,
+          "options": [
+            "Active",
+            "On hold",
+            "Completed",
+            "Archived"
+          ]
+        },
+        {
+          "id": "fld_394d854dfd8d44128812c192dc373af0",
+          "name": "Start date",
+          "type": "date",
+          "read_only": false
+        },
+        {
+          "id": "fld_1a6439cd0c6c4f1ba909a271367c4f28",
+          "name": "Due date",
+          "type": "date",
+          "read_only": false
+        },
+        {
+          "id": "fld_9b39674b0d90468cb8912ad6e1f464d8",
+          "name": "Attachments",
+          "type": "attachment",
+          "read_only": false
+        },
+        {
+          "id": "fld_d65e056d82664d569d30472757da5704",
+          "name": "Tasks",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_cdc51d93117544eb85d56450e64c62fa",
+          "multiple": true,
+          "lookups": []
+        },
+        {
+          "id": "fld_87f7de993be74c519e3308a0d37173fc",
+          "name": "Issues",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_f390563dfbc14e01ac885d5f7ed298c6",
+          "multiple": true,
+          "lookups": []
+        },
+        {
+          "id": "fld_e7d6729de27847aab9cd81a5ff7aae05",
+          "name": "Key",
+          "type": "text",
+          "read_only": false
+        },
+        {
+          "id": "fld_0506ac421af5469bb7cc7496a6aacd1d",
+          "name": "Lead",
+          "type": "user",
+          "read_only": false
+        },
+        {
+          "id": "fld_0e6acf3e88d44c82b122573c369920bc",
+          "name": "Sprints",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_b9a82f4aeac14a1cab9f40be6d88d518",
+          "multiple": true,
+          "lookups": []
+        }
+      ]
+    },
+    {
+      "id": "tbl_02c692b97bbb45339374835fb7d86c2b",
+      "name": "Members",
+      "base_id": "bse_2543644c593b4732a54c8dadcae24a7e",
+      "fields": [
+        {
+          "id": "fld_2a238dc133a6455c8cc7d251be7a7830",
+          "name": "Name",
+          "type": "text",
+          "read_only": false
+        },
+        {
+          "id": "fld_27c5b356c63e4ad9a8de5e578d389a4b",
+          "name": "Job title",
+          "type": "text",
+          "read_only": false
+        },
+        {
+          "id": "fld_7714bfa8922042cab6e54c058201b8e4",
+          "name": "Account",
+          "type": "user",
+          "read_only": false
+        }
+      ]
+    },
+    {
+      "id": "tbl_b9a82f4aeac14a1cab9f40be6d88d518",
+      "name": "Sprints",
+      "base_id": "bse_2543644c593b4732a54c8dadcae24a7e",
+      "fields": [
+        {
+          "id": "fld_b9c1279718c3492eb3c22bff5f63b1a4",
+          "name": "Name",
+          "type": "text",
+          "read_only": false
+        },
+        {
+          "id": "fld_6917c19b7cdb4e628277f470e7f87864",
+          "name": "Goal",
+          "type": "long_text",
+          "read_only": false
+        },
+        {
+          "id": "fld_a00705fd17df45978173f579c6e9a22d",
+          "name": "Start date",
+          "type": "date",
+          "read_only": false
+        },
+        {
+          "id": "fld_94bef9ef1f6b46f1bfafe84af3c10a80",
+          "name": "End date",
+          "type": "date",
+          "read_only": false
+        },
+        {
+          "id": "fld_92ce18137a6a4b9cb5024e8674143b99",
+          "name": "Status",
+          "type": "single_select",
+          "read_only": false,
+          "options": [
+            "Planned",
+            "Active",
+            "Completed"
+          ]
+        },
+        {
+          "id": "fld_e02f81cab9dc41018f7a0130c133d958",
+          "name": "Project",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_bfcaf8e1bdbf469c8697140a42056153",
+          "multiple": false,
+          "lookups": []
+        },
+        {
+          "id": "fld_da1c98eaa9ba4d0da4baaa084a15aab2",
+          "name": "Tasks",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_cdc51d93117544eb85d56450e64c62fa",
+          "multiple": true,
+          "lookups": []
+        }
+      ]
+    },
+    {
+      "id": "tbl_fde19cd5503e4cf3ae62fec3b412c631",
+      "name": "Work logs",
+      "base_id": "bse_2543644c593b4732a54c8dadcae24a7e",
+      "fields": [
+        {
+          "id": "fld_000c653ce33b43f3be434b92b18d34a7",
+          "name": "Note",
+          "type": "text",
+          "read_only": false
+        },
+        {
+          "id": "fld_0e0cfcb006bd4a0db2ab5dd66dd7fae4",
+          "name": "Date",
+          "type": "date",
+          "read_only": false
+        },
+        {
+          "id": "fld_d12be0e664ff492ca0749b74f3a987ad",
+          "name": "Time spent",
+          "type": "duration",
+          "read_only": false
+        },
+        {
+          "id": "fld_9b283058632849d68606b012c01fee8e",
+          "name": "Task",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_cdc51d93117544eb85d56450e64c62fa",
+          "multiple": false,
+          "lookups": []
+        }
+      ]
+    },
+    {
+      "id": "tbl_8c1a43152adf41869cc6c465ffc99c36",
+      "name": "Activity",
+      "base_id": "bse_2543644c593b4732a54c8dadcae24a7e",
+      "fields": [
+        {
+          "id": "fld_787be2bd7bc44b18b331cfe270b01801",
+          "name": "Field",
+          "type": "text",
+          "read_only": false
+        },
+        {
+          "id": "fld_ce53962abb7749a0a7b476feb66d661d",
+          "name": "Old value",
+          "type": "long_text",
+          "read_only": false
+        },
+        {
+          "id": "fld_20fc9a5708c746f9afad7582d5d5fa3e",
+          "name": "New value",
+          "type": "long_text",
+          "read_only": false
+        },
+        {
+          "id": "fld_d396ceb39be4471ba3079cd7fdb80408",
+          "name": "Task",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_cdc51d93117544eb85d56450e64c62fa",
+          "multiple": false,
+          "lookups": []
+        }
+      ]
+    },
+    {
+      "id": "tbl_cdc51d93117544eb85d56450e64c62fa",
+      "name": "Tasks",
+      "base_id": "bse_2543644c593b4732a54c8dadcae24a7e",
+      "fields": [
+        {
+          "id": "fld_a35aff59426f4b2e83bca8d156e425d3",
+          "name": "Title",
+          "type": "text",
+          "read_only": false
+        },
+        {
+          "id": "fld_a2711bc1ef2946a1835489133dd71018",
+          "name": "Description",
+          "type": "long_text",
+          "read_only": false
+        },
+        {
+          "id": "fld_efab2beaef4e4186a4dd2e1072ad32d3",
+          "name": "Status",
+          "type": "single_select",
+          "read_only": false,
+          "options": [
+            "To do",
+            "In progress",
+            "In review",
+            "Done"
+          ]
+        },
+        {
+          "id": "fld_6c17442b97e0409fafb50634a37918f0",
+          "name": "Priority",
+          "type": "single_select",
+          "read_only": false,
+          "options": [
+            "Medium",
+            "Low",
+            "High",
+            "Urgent"
+          ]
+        },
+        {
+          "id": "fld_f2677d04a9e845d287270112dbc3e183",
+          "name": "Due date",
+          "type": "date",
+          "read_only": false
+        },
+        {
+          "id": "fld_c6fbc7d498064ae59064dae13b89e1ce",
+          "name": "Attachments",
+          "type": "attachment",
+          "read_only": false
+        },
+        {
+          "id": "fld_0cdf24d7c5c64de2a191b386670acfd2",
+          "name": "Project",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_bfcaf8e1bdbf469c8697140a42056153",
+          "multiple": false,
+          "lookups": []
+        },
+        {
+          "id": "fld_56edd9e30f224234826e3b717a26d97b",
+          "name": "Issues",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_f390563dfbc14e01ac885d5f7ed298c6",
+          "multiple": true,
+          "lookups": []
+        },
+        {
+          "id": "fld_457ede3403ff4ed2b363e2dae2efad83",
+          "name": "Comments",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_ec47741a98ca45f5a94201f7e260a66f",
+          "multiple": true,
+          "lookups": []
+        },
+        {
+          "id": "fld_d94f6bdb9dcc429daa8fe990d1c977d4",
+          "name": "Task key",
+          "type": "text",
+          "read_only": false
+        },
+        {
+          "id": "fld_3173ba677f6c43ccb517bfb84921622d",
+          "name": "Type",
+          "type": "single_select",
+          "read_only": false,
+          "options": [
+            "Epic",
+            "Story",
+            "Task",
+            "Bug",
+            "Sub-task"
+          ]
+        },
+        {
+          "id": "fld_6cc78db9c64f4a2eba6fb1688900b606",
+          "name": "Assignee",
+          "type": "user",
+          "read_only": false
+        },
+        {
+          "id": "fld_0f952e4132f243f69c422c6c8e1b3886",
+          "name": "Reporter",
+          "type": "user",
+          "read_only": false
+        },
+        {
+          "id": "fld_b8469c359e524af29a8c1f854c5a3bf4",
+          "name": "Story points",
+          "type": "decimal",
+          "read_only": false
+        },
+        {
+          "id": "fld_efff87aca1e2448ea4720ffdbbfd990e",
+          "name": "Rank",
+          "type": "decimal",
+          "read_only": false
+        },
+        {
+          "id": "fld_e0741385a82c40019805a51cb65edb2c",
+          "name": "Estimate",
+          "type": "duration",
+          "read_only": false
+        },
+        {
+          "id": "fld_b46a400fa1874c3d889c311d5f5bc4ee",
+          "name": "Labels",
+          "type": "multi_select",
+          "read_only": false,
+          "options": [
+            "Frontend",
+            "Backend",
+            "Design",
+            "Testing"
+          ]
+        },
+        {
+          "id": "fld_74ade9ccb7ed4026ab803bfed73e87c5",
+          "name": "Start date",
+          "type": "date",
+          "read_only": false
+        },
+        {
+          "id": "fld_de9df919d82148b08a9d16065eb7ea5f",
+          "name": "Completed at",
+          "type": "date_time",
+          "read_only": false
+        },
+        {
+          "id": "fld_9bec4ea57ba54b81b448fc9fc79d1fd7",
+          "name": "Sprint",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_b9a82f4aeac14a1cab9f40be6d88d518",
+          "multiple": false,
+          "lookups": []
+        },
+        {
+          "id": "fld_756fcada768b47a8a8511ef2a0727e04",
+          "name": "Work logs",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_fde19cd5503e4cf3ae62fec3b412c631",
+          "multiple": true,
+          "lookups": []
+        },
+        {
+          "id": "fld_122180d2e67b4e8f8d29d872f6243fb1",
+          "name": "Activity",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_8c1a43152adf41869cc6c465ffc99c36",
+          "multiple": true,
+          "lookups": []
+        },
+        {
+          "id": "fld_4cd229f3cc4c417aab53c4dfd7e6d3fa",
+          "name": "Parent",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_cdc51d93117544eb85d56450e64c62fa",
+          "multiple": true,
+          "lookups": []
+        },
+        {
+          "id": "fld_c52a89e2d2cf4a208c08ff58792d4e14",
+          "name": "Blocked by",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_cdc51d93117544eb85d56450e64c62fa",
+          "multiple": true,
+          "lookups": []
+        }
+      ]
+    },
+    {
+      "id": "tbl_f390563dfbc14e01ac885d5f7ed298c6",
+      "name": "Issues",
+      "base_id": "bse_2543644c593b4732a54c8dadcae24a7e",
+      "fields": [
+        {
+          "id": "fld_d86dd091e8184f5284dbaf9dc1effca6",
+          "name": "Title",
+          "type": "text",
+          "read_only": false
+        },
+        {
+          "id": "fld_1dc660c87f80441e979ce10021cd67e9",
+          "name": "Description",
+          "type": "long_text",
+          "read_only": false
+        },
+        {
+          "id": "fld_d073193697214551abbb96e2cec948df",
+          "name": "Type",
+          "type": "single_select",
+          "read_only": false,
+          "options": [
+            "Bug",
+            "Improvement",
+            "Question"
+          ]
+        },
+        {
+          "id": "fld_a3a7f5ee8be549a5adb6392c860d29af",
+          "name": "Status",
+          "type": "single_select",
+          "read_only": false,
+          "options": [
+            "Open",
+            "In progress",
+            "Resolved",
+            "Closed"
+          ]
+        },
+        {
+          "id": "fld_1aa6d68a6d404b32a2cb7f7a6ebb8ce4",
+          "name": "Severity",
+          "type": "single_select",
+          "read_only": false,
+          "options": [
+            "Minor",
+            "Major",
+            "Critical"
+          ]
+        },
+        {
+          "id": "fld_a20f08adc60e42d194f6f080a5de26f2",
+          "name": "Attachments",
+          "type": "attachment",
+          "read_only": false
+        },
+        {
+          "id": "fld_d50c2f4602c04f3b888f1ce33c451fa7",
+          "name": "Project",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_bfcaf8e1bdbf469c8697140a42056153",
+          "multiple": false,
+          "lookups": []
+        },
+        {
+          "id": "fld_300a8390ce314194a9f63bb0f3ef1771",
+          "name": "Task",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_cdc51d93117544eb85d56450e64c62fa",
+          "multiple": false,
+          "lookups": []
+        },
+        {
+          "id": "fld_86b4dc653ff44a70803219800d693efc",
+          "name": "Comments",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_ec47741a98ca45f5a94201f7e260a66f",
+          "multiple": true,
+          "lookups": []
+        },
+        {
+          "id": "fld_ff17fbb024fc4956940410d4237ab755",
+          "name": "Assignee",
+          "type": "user",
+          "read_only": false
+        }
+      ]
+    },
+    {
+      "id": "tbl_ec47741a98ca45f5a94201f7e260a66f",
+      "name": "Comments",
+      "base_id": "bse_2543644c593b4732a54c8dadcae24a7e",
+      "fields": [
+        {
+          "id": "fld_90131b0998b24b3b8f15d6da2bf8457f",
+          "name": "Body",
+          "type": "long_text",
+          "read_only": false
+        },
+        {
+          "id": "fld_3bb0f08ad6224cd5b89db70b95cbf90b",
+          "name": "Author name",
+          "type": "text",
+          "read_only": false
+        },
+        {
+          "id": "fld_2c610c843b1f408fbac2b351c90e569b",
+          "name": "Attachments",
+          "type": "attachment",
+          "read_only": false
+        },
+        {
+          "id": "fld_859b1b07abec453a83b311988a711656",
+          "name": "Task",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_cdc51d93117544eb85d56450e64c62fa",
+          "multiple": false,
+          "lookups": []
+        },
+        {
+          "id": "fld_3822424b04d74bd48e408321e0af87fc",
+          "name": "Issue",
+          "type": "links",
+          "read_only": false,
+          "linked_table_id": "tbl_f390563dfbc14e01ac885d5f7ed298c6",
+          "multiple": false,
+          "lookups": []
+        }
+      ]
+    }
+  ]
+}

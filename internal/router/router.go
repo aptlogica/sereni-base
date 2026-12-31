@@ -62,6 +62,7 @@ type Handlers struct {
 	Asset           *handlers.AssetsHandler
 	Table           *handlers.TableHandler
 	User            *handlers.UserHandler
+	Role            *handlers.RoleHandler
 	Organization    *handlers.OrganizationHandler
 	Automation      *handlers.AutomationHandler
 	PrimaryKey      *handlers.PrimaryKeyHandler
@@ -470,6 +471,14 @@ func setupWorkspaceRoutes(private *gin.RouterGroup, handlers Handlers, middlewar
 		workspace.PUT("/:id/app-users/:uid/roles", wsOwnerOnly, dev.SetWorkspaceUserRoles)
 		workspace.GET("/:id/app-users/:uid/summary", wsOwnerOnly, dev.UserSummary)
 
+		// Roles of SereniBase users: the default ones, and custom ones with access per table
+		workspace.GET("/:id/roles",
+			objectGuard(middlewares, appConstant.ResourceCodes.Members, appConstant.ActionCodes.Read, wsParam),
+			handlers.Role.List)
+		workspace.POST("/:id/roles", wsOwnerOnly, handlers.Role.Create)
+		workspace.PUT("/:id/roles/:roleId", wsOwnerOnly, handlers.Role.Update)
+		workspace.DELETE("/:id/roles/:roleId", wsOwnerOnly, handlers.Role.Delete)
+
 		// Creates a new base from an exported base file
 		workspace.POST("/:id/import-base",
 			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Create, wsParam),
@@ -503,15 +512,11 @@ func setupBaseRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 			handlers.Auth.RemoveUserFromBase)
 		base.GET("/:id/members",
 			baseAccess,
-			middleware.NewRoleGuard(
-				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner, appConstant.RBACRoleNames.WorkspaceMaintainer, appConstant.RBACRoleNames.WorkspaceMaintainerRO, appConstant.RBACRoleNames.BaseMember, appConstant.RBACRoleNames.BaseMemberReadOnly},
-				middlewares.AccessMemberService, "").Middleware(),
+			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Read, baseParam),
 			handlers.Auth.GetBaseMembers)
 		base.GET("/:id/members-with-roles",
 			baseAccess,
-			middleware.NewRoleGuard(
-				[]string{appConstant.RBACRoleNames.Owner, appConstant.RBACRoleNames.CoOwner, appConstant.RBACRoleNames.WorkspaceMaintainer, appConstant.RBACRoleNames.WorkspaceMaintainerRO, appConstant.RBACRoleNames.BaseMember, appConstant.RBACRoleNames.BaseMemberReadOnly},
-				middlewares.AccessMemberService, "").Middleware(),
+			objectGuard(middlewares, appConstant.ResourceCodes.Base, appConstant.ActionCodes.Read, baseParam),
 			handlers.Auth.GetBaseMembersWithRole)
 		base.POST("/:id/bulk-add-members",
 			objectGuard(middlewares, appConstant.ResourceCodes.Members, appConstant.ActionCodes.Invite, baseParam),
@@ -612,7 +617,9 @@ func setupBaseRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 
 		// All access operations
 		base.GET("/:id", baseAccess, handlers.Base.GetBaseByID)
-		base.GET("/:id/tables", baseAccess, handlers.Base.GetTablesByBaseId)
+		base.GET("/:id/tables", baseAccess,
+			middleware.NewBaseTableFilter(middlewares.AccessMemberService, lk, "id"),
+			handlers.Base.GetTablesByBaseId)
 	}
 }
 
@@ -782,15 +789,16 @@ func setupViewRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Mi
 // structure, so they use the table permissions: read to list and check, update to change.
 func setupTableConstraintRoutes(private *gin.RouterGroup, handlers Handlers, middlewares Middlewares) {
 	constraint := private.Group("/table-constraint")
+	lk := middlewares.ScopeLookups
 	{
 		constraint.GET("",
-			middleware.NewPermissionGuard(appConstant.ResourceCodes.Table, appConstant.ActionCodes.Read, middlewares.AccessMemberService).Middleware(),
+			objectGuard(middlewares, appConstant.ResourceCodes.Table, appConstant.ActionCodes.Read, lk.ModelQuery("model_id")),
 			handlers.TableConstraint.GetTableConstraints)
 		constraint.POST("/check",
-			middleware.NewPermissionGuard(appConstant.ResourceCodes.Table, appConstant.ActionCodes.Read, middlewares.AccessMemberService).Middleware(),
+			objectGuard(middlewares, appConstant.ResourceCodes.Table, appConstant.ActionCodes.Read, lk.ModelBody()),
 			handlers.TableConstraint.CheckTableConstraint)
 		constraint.POST(RouteCreate,
-			middleware.NewPermissionGuard(appConstant.ResourceCodes.Table, appConstant.ActionCodes.Update, middlewares.AccessMemberService).Middleware(),
+			objectGuard(middlewares, appConstant.ResourceCodes.Table, appConstant.ActionCodes.Update, lk.ModelBody()),
 			handlers.TableConstraint.CreateTableConstraint)
 		constraint.PUT("/:id",
 			middleware.NewPermissionGuard(appConstant.ResourceCodes.Table, appConstant.ActionCodes.Update, middlewares.AccessMemberService).Middleware(),

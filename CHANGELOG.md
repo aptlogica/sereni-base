@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added – app user roles that can manage app users
+- Roles & rules: a custom role can be allowed to manage the base's app users (`manage_users` in `PATCH /api/v1/base/{id}/app-roles/{name}` and in the roles of `GET …/app-rules`). Off for every role. Its users call `/api/v1/{bs}/users` with the public key and their own access token, so an app needs no server for it. `user_management` must be on for the base.
+- They can only invite, can't change their own roles or block themselves, and can't give, take or block roles that allow more than their own. They can't block a user who has a role on another base.
+- `GET /auth/permissions` answers `manage_users`.
+
+### Added – custom roles with access per table
+- `GET`, `POST`, `PUT` and `DELETE /api/v1/workspace/{id}/roles`: owners and co-owners add roles for SereniBase users, with `none`, `read` or `write` for each table and a default for all other tables. A custom role is given on a base like `base-member`, by its name. The default roles keep their permissions and can't be changed.
+- Tables with `none` are left out of the lists of tables and views, and their records can't be opened.
+
+### Changed – unique keys and check constraints
+- Listing, checking and adding them needs the permission on the table itself. Before, the permission on any table was enough. A request without a valid `model_id` now answers "unauthorized".
+
 ### Added – Storage API
 - `/api/v1/{bs}/storage/{folder}/{path}`: apps list, download, upload and delete files with a base API key. The Storage API settings and the folder rules of Roles & rules apply, "own files" included. Files are up to 32 MB (the setting allowed 1024 before) and are scanned for viruses. Listed in `/docs`, `/redoc` and `/openapi.json`.
 - Deleting a storage folder that has files answers 409 `folder_not_empty` unless `?force=true` is sent. Folders have `file_count`.

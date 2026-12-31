@@ -319,26 +319,20 @@ func (s *service) Permissions(ctx context.Context, from platform.LoginClient, to
 		if err != nil {
 			return out, err
 		}
-		held, err := s.auth.GetUserRoles(ctx, ref.realm, userID)
-		if err != nil {
-			return out, requestError(err)
-		}
-		settings, err := st.effectiveBaseSettings(ctx, from.BaseID)
+		custom, counting, err := s.countingRoles(ctx, st, ref, userID)
 		if err != nil {
 			return out, err
 		}
-		custom, _ := splitAccess(held.ApplicationRoles[ref.clientID])
 		out.UserID = &userID
 		out.Roles = append(out.Roles, custom...)
-		roles = append([]string{RoleAuthenticated}, custom...)
-		if settings.AnonymousForSignedIn {
-			roles = append(roles, RoleAnonymous)
-		}
+		roles = counting
 	}
 	grants, err := s.grantsOf(ctx, ref.realm, ref.clientID, roles)
 	if err != nil {
 		return out, requestError(err)
 	}
+	out.ManageUsers = token != "" && grants[ManageUsersGrant]
+	out.ManageBase = token != "" && grants[ManageBaseGrant]
 	may := func(resource string) (dto.RuleCell, bool) {
 		cell := cellOf(grants, resource)
 		if token == "" {
@@ -376,6 +370,25 @@ func (s *service) Permissions(ctx context.Context, from platform.LoginClient, to
 		}
 	}
 	return out, nil
+}
+
+// countingRoles are the custom roles a user has on the base, and every role whose rules count for them:
+// Authenticated too, and Anonymous when the base says so
+func (s *service) countingRoles(ctx context.Context, st *store, ref appRef, userID string) (custom, counting []string, err error) {
+	held, err := s.auth.GetUserRoles(ctx, ref.realm, userID)
+	if err != nil {
+		return nil, nil, requestError(err)
+	}
+	settings, err := st.effectiveBaseSettings(ctx, ref.base.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	custom, _ = splitAccess(held.ApplicationRoles[ref.clientID])
+	counting = append([]string{RoleAuthenticated}, custom...)
+	if settings.AnonymousForSignedIn {
+		counting = append(counting, RoleAnonymous)
+	}
+	return custom, counting, nil
 }
 
 // grantsOf are the grants any of the roles of an application holds

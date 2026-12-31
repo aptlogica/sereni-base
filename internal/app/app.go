@@ -288,6 +288,7 @@ func New(cfg *config.Config) (*App, error) {
 	assetHandler := handlers.NewAssetsHandler(assetManagementService)
 	tableHandler := handlers.NewTableHandler(tableManagementService, importService)
 	userHandler := handlers.NewUserHandler(userManagementService)
+	roleHandler := handlers.NewRoleHandler(services.NewCustomRoleService(dbService))
 	organizationHandler := handlers.NewOrganizationHandler(organizationService)
 	automationHandler := handlers.NewAutomationHandler(automationService)
 	tableConstraintHandler := handlers.NewTableConstraintHandler(tableConstraintService)
@@ -349,6 +350,7 @@ func New(cfg *config.Config) (*App, error) {
 		Asset:           assetHandler,
 		Table:           tableHandler,
 		User:            userHandler,
+		Role:            roleHandler,
 		Organization:    organizationHandler,
 		Automation:      automationHandler,
 		TableConstraint: tableConstraintHandler,

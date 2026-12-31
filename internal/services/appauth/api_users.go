@@ -18,8 +18,8 @@ import (
 	"github.com/aptlogica/sereni-base/internal/providers/sereniauth"
 )
 
-// App users for the base API (platform.AppUsers): what a secret key with users:manage may do. A key belongs to
-// one base while the accounts are the workspace's, so every call looks only at users with a role on that base.
+// App users for the base API (platform.AppUsers): what a secret key with users:manage may do, and a signed-in user
+// whose role may manage app users, within CheckUserChange. A key belongs to one base while the accounts are the workspace's, so every call looks only at users with a role on that base.
 
 // roleLookups is how many users' roles are asked at once for a page
 const roleLookups = 10

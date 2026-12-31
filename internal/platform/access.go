@@ -23,7 +23,8 @@ import (
 //   - a secret key (sk_) reads and writes every record; schema changes also need its schema:write scope, and
 //     app users its users:manage scope
 //   - a public key (pk_) is limited by Roles & rules, as the app user whose access token is in
-//     Authorization: Bearer, or as Anonymous without one
+//     Authorization: Bearer, or as Anonymous without one. A role can also let its users manage app users,
+//     or tables and fields
 // Anything the check can't settle is refused.
 
 // KeyAccess is what a valid API key may do
@@ -169,19 +170,52 @@ func clip(s string, n int) string {
 	return s
 }
 
-// requireSchemaKey guards base management: only a secret key that may change the schema passes
-func requireSchemaKey() gin.HandlerFunc {
+// requireSchemaAccess guards base management: a secret key passes that may change the schema, and a signed-in user
+// whose role may manage the base (Roles & rules)
+func (a *API) requireSchemaAccess() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		who, ok := callerOf(c.Request.Context())
 		if !ok || !who.Secret || !who.SchemaWrite {
-			respondError(c, NewError(CodeForbidden, "Base management needs a secret key that is allowed to make schema changes."))
-			return
+			if !ok || who.Secret || who.token == "" {
+				respondError(c, NewError(CodeForbidden,
+					"Base management needs a secret key that is allowed to make schema changes, or a signed-in user whose role is."))
+				return
+			}
+			userID, ok := a.passManager(c, who, a.access.AuthorizeSchema, "tables and fields")
+			if !ok {
+				return
+			}
+			c.Set(audit.AppUserID, userID)
 		}
 		// Who makes the change, for the audit log
 		c.Set(audit.KeyID, who.ID)
 		c.Set(audit.BaseID, currentBase(c).ID)
 		c.Next()
 	}
+}
+
+// passManager lets a signed-in user go on whom authorize allows to manage what is named. False: answered.
+func (a *API) passManager(c *gin.Context, who caller,
+	authorize func(ctx context.Context, schemaName, baseID, token string) (string, error), what string) (string, bool) {
+	userID, err := authorize(c.Request.Context(), a.schema, currentBase(c).ID, who.token)
+	if err == nil && userID == "" {
+		err = errAccessUnavailable // never go on without knowing who asks
+	}
+	if err != nil {
+		var apiErr *Error
+		if errors.As(err, &apiErr) && apiErr.Code == CodeForbidden {
+			c.Set(ctxRefusal, fmt.Sprintf("App user %s: none of their roles may manage %s. To allow it, open Roles & rules > Management.",
+				tokenSubject(who.token), what))
+		}
+		respondError(c, err)
+		return "", false
+	}
+	if !a.countUser(c, userID) {
+		return "", false
+	}
+	who.userID = userID
+	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), callerKey{}, who))
+	return userID, true
 }
 
 // requireRules checks a public key's request against the base's access rules

@@ -223,8 +223,8 @@ func (h *DeveloperHandler) CreateRole(c *gin.Context) {
 	respond(c, out, err)
 }
 
-// @Summary      Rename a role or change its description
-// @Description  Its rules and users are kept. Anonymous and Authenticated can't be changed.
+// @Summary      Change a role
+// @Description  Renames it, changes its description, or lets its users manage the base's app users (manage_users) or its tables and fields (manage_base). Its rules and users are kept. Anonymous and Authenticated can't be changed.
 // @Tags         Developer
 // @Accept       json
 // @Produce      json

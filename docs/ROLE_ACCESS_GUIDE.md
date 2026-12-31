@@ -27,6 +27,48 @@ This document provides a complete mapping of all API endpoints, their required p
 | BaseMemberReadOnly     | `base-read`          | Base        | 50       | Member with read-only permissions in a base                     |
 | NoAccess               | `user`               | System      | 10       | No workspace access; can only view/edit own profile             |
 
+These are the default roles. They can't be changed or deleted.
+
+### Custom roles
+
+Owners and co-owners can add roles to a workspace, with access per table. Everyone who can invite members, maintainers included, can give them to users.
+
+| Method | Endpoint                                | Who                          |
+|--------|-----------------------------------------|------------------------------|
+| GET    | `/api/v1/workspace/{id}/roles`          | `members.read` in the workspace |
+| POST   | `/api/v1/workspace/{id}/roles`          | owner, co-owner              |
+| PUT    | `/api/v1/workspace/{id}/roles/{roleId}` | owner, co-owner              |
+| DELETE | `/api/v1/workspace/{id}/roles/{roleId}` | owner, co-owner; not while users have the role |
+
+```json
+{
+  "name": "Sales",
+  "default_access": "none",
+  "tables": [
+    { "table_id": "<orders>", "access": "write" },
+    { "table_id": "<customers>", "access": "read" }
+  ]
+}
+```
+
+| Access  | What the user can do in the table                                            |
+|---------|------------------------------------------------------------------------------|
+| `none`  | Nothing. The table is not listed                                             |
+| `read`  | See the table, its records and views                                         |
+| `write` | `read`, and add, change and delete records and views                         |
+
+`default_access` is for every table that is not in `tables`, new tables included. `PUT` replaces all grants, and they apply to the next request.
+
+Give the role on a base with its name, like `base-member`, in `POST /user/assign` or `PUT /user/access/update`:
+
+```json
+{ "user_id": "<user>", "membership": [{ "workspace_id": "<workspace>", "role": "", "bases": [{ "base_id": "<base>", "role": "Sales" }] }] }
+```
+
+- Changing columns and keys, creating or deleting tables, and exporting a base are not part of any access level. They stay with the default roles.
+- A role name can exist only once in the installation, whatever its case.
+- **Links:** a record of a table the user can read also shows the values it links to in a table with `none`, and with `write` the user can change those links.
+
 ---
 
 ## Permissions (Actions)

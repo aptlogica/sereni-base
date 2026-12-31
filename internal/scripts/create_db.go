@@ -144,6 +144,8 @@ func CreateMasterSchema(dbService *pkg.DatabaseService) {
 	addCheckConstraints(dbService, tenant.APIToken{}.CheckConstraints(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.WorkspaceMember{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.Model{}.TableSchema(appConstant.MasterDatabase))
+	// Grants of custom roles; after models, which it references
+	createTableUsingSchema(dbService, tenant.RoleTableAccess{}.TableSchema(appConstant.MasterDatabase))
 	createTableUsingSchema(dbService, tenant.Column{}.TableSchema(appConstant.MasterDatabase))
 	if err := MigrateColumnOrderType(dbService, appConstant.MasterDatabase); err != nil {
 		fmt.Printf("⚠ Warning: column order migration failed: %v\n", err)

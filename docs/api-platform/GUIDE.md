@@ -856,7 +856,7 @@ The main switches: app login for the workspace, and the API of each base. It als
 | API | Off | Opens this base to your apps. Turning it off stops them; keys, rules and users are kept |
 | Base URL | Made for you | The address your apps use. It never changes, also when you rename the base or turn the API off and on |
 | Base management API | Off | Lets your server create, change and delete tables and fields. Also needs a secret key that can change tables and fields |
-| User management API | Off | Lets your server add, list and block app users and set their roles. Also needs a secret key that can manage app users |
+| User management API | Off | Lets your server add, list and block app users and set their roles. Also needs a secret key that can manage app users, or a role that can |
 
 ### Follow the setup checklist
 
@@ -1191,6 +1191,7 @@ A role is a group of users, such as “customer” or “manager”. A rule says
 | Name | Empty | Up to 40 characters. Renaming keeps its users and rules, but tell your app builder: code may use the name |
 | Description | Empty | A note for yourself |
 | New users get this role | Off | Everyone who signs up from now on gets it, in every app |
+| Can manage app users | Off | Its users can invite, list and block app users and change their roles from your app, up to what their own roles allow. Set for each base. Works while the User management API is on |
 | Anonymous rules also apply to signed-in users | On | Shown at the Anonymous role. Signed-in users can do everything visitors can, plus what their roles give |
 
 ### Set who may use a table
@@ -1881,6 +1882,10 @@ export function Orders() {
 
 ### Common questions
 
+**Is there a ready-made library?**
+
+Yes, for JavaScript and TypeScript: **@serenibase/js**. It signs users in, renews their login, and reads and saves records and files, so you don’t need the helper file on this page. Its documentation is under **SDK** on the Documentation screen, and at **/guide/sdk** on this server.
+
 **Does the browser block the requests (CORS)?**
 
 No, as long as **Allowed origins** in Login settings is empty. If your app’s address isn’t on that list, the answer is a 403 that says so: add it, and http://localhost:3000 or whichever address you develop on.
@@ -2092,6 +2097,10 @@ app.listen(3000)
 - A bulk request saves all of its records or none, and takes up to 100. Links are saved together with their records.
 
 ### Common questions
+
+**Is there a ready-made library?**
+
+Yes, for JavaScript and TypeScript: **@serenibase/js**. It runs in Node.js too, and repeats a request only when nothing can be saved twice. Its documentation is under **SDK** on the Documentation screen, and at **/guide/sdk** on this server.
 
 **Can SereniBase call my server when a record changes?**
 

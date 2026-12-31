@@ -3,6 +3,7 @@ package platform_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,6 +25,25 @@ type fakeUsers struct {
 	blocked *bool
 	more    bool
 	created []platform.CreateAppUserRequest
+	// manager is the user whose token ("manager") may manage users; checked are the changes asked for them
+	manager string
+	refuse  error
+	checked []platform.UserChange
+}
+
+func (f *fakeUsers) AuthorizeUsers(_ context.Context, _, _, token string) (string, error) {
+	if token != "manager" {
+		return "", platform.NewError(platform.CodeForbidden, "None of your roles may manage app users.")
+	}
+	return f.manager, nil
+}
+
+func (f *fakeUsers) CheckUserChange(_ context.Context, _, _, managerID string, change platform.UserChange) error {
+	if managerID != f.manager {
+		return errors.New("checked as someone else")
+	}
+	f.checked = append(f.checked, change)
+	return f.refuse
 }
 
 func (f *fakeUsers) ListAppUsers(_ context.Context, _, _ string, q platform.AppUserQuery) ([]platform.AppUser, bool, error) {
@@ -52,11 +72,19 @@ func (f *fakeUsers) SetAppUserBlocked(_ context.Context, _, _, id string, blocke
 
 // sendWith sends a request to a base with the settings given
 func (m *mockAPI) sendWith(settings, method, path, body, key string) (int, string) {
+	return m.sendAs(settings, method, path, body, key, "")
+}
+
+// sendAs is sendWith with an app user's access token
+func (m *mockAPI) sendAs(settings, method, path, body, key, token string) (int, string) {
 	m.mock.ExpectQuery(q(`FROM "public".base_api a JOIN "public".bases b ON b.id = a.base_id`)).WithArgs(mockBS).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "workspace_id", "schema_version", "settings", "owner"}).
 			AddRow(mockBaseID, mockWSID, 1, settings, ""))
 	req := httptest.NewRequest(method, "/api/v1/"+mockBS+path, strings.NewReader(body))
 	req.Header.Set("X-Api-Key", key)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	w := httptest.NewRecorder()
 	m.r.ServeHTTP(w, req)
 	return w.Code, w.Body.String()
@@ -86,6 +114,75 @@ func TestUserManagementNeedsTheKeyPermissionAndTheSwitch(t *testing.T) {
 			code, body := accessAPI(t, &fakeAccess{AppUsers: &fakeUsers{}}).sendWith(usersOn, r[0], r[1], `{"roles":[]}`, usersKey)
 			assert.Equal(t, http.StatusOK, code, body)
 		})
+	}
+}
+
+// A role can let its users manage app users: with the public key and their own token
+func TestSignedInUserWithTheRoleManagesUsers(t *testing.T) {
+	const manager = "9f0c0a52-7d0e-4a5e-9b6e-0d1f3f1f9a99"
+	user := "/users/" + appUserID
+	for _, r := range []struct {
+		method, path, body string
+		status             int
+		checked            []platform.UserChange
+	}{
+		{"GET", "/users", "", 200, nil},
+		{"GET", user, "", 200, nil},
+		{"POST", "/users", `{"email":"a@b.co","invite":true,"roles":["editor"]}`, 201, []platform.UserChange{{Roles: []string{"editor"}}}},
+		{"POST", "/users", `{"email":"a@b.co","invite":true}`, 201, []platform.UserChange{{}}},
+		{"PUT", user + "/roles", `{"roles":["editor"]}`, 200, []platform.UserChange{{UserID: appUserID, Roles: []string{"editor"}}}},
+		{"POST", user + "/block", "", 200, []platform.UserChange{{UserID: appUserID, Block: true}}},
+		{"POST", user + "/unblock", "", 200, []platform.UserChange{{UserID: appUserID, Block: true}}},
+	} {
+		t.Run(r.method+" "+r.path, func(t *testing.T) {
+			users := &fakeUsers{manager: manager}
+			code, body := accessAPI(t, &fakeAccess{AppUsers: users}).sendAs(usersOn, r.method, r.path, r.body, publicKey, "manager")
+			assert.Equal(t, r.status, code, body)
+			assert.Equal(t, r.checked, users.checked)
+
+			for token, settings := range map[string]string{"other": usersOn, "manager": "{}"} {
+				users = &fakeUsers{manager: manager}
+				code, _ = accessAPI(t, &fakeAccess{AppUsers: users}).sendAs(settings, r.method, r.path, r.body, publicKey, token)
+				assert.Equal(t, http.StatusForbidden, code, "%s with %s", token, settings)
+			}
+			// A key without the permission doesn't borrow the user's
+			code, _ = accessAPI(t, &fakeAccess{AppUsers: users}).sendAs(usersOn, r.method, r.path, r.body, secretKey, "manager")
+			assert.Equal(t, http.StatusForbidden, code)
+
+			if r.checked != nil {
+				users = &fakeUsers{manager: manager, refuse: platform.NewError(platform.CodeForbidden, "too much")}
+				code, body = accessAPI(t, &fakeAccess{AppUsers: users}).sendAs(usersOn, r.method, r.path, r.body, publicKey, "manager")
+				assert.Equal(t, http.StatusForbidden, code)
+				assert.Contains(t, body, "too much")
+				assert.Empty(t, users.created)
+				assert.Nil(t, users.roles)
+				assert.Nil(t, users.blocked)
+			}
+		})
+	}
+	t.Run("only invites", func(t *testing.T) {
+		users := &fakeUsers{manager: manager}
+		code, body := accessAPI(t, &fakeAccess{AppUsers: users}).sendAs(usersOn, "POST", "/users", `{"email":"a@b.co","password":"pw"}`, publicKey, "manager")
+		assert.Equal(t, http.StatusForbidden, code, body)
+		assert.Empty(t, users.created)
+	})
+	t.Run("a user without an ID is refused", func(t *testing.T) {
+		code, _ := accessAPI(t, &fakeAccess{AppUsers: &fakeUsers{}}).sendAs(usersOn, "GET", "/users", "", publicKey, "manager")
+		assert.Equal(t, http.StatusServiceUnavailable, code)
+	})
+}
+
+type managerLogin struct{ platform.AppLogin }
+
+func (managerLogin) Permissions(context.Context, platform.LoginClient, string) (platform.Permissions, error) {
+	return platform.Permissions{ManageUsers: true}, nil
+}
+
+func TestPermissionsShowUserManagementOnlyWhileItIsOn(t *testing.T) {
+	for settings, want := range map[string]string{usersOn: `"manage_users":true`, "{}": `"manage_users":false`} {
+		code, body := accessAPI(t, &fakeAccess{AppLogin: managerLogin{}}).sendAs(settings, "GET", "/auth/permissions", "", publicKey, "manager")
+		assert.Equal(t, http.StatusOK, code, body)
+		assert.Contains(t, body, want)
 	}
 }
 
