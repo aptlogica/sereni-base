@@ -24,14 +24,19 @@ All routes below are owner or co-owner only. Base routes (`/base/{id}/…`) use 
 | `GET /api/v1/base/{id}/app-rules` | `GetRules` → `dto.AppRules{roles, tables, folders, cells, folder, settings}` |
 | `PUT /api/v1/base/{id}/app-rules` `{changes:[{role, kind, target, read, write}]}` | `UpdateRules` → the new grid |
 | `POST /api/v1/base/{id}/app-roles` | `CreateRole` |
-| `PATCH /api/v1/base/{id}/app-roles/{name}` | `UpdateRole` (rename keeps grants; default_roles follow). `manage_users: true/false` sets "Can manage app users" |
+| `PATCH /api/v1/base/{id}/app-roles/{name}` | `UpdateRole` (rename keeps grants; default_roles follow). `manage_users` and `manage_base: true/false` set the two rights of the Management tab |
 | `DELETE /api/v1/base/{id}/app-roles/{name}` | `DeleteRole` (also leaves default_roles) |
 
 Default roles and `anonymous_for_signed_in` are base login settings (`PATCH /base/{id}/app-auth/settings`).
 
-## Can manage app users
+## Management
 
-The grant `base:users`, held by a custom role of one base; `roles[].manage_users` in the grid. The grant is created when a role first gets it (`setManageUsers`), so bases made earlier need no sync. Built-in roles are refused (400 `builtin_role`), and so is the workspace's role route (400 `manage_users_per_base`). What its users may do: [05-app-users.md](05-app-users.md#signed-in-managers).
+| Right | Grant | Field | What its users may do |
+|---|---|---|---|
+| User management | `base:users` | `manage_users` | `/users…`: [05-app-users.md](05-app-users.md#signed-in-managers) |
+| Base management | `base:manage` | `manage_base` | Create, change and delete tables, fields, constraints and the primary key, and read which there are. No records |
+
+Held by a custom role of one base. A grant is created when a role first gets it (`setRight`), so bases made earlier need no sync. Built-in roles are refused (400 `builtin_role`), and so is the workspace's role route (400 `management_per_base`).
 
 ## Build the grid
 

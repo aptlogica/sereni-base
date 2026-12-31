@@ -38,6 +38,13 @@ func (f *fakeUsers) AuthorizeUsers(_ context.Context, _, _, token string) (strin
 	return f.manager, nil
 }
 
+func (f *fakeUsers) AuthorizeSchema(_ context.Context, _, _, token string) (string, error) {
+	if token != "builder" {
+		return "", platform.NewError(platform.CodeForbidden, "None of your roles may manage tables and fields.")
+	}
+	return f.manager, nil
+}
+
 func (f *fakeUsers) CheckUserChange(_ context.Context, _, _, managerID string, change platform.UserChange) error {
 	if managerID != f.manager {
 		return errors.New("checked as someone else")
@@ -175,11 +182,14 @@ func TestSignedInUserWithTheRoleManagesUsers(t *testing.T) {
 type managerLogin struct{ platform.AppLogin }
 
 func (managerLogin) Permissions(context.Context, platform.LoginClient, string) (platform.Permissions, error) {
-	return platform.Permissions{ManageUsers: true}, nil
+	return platform.Permissions{ManageUsers: true, ManageBase: true}, nil
 }
 
-func TestPermissionsShowUserManagementOnlyWhileItIsOn(t *testing.T) {
-	for settings, want := range map[string]string{usersOn: `"manage_users":true`, "{}": `"manage_users":false`} {
+func TestPermissionsShowManagementOnlyWhileItIsOn(t *testing.T) {
+	for settings, want := range map[string]string{
+		usersOn: `"manage_users":true,"manage_base":false`, `{"base_management":{"enabled":true}}`: `"manage_users":false,"manage_base":true`,
+		"{}": `"manage_users":false,"manage_base":false`,
+	} {
 		code, body := accessAPI(t, &fakeAccess{AppLogin: managerLogin{}}).sendAs(settings, "GET", "/auth/permissions", "", publicKey, "manager")
 		assert.Equal(t, http.StatusOK, code, body)
 		assert.Contains(t, body, want)

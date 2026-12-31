@@ -2533,7 +2533,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Renames it, changes its description, or with manage_users lets its users manage the base's app users. Its rules and users are kept. Anonymous and Authenticated can't be changed.",
+                "description": "Renames it, changes its description, or lets its users manage the base's app users (manage_users) or its tables and fields (manage_base). Its rules and users are kept. Anonymous and Authenticated can't be changed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -11655,6 +11655,10 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "manage_base": {
+                    "description": "ManageBase: its users may create, change and delete the base's tables and fields through the base API",
+                    "type": "boolean"
+                },
                 "manage_users": {
                     "description": "ManageUsers: its users may manage the base's app users through the base API",
                     "type": "boolean"
@@ -14600,6 +14604,9 @@ const docTemplate = `{
             "properties": {
                 "description": {
                     "type": "string"
+                },
+                "manage_base": {
+                    "type": "boolean"
                 },
                 "manage_users": {
                     "type": "boolean"

@@ -1191,7 +1191,8 @@ A role is a group of users, such as “customer” or “manager”. A rule says
 | Name | Empty | Up to 40 characters. Renaming keeps its users and rules, but tell your app builder: code may use the name |
 | Description | Empty | A note for yourself |
 | New users get this role | Off | Everyone who signs up from now on gets it, in every app |
-| Can manage app users | Off | Its users can invite, list and block app users and change their roles from your app, up to what their own roles allow. Set for each base. Works while the User management API is on |
+| Management: User management | Off | Its users can invite, list and block app users and change their roles from your app, up to what their own roles allow. Set for each base. Works while the User management API is on |
+| Management: Base management | Off | Its users can create, change and delete tables and fields from your app. Deleting a table deletes its records. Set for each base. Works while the Base management API is on |
 | Anonymous rules also apply to signed-in users | On | Shown at the Anonymous role. Signed-in users can do everything visitors can, plus what their roles give |
 
 ### Set who may use a table

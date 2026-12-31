@@ -86,7 +86,7 @@ there are no names, so a workspace that requires a first or last name can't use 
 
 ### Signed-in managers
 
-"Can manage app users" of a custom role (see [04-roles-rules.md](04-roles-rules.md)) opens the same routes to its users, with the public key and their token. `requireUsersAccess` → `AuthorizeUsers`; every change → `CheckUserChange` (`internal/services/appauth/user_managers.go`) first. A secret key acts for the owner and skips it. All refusals are 403 `forbidden`:
+User management of a custom role (see [04-roles-rules.md](04-roles-rules.md)) opens the same routes to its users, with the public key and their token. `requireUsersAccess` → `AuthorizeUsers`; every change → `CheckUserChange` (`internal/services/appauth/user_managers.go`) first. A secret key acts for the owner and skips it. All refusals are 403 `forbidden`:
 
 - They can only invite (`"invite": true`), not choose a password for someone.
 - They can't change their own roles or block themselves.

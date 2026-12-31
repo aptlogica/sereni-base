@@ -15,7 +15,8 @@ import (
 	"github.com/aptlogica/sereni-base/internal/platform"
 )
 
-// App users who manage app users: a custom role can hold base:users ("Can manage app users" in Roles & rules).
+// App users who manage app users: a custom role can hold base:users ("User management" in Roles & rules > Management).
+// 
 // Unlike a secret key, which acts for the owner, they can't reach further than their own roles do. Otherwise
 // anyone with such a role could give themselves, or a second account, every other role.
 

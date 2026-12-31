@@ -12,7 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAuthorizeUsers(t *testing.T) {
+func TestAuthorizeManagers(t *testing.T) {
+	for grant, route := range map[string]string{"base:users": "GET /users", "base:manage": "POST /tables"} {
+		t.Run(grant, func(t *testing.T) { testAuthorizeManager(t, grant, route) })
+	}
+}
+
+func testAuthorizeManager(t *testing.T, grant, route string) {
 	for _, tc := range []struct {
 		name, token string
 		grants      map[string][]string
@@ -30,14 +36,18 @@ func TestAuthorizeUsers(t *testing.T) {
 			auth.grants, auth.tokenErr = tc.grants, tc.tokenErr
 			expectLoginOn(m)
 			expectAppAccess(m, "every_app")
-			got, err := svc.AuthorizeUsers(context.Background(), schema, baseID, tc.token)
+			authorize := svc.AuthorizeUsers
+			if grant == "base:manage" {
+				authorize = svc.AuthorizeSchema
+			}
+			got, err := authorize(context.Background(), schema, baseID, tc.token)
 			if tc.want != "" {
 				assert.Equal(t, tc.want, codeOf(t, err))
 				return
 			}
 			require.NoError(t, err)
 			assert.Equal(t, "user-jwt", got)
-			assert.Equal(t, "/users", auth.verifies[0].Author.Route)
+			assert.Equal(t, route, auth.verifies[0].Author.Method+" "+auth.verifies[0].Author.Route)
 		})
 	}
 }
@@ -78,6 +88,7 @@ func TestCheckUserChange(t *testing.T) {
 		{name: "invite without roles", change: platform.UserChange{Roles: []string{}}, defaults: `["admin"]`},
 		{name: "give a role", change: platform.UserChange{UserID: "viewer", Roles: []string{"viewer", "member"}}},
 		{name: "give a greater role", change: platform.UserChange{UserID: "viewer", Roles: []string{"admin"}}, refused: `"admin" allows more`},
+		{name: "give a role that manages the base", change: platform.UserChange{UserID: "viewer", Roles: []string{"builder"}}, refused: `"builder" allows more`},
 		{name: "take a greater role", change: platform.UserChange{UserID: "admin", Roles: []string{}}, refused: `"admin" allows more`},
 		{name: "keep a greater role", change: platform.UserChange{UserID: "admin", Roles: []string{"admin", "viewer"}}},
 		{name: "own roles", change: platform.UserChange{UserID: "manager", Roles: []string{"manager", "viewer"}}, refused: "your own roles"},
@@ -104,6 +115,7 @@ func TestCheckUserChange(t *testing.T) {
 					"viewer": {"orders:read", "base:read"}, "member": {"orders:read.own", "orders:write.own"}, "noter": {"notes:read"},
 					"manager": {"orders:read", "orders:write", "base:read", "base:users"},
 					"admin":   {"orders:read", "salaries:read"},
+					"builder": {"base:manage"},
 				},
 			}
 			for id := range auth.roles {
@@ -128,7 +140,7 @@ func TestCheckUserChange(t *testing.T) {
 	}
 }
 
-// ---- Roles & rules: Can manage app users ----
+// ---- Roles & rules: Management ----
 
 func (g *gridAuth) BulkApplicationGrants(_ context.Context, _, _ string, req sereniauth.BulkGrantsRequest) (sereniauth.BulkGrantsResult, error) {
 	for _, c := range req.Create {
@@ -137,7 +149,26 @@ func (g *gridAuth) BulkApplicationGrants(_ context.Context, _, _ string, req ser
 	return sereniauth.BulkGrantsResult{}, nil
 }
 
-func TestRoleCanManageUsers(t *testing.T) {
+func TestRoleCanManage(t *testing.T) {
+	on := true
+	testRoleRight(t, "base:users", func(on *bool) dto.UpdateAppRoleRequest { return dto.UpdateAppRoleRequest{ManageUsers: on} },
+		func(r dto.AppRole) [2]bool { return [2]bool{r.ManageUsers, r.ManageBase} })
+	testRoleRight(t, "base:manage", func(on *bool) dto.UpdateAppRoleRequest { return dto.UpdateAppRoleRequest{ManageBase: on} },
+		func(r dto.AppRole) [2]bool { return [2]bool{r.ManageBase, r.ManageUsers} })
+	for _, req := range []dto.UpdateAppRoleRequest{{ManageUsers: &on}, {ManageBase: &on}} {
+		for _, role := range []string{"anonymous", "authenticated"} {
+			_, dev := developer(t, newGridAuth(nil))
+			_, err := dev.UpdateRole(context.Background(), schema, baseID, role, req)
+			assert.Equal(t, "builtin_role", refusal(t, err).Code)
+		}
+		_, dev := developer(t, newGridAuth(nil))
+		_, err := dev.UpdateWorkspaceRole(context.Background(), schema, wsID, "editor", req)
+		assert.Equal(t, "management_per_base", refusal(t, err).Code)
+	}
+}
+
+// testRoleRight turns one right on and off; read returns it and the other one, which must stay off
+func testRoleRight(t *testing.T, grant string, request func(on *bool) dto.UpdateAppRoleRequest, read func(dto.AppRole) [2]bool) {
 	on, off := true, false
 	for _, tc := range []struct {
 		name                 string
@@ -145,34 +176,26 @@ func TestRoleCanManageUsers(t *testing.T) {
 		set                  *bool
 		made, added, removed []string
 	}{
-		{name: "on", set: &on, made: []string{"base:users"}, added: []string{"base:users"}},
-		{name: "on again", held: []string{"base:users"}, set: &on},
-		{name: "off", held: []string{"base:users"}, set: &off, removed: []string{"base:users"}},
+		{name: "on", set: &on, made: []string{grant}, added: []string{grant}},
+		{name: "on again", held: []string{grant}, set: &on},
+		{name: "off", held: []string{grant}, set: &off, removed: []string{grant}},
 		{name: "off again", set: &off},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(grant+" "+tc.name, func(t *testing.T) {
 			auth := newGridAuth(map[string][]string{"anonymous": {}, "authenticated": {}, "editor": tc.held})
 			m, dev := developer(t, auth)
 			expectOn(m)
 			expectRolesImported(m, true)
 			expectGrid(m, ordersSynced)
-			got, err := dev.UpdateRole(context.Background(), schema, baseID, "editor", dto.UpdateAppRoleRequest{ManageUsers: tc.set})
+			got, err := dev.UpdateRole(context.Background(), schema, baseID, "editor", request(tc.set))
 			require.NoError(t, err)
 			require.Len(t, got.Roles, 3)
-			assert.False(t, got.Roles[1].ManageUsers)
-			assert.Equal(t, *tc.set, got.Roles[2].ManageUsers)
+			assert.Equal(t, [2]bool{}, read(got.Roles[1]))
+			assert.Equal(t, [2]bool{*tc.set, false}, read(got.Roles[2]))
 			assert.Equal(t, tc.made, auth.made)
 			assert.Equal(t, tc.added, auth.added["editor"])
 			assert.Equal(t, tc.removed, auth.removed["editor"])
 			require.NoError(t, m.ExpectationsWereMet())
 		})
 	}
-	for _, role := range []string{"anonymous", "authenticated"} {
-		_, dev := developer(t, newGridAuth(nil))
-		_, err := dev.UpdateRole(context.Background(), schema, baseID, role, dto.UpdateAppRoleRequest{ManageUsers: &on})
-		assert.Equal(t, "builtin_role", refusal(t, err).Code)
-	}
-	_, dev := developer(t, newGridAuth(nil))
-	_, err := dev.UpdateWorkspaceRole(context.Background(), schema, wsID, "editor", dto.UpdateAppRoleRequest{ManageUsers: &on})
-	assert.Equal(t, "manage_users_per_base", refusal(t, err).Code)
 }

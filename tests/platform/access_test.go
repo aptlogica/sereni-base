@@ -80,6 +80,34 @@ func TestBaseManagementNeedsASecretKeyWithSchemaChanges(t *testing.T) {
 	assert.Contains(t, body, `"feature_disabled"`, "the key passes; the base's switch is next")
 }
 
+// A role can let its users change tables and fields: with the public key and their own token
+func TestSignedInUserWithTheRoleManagesTheBase(t *testing.T) {
+	const on = `{"base_management":{"enabled":true}}`
+	routes := [][2]string{
+		{"POST", "/tables"}, {"PATCH", "/tables/Orders"}, {"DELETE", "/tables/Orders"},
+		{"POST", "/tables/Orders/columns"}, {"PATCH", "/tables/Orders/columns/c"}, {"DELETE", "/tables/Orders/columns/c"},
+		{"POST", "/tables/Orders/columns/reorder"}, {"GET", "/tables/Orders/constraints"}, {"POST", "/tables/Orders/constraints"},
+		{"POST", "/tables/Orders/constraints/check"}, {"PUT", "/tables/Orders/constraints/k"}, {"DELETE", "/tables/Orders/constraints/k"},
+		{"GET", "/tables/Orders/primary-key"}, {"PUT", "/tables/Orders/primary-key"},
+	}
+	send := func(manager, settings string, r [2]string, key, token string) (int, string) {
+		return accessAPI(t, &fakeAccess{AppUsers: &fakeUsers{manager: manager}}).sendAs(settings, r[0], r[1], "{}", key, token)
+	}
+	for _, r := range routes {
+		t.Run(r[0]+" "+r[1], func(t *testing.T) {
+			_, body := send("u1", "{}", r, publicKey, "builder")
+			assert.Contains(t, body, `"feature_disabled"`, "the user passes; the base's switch is next")
+			for _, who := range [][2]string{{publicKey, "other"}, {publicKey, ""}, {"sk_live_noschema", "builder"}} {
+				code, body := send("u1", on, r, who[0], who[1])
+				assert.Equal(t, http.StatusForbidden, code, who)
+				assert.Contains(t, body, `"forbidden"`)
+			}
+			code, _ := send("", on, r, publicKey, "builder")
+			assert.Equal(t, http.StatusServiceUnavailable, code, "a user without an ID is refused")
+		})
+	}
+}
+
 func TestPublicKeyIsCheckedByTheTablesDBName(t *testing.T) {
 	access := &fakeAccess{}
 	m := accessAPI(t, access)

@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - They can only invite, can't change their own roles or block themselves, and can't give, take or block roles that allow more than their own. They can't block a user who has a role on another base.
 - `GET /auth/permissions` answers `manage_users`.
 
+### Added – app user roles that can manage tables and fields
+- Roles & rules: a custom role can be allowed to manage the base (`manage_base` in `PATCH /api/v1/base/{id}/app-roles/{name}` and in the roles of `GET …/app-rules`). Off for every role. Its users call the base management routes with the public key and their own access token. `base_management` must be on for the base.
+- It gives no access to records. The audit log has the app user who made a change (`app_user_id`).
+- `GET /auth/permissions` answers `manage_base`.
+
 ### Added – custom roles with access per table
 - `GET`, `POST`, `PUT` and `DELETE /api/v1/workspace/{id}/roles`: owners and co-owners add roles for SereniBase users, with `none`, `read` or `write` for each table and a default for all other tables. A custom role is given on a base like `base-member`, by its name. The default roles keep their permissions and can't be changed.
 - Tables with `none` are left out of the lists of tables and views, and their records can't be opened.
