@@ -67,7 +67,9 @@ func newID(id string) *sqlmock.Rows { return sqlmock.NewRows([]string{"id"}).Add
 func TestDuplicateRow_CopiesInsideTheDatabase(t *testing.T) {
 	f := newDuplicateFixture(t)
 	f.expectColumns()
+	f.sql.ExpectBegin()
 	f.sql.ExpectQuery(regexp.QuoteMeta(duplicateInsert)).WithArgs(2, "u1").WillReturnRows(newID("3"))
+	f.sql.ExpectCommit()
 
 	res, err := f.duplicate(nil)
 
@@ -78,8 +80,10 @@ func TestDuplicateRow_CopiesInsideTheDatabase(t *testing.T) {
 func TestDuplicateRow_GivenValuesReplaceTheCopiedOnes(t *testing.T) {
 	f := newDuplicateFixture(t)
 	f.expectColumns()
+	f.sql.ExpectBegin()
 	f.sql.ExpectQuery(regexp.QuoteMeta(`"name", $3::text[], $4::text, "files" FROM`)).
 		WithArgs(2, "u1", sqlmock.AnyArg(), "new@x.com").WillReturnRows(newID("3"))
+	f.sql.ExpectCommit()
 
 	_, err := f.duplicate(map[string]interface{}{
 		f.cols["email"].ID.String(): "new@x.com",
@@ -98,7 +102,9 @@ func TestDuplicateRow_AutoUUIDGetsANewValue(t *testing.T) {
 	// checkKeyValues looks for a record that already has the new key
 	w.sql.ExpectQuery(`jsonb_build_object\('ref'`).WillReturnRows(sqlmock.NewRows([]string{"id", "title", "key"}))
 	w.sql.ExpectQuery("FROM pg_attribute").WillReturnRows(sqlmock.NewRows([]string{"attname", "type", "unique"}).AddRow("ref", "uuid", true))
+	w.sql.ExpectBegin()
 	w.sql.ExpectQuery(regexp.QuoteMeta(`$3::uuid FROM`)).WithArgs(2, "u1", sqlmock.AnyArg()).WillReturnRows(newID("3"))
+	w.sql.ExpectCommit()
 
 	_, err := w.svc.(duplicateService).DuplicateRow(context.Background(), relSchema,
 		dto.DuplicateRowRequest{ModelID: model.ID.String(), RowId: int64(2), CreatedBy: "u1"})
@@ -165,7 +171,9 @@ func TestDuplicateRow_Failures(t *testing.T) {
 	t.Run("an automation stops the new record", func(t *testing.T) {
 		f := newDuplicateFixture(t)
 		f.expectColumns()
+		f.sql.ExpectBegin()
 		f.sql.ExpectQuery("INSERT INTO").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		f.sql.ExpectRollback()
 		_, err := f.duplicate(nil)
 		assert.ErrorIs(t, err, app_errors.DatabaseError)
 		assert.ErrorContains(t, err, "The copy was not saved")
@@ -173,14 +181,18 @@ func TestDuplicateRow_Failures(t *testing.T) {
 	t.Run("a check constraint refuses the copy", func(t *testing.T) {
 		f := newDuplicateFixture(t)
 		f.expectColumns()
+		f.sql.ExpectBegin()
 		f.sql.ExpectQuery("INSERT INTO").WillReturnError(&pq.Error{Code: "23514", Constraint: "ck_age", Message: "violates check constraint"})
+		f.sql.ExpectRollback()
 		_, err := f.duplicate(nil)
 		assert.ErrorIs(t, err, app_errors.CheckConstraintViolation)
 	})
 	t.Run("the database is down", func(t *testing.T) {
 		f := newDuplicateFixture(t)
 		f.expectColumns()
+		f.sql.ExpectBegin()
 		f.sql.ExpectQuery("INSERT INTO").WillReturnError(errors.New("connection reset"))
+		f.sql.ExpectRollback()
 		_, err := f.duplicate(nil)
 		assert.ErrorIs(t, err, app_errors.DatabaseError)
 	})
@@ -203,8 +215,10 @@ func TestDuplicateRow_TableWithUUIDId(t *testing.T) {
 			w.rows["people"] = []map[string]interface{}{{"id": made}}
 			w.sql.ExpectQuery("FROM pg_attribute").WillReturnRows(sqlmock.NewRows([]string{"attname", "type", "unique"}).
 				AddRow("id", "uuid", true).AddRow("name", "text", false))
+			w.sql.ExpectBegin()
 			w.sql.ExpectQuery(regexp.QuoteMeta(`"last_modified_time", "id", "name") SELECT $2::text, $2::text, timezone('UTC', now()), timezone('UTC', now()), $3::uuid, "name" FROM`)).
 				WithArgs(source, "u1", sqlmock.AnyArg()).WillReturnRows(newID(made))
+			w.sql.ExpectCommit()
 
 			res, err := w.svc.(duplicateService).DuplicateRow(context.Background(), relSchema,
 				dto.DuplicateRowRequest{ModelID: model.ID.String(), RowId: source, CreatedBy: "u1"})

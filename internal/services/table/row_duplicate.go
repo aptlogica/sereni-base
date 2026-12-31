@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aptlogica/go-postgres-rest/pkg/database/postgres"
@@ -26,8 +27,11 @@ const duplicateColumnsQuery = `SELECT a.attname, format_type(a.atttypid, NULL),
 
 const duplicateNotSavedMessage = "The copy was not saved. The record may have just been deleted, or an automation stopped the new record."
 
-// notDuplicatedTypes are the field types a copy starts without: links belong to two records, and the others are
-// calculated or set by the system. They can't be given as a value of the copy either.
+// copyLinksQuery gives the copy the links of the original in one link field
+const copyLinksQuery = `SELECT ` + constant.MasterDatabase + `.link_copy_row($1, $2, $3, $4, $5, $6, $7)`
+
+// notDuplicatedTypes are the field types the insert leaves empty: links are copied after it, because they hold the key
+// of the new record, and the others are calculated or set by the system. They can't be given as a value of the copy either.
 var notDuplicatedTypes = map[string]bool{
 	uidtLinks: true, uidtLookup: true, uidtRollup: true, uidtFormula: true,
 	"createdTime": true, "lastModifiedTime": true, "createdBy": true, "lastModifiedBy": true,
@@ -42,7 +46,8 @@ type tableColumn struct {
 // DuplicateRow adds a copy of a record to its table. The values are copied inside the database, so they arrive exactly
 // as they are; attachments keep pointing to the same stored files. Fields of the primary key and of unique keys are not
 // copied: they are left empty unless req.Values (by column ID) gives them, as it must for a custom primary key. Other
-// fields in req.Values replace the copied value.
+// fields in req.Values replace the copied value. Links are copied where the original can keep them too (linkIsCopied);
+// the record and its links are saved together or not at all.
 func (s tableManagementService) DuplicateRow(ctx context.Context, schemaName string, req dto.DuplicateRowRequest) (dto.RecordResponse, error) {
 	model, err := s.modelService.GetModelByID(ctx, schemaName, req.ModelID)
 	if err != nil {
@@ -84,9 +89,13 @@ func (s tableManagementService) DuplicateRow(ctx context.Context, schemaName str
 		given[constant.PrimaryKeyIDColumn] = newUUID.String()
 	}
 
+	links, err := s.linksToCopy(ctx, schemaName, req.ModelID, tableName, columns, existing)
+	if err != nil {
+		return dto.RecordResponse{}, err
+	}
+
 	query, args := duplicateRowSQL(tableName, req, columns, existing, given)
-	var newID string
-	err = s.repo.DB.QueryRow(query, args...).Scan(&newID)
+	newID, err := s.insertCopy(ctx, query, args, links, req)
 	if errors.Is(err, sql.ErrNoRows) {
 		return dto.RecordResponse{}, app_errors.WithMessage(app_errors.DatabaseError, duplicateNotSavedMessage)
 	}
@@ -99,6 +108,110 @@ func (s tableManagementService) DuplicateRow(ctx context.Context, schemaName str
 		return dto.RecordResponse{}, err
 	}
 	return dto.RecordResponse{Record: record}, nil
+}
+
+// insertCopy adds the copy and its links in one transaction and returns the Id of the copy. Its errors are the ones of
+// the database; the transaction has ended when it returns, so the caller can run queries to explain them.
+func (s tableManagementService) insertCopy(ctx context.Context, query string, args []interface{}, links []copiedLink, req dto.DuplicateRowRequest) (string, error) {
+	tx, err := s.repo.DB.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing after the commit
+
+	var newID string
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&newID); err != nil {
+		return "", err
+	}
+	for _, l := range links {
+		if _, err := tx.ExecContext(ctx, copyLinksQuery, l.source.TableName, l.source.ColumnName,
+			l.target.TableName, l.targetColumn(), req.RowId, newID, req.CreatedBy); err != nil {
+			return "", err
+		}
+	}
+	return newID, tx.Commit()
+}
+
+// copiedLink is a link field whose links the copy gets too
+type copiedLink struct {
+	source, target linkSide
+	oneWay         bool // a link inside one table, stored only on the record that has it
+}
+
+// targetColumn is the link field of the linked table, nil when the linked records don't store the link
+func (l copiedLink) targetColumn() interface{} {
+	if l.oneWay {
+		return nil
+	}
+	return l.target.ColumnName
+}
+
+// linkIsCopied reports whether a copy gets the links of a field: only when a linked record can hold many links, as
+// otherwise the original would lose them.
+func linkIsCopied(info linkColumnInfo) bool {
+	return constant.LinkIsMulti(oppositeEntityRole(info.EntityRole), info.RelationType)
+}
+
+// linksToCopy finds the link fields the copy gets, with both of their sides. Fields with incomplete settings are left
+// out, and so are links from or to a table whose Id is not a number, which linking doesn't support.
+func (s tableManagementService) linksToCopy(ctx context.Context, schemaName, modelID, tableName string, columns []dto.ColumnResponse, existing map[string]tableColumn) ([]copiedLink, error) {
+	tables := map[string]map[string]tableColumn{tableName: existing}
+	var out []copiedLink
+	for _, c := range columns {
+		info, ok := parseLinkMeta(c.Meta)
+		if c.UIDT != uidtLinks || !ok || !linkIsCopied(info) || !canHoldLinks(existing, c.ColumnName) {
+			continue
+		}
+		link, ok, err := s.copiedLinkOf(ctx, schemaName, modelID, c.ID.String(), info)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		target, read := tables[link.target.TableName]
+		if !read {
+			if target, err = s.tableColumns(ctx, link.target.TableName); err != nil {
+				return nil, err
+			}
+			tables[link.target.TableName] = target
+		}
+		if canHoldLinks(target, link.target.ColumnName) {
+			out = append(out, link)
+		}
+	}
+	// Every copy locks the linked tables in the same order
+	slices.SortStableFunc(out, func(a, b copiedLink) int { return strings.Compare(a.target.TableName, b.target.TableName) })
+	return out, nil
+}
+
+// copiedLinkOf reads both sides of a link field; ok is false when its relation, or the other side, no longer exists
+func (s tableManagementService) copiedLinkOf(ctx context.Context, schemaName, modelID, columnID string, info linkColumnInfo) (link copiedLink, ok bool, err error) {
+	// Checked first, because resolveLinkSides reports a missing relation as a failure of the database
+	_, err = s.relationshipService.GetRelationByID(ctx, info.RelationID, schemaName)
+	if errors.Is(err, app_errors.InvalidPayload) {
+		return copiedLink{}, false, nil
+	}
+	if err != nil {
+		return copiedLink{}, false, err
+	}
+	source, target, relation, err := s.resolveLinkSides(ctx, schemaName, dto.UpdateRowDataLinksRequest{ModelID: modelID, ColumnId: columnID})
+	if errors.Is(err, app_errors.TableNotFound) || errors.Is(err, app_errors.ColumnNotFound) {
+		return copiedLink{}, false, nil
+	}
+	if err != nil {
+		return copiedLink{}, false, err
+	}
+	return copiedLink{source: source, target: target, oneWay: isSingleColumnRelation(relation)}, true, nil
+}
+
+// canHoldLinks reports whether a table has the link column, and an Id that links can use
+func canHoldLinks(table map[string]tableColumn, column string) bool {
+	switch table[constant.PrimaryKeyIDColumn].dataType {
+	case "bigint", "integer", "smallint":
+		return table[column].dataType == "jsonb" && !table[column].unique
+	}
+	return false
 }
 
 // checkDuplicateValues refuses values for fields of another table and for fields that can't be given to a copy.

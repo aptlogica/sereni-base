@@ -30,7 +30,7 @@ func TestLookupDataFunctionDefined(t *testing.T) {
 
 var linkFunctionNames = []string{
 	"link_row_key", "link_lock_row", "link_apply_change", "link_rows_holding",
-	"link_cycle_parent", "link_cycle_children", "link_rows", "get_table_data_with_lookups",
+	"link_cycle_parent", "link_cycle_children", "link_rows", "link_copy_row", "get_table_data_with_lookups",
 	"link_key_sync", "link_install_key_sync", "link_ids_to_keys",
 }
 
@@ -203,4 +203,12 @@ func TestDroppedFunctions(t *testing.T) {
 	assert.False(t, defined)
 	_, ok := definedFunction("remove_link_back_references")
 	assert.False(t, ok)
+}
+
+// TestLinkCopyRowSQL checks the copied links are read from, and written to, locked rows of the linked table.
+func TestLinkCopyRowSQL(t *testing.T) {
+	fn, _ := definedFunction("link_copy_row")
+	for _, part := range []string{"FOR UPDATE OF t", "ORDER BY t.id", "public.link_key_expr", "public.link_key_join", "public.link_row_key", "IF p_target_column IS NOT NULL", "last_modified_time"} {
+		assert.Contains(t, fn.FunctionSQL, part)
+	}
 }

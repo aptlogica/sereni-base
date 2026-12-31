@@ -480,6 +480,55 @@ var DefinedFunctions = []Function{
 		`,
 	},
 	{
+		// Gives row p_to_row the links row p_from_row has in p_source_column, and adds its key to the linked rows'
+		// p_target_column (NULL for a one-way self-link). Only for links whose other side holds many records:
+		// nothing is taken away from p_from_row. Linked rows that no longer exist are skipped.
+		FunctionName:   "link_copy_row",
+		FunctionParams: "p_source_table TEXT, p_source_column TEXT, p_target_table TEXT, p_target_column TEXT, p_from_row BIGINT, p_to_row BIGINT, p_updated_by TEXT",
+		FunctionSQL: `
+			RETURNS VOID
+			LANGUAGE plpgsql AS
+			$$
+			DECLARE
+				linked_ids BIGINT[];
+				linked_keys JSONB;
+			BEGIN
+				-- Lock the linked rows in id order, so two copies made at once don't wait for each other
+				EXECUTE format(
+					'SELECT array_agg(l.id), jsonb_agg(l.k ORDER BY l.o)
+					 FROM (
+						SELECT t.id::bigint AS id, %1$s AS k, x.o
+						FROM %2$s s
+						CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(s.%3$I) = ''array'' THEN s.%3$I END) WITH ORDINALITY AS x(e, o)
+						CROSS JOIN LATERAL jsonb_populate_record(NULL::%4$s, x.e) AS r
+						JOIN %4$s t ON %5$s
+						WHERE s.id = $1
+						ORDER BY t.id
+						FOR UPDATE OF t
+					 ) l',
+					public.link_key_expr(p_target_table, 't'), p_source_table, p_source_column, p_target_table,
+					public.link_key_join(p_target_table, 't', 'r'))
+					INTO linked_ids, linked_keys USING p_from_row;
+				IF linked_ids IS NULL THEN
+					RETURN;
+				END IF;
+
+				EXECUTE format('UPDATE %s SET %I = $1 WHERE id = $2', p_source_table, p_source_column)
+					USING linked_keys, p_to_row;
+
+				IF p_target_column IS NOT NULL THEN
+					EXECUTE format(
+						'UPDATE %1$s SET %2$I = COALESCE(%2$I, ''[]''::jsonb) || jsonb_build_array($1),
+							last_modified_time = $3, last_modified_by = COALESCE(NULLIF($4, ''''), last_modified_by)
+						 WHERE id = ANY($2) AND NOT COALESCE(%2$I, ''[]''::jsonb) @> jsonb_build_array($1)',
+						p_target_table, p_target_column)
+						USING public.link_row_key(p_source_table, p_to_row), linked_ids, (now() AT TIME ZONE 'UTC'), p_updated_by;
+				END IF;
+			END;
+			$$;
+		`,
+	},
+	{
 		// Lookup values: each target's column is read from the rows whose keys the link cell holds.
 		FunctionName:   "get_table_data_with_lookups",
 		FunctionParams: "schema_name TEXT, source_table_name TEXT, relation_data JSON[]",

@@ -30,6 +30,7 @@ import (
 type tableWorld struct {
 	svc         interfaces.TableManagementService
 	sql         sqlmock.Sqlmock
+	rel         *MockRelationshipService
 	baseID      uuid.UUID
 	models      []tenant.Model
 	columns     []tenant.Column
@@ -46,13 +47,13 @@ func newTableWorld(t *testing.T) *tableWorld {
 	t.Helper()
 	db, sqlMock, err := sqlmock.New()
 	require.NoError(t, err)
-	w := &tableWorld{sql: sqlMock, baseID: uuid.New(), rows: map[string][]map[string]interface{}{}, keys: map[string]string{}, fail: map[string]error{}}
+	w := &tableWorld{sql: sqlMock, rel: &MockRelationshipService{}, baseID: uuid.New(), rows: map[string][]map[string]interface{}{}, keys: map[string]string{}, fail: map[string]error{}}
 	t.Cleanup(func() {
 		assert.NoError(t, sqlMock.ExpectationsWereMet())
 		db.Close()
 	})
 	repo := &pkg.DatabaseService{TableService: &worldTables{StubTableService: &StubTableService{}, w: w}, BulkService: &StubBulkService{}, DB: db}
-	w.svc = services.NewTableManagementService("postgres", repo, &worldModels{w: w}, &worldColumns{w: w}, &worldViews{w: w}, &MockRelationshipService{}, &MockAssetManagementService{})
+	w.svc = services.NewTableManagementService("postgres", repo, &worldModels{w: w}, &worldColumns{w: w}, &worldViews{w: w}, w.rel, &MockAssetManagementService{})
 	return w
 }
 
